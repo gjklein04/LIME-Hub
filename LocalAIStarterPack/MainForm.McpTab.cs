@@ -31,9 +31,12 @@ public sealed partial class MainForm
             TextRenderer.DrawText(g, "DeepSeek Harness MCP Servers", hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-            string sub = $"{_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}'  •  Writes safely to cordis.patch.yml with automatic .bak backups";
+            int pendingMcp = _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
+            string sub = pendingMcp > 0
+                ? $"{_mcpSnap.ActiveCount} active  •  {pendingMcp} staged change{(pendingMcp == 1 ? "" : "s")} — press Apply & Save to install prerequisites & save"
+                : $"{_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}'  •  Auto-installs Node/npx, uv/uvx & packages on Apply & Save";
             using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), p.TextSecondary,
+            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), pendingMcp > 0 ? p.Orange : p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
 
@@ -63,7 +66,7 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btnImport.Click += (_, _) => ImportMcpsFromOtherClients();
-        _toolTip.SetToolTip(btnImport, "Import configured MCP servers from Antigravity, Claude Code, or Cursor into DeepSeek Harness");
+        _toolTip.SetToolTip(btnImport, "Stage MCP servers from Antigravity, Claude Code, or Cursor (saves when you click Apply & Save)");
         headerCard.Controls.Add(btnImport);
 
         var pillProfile = new AppleOptionPill
@@ -78,6 +81,8 @@ public sealed partial class MainForm
         {
             _prefs.PreferredDshProfile = val;
             UserPrefsService.Save(_prefs);
+            _pendingMcpUpserts.Clear();
+            _pendingMcpRemovals.Clear();
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage($"Switched MCP target profile to '{val}'.", AppleBadgeTone.Blue);
         };
@@ -86,7 +91,7 @@ public sealed partial class MainForm
         _contentHost.Controls.Add(headerCard);
         y = headerCard.Bottom + 10;
 
-        // 2. Scrollable MCP Directory
+        // 2. Scrollable MCP Directory (including any newly staged custom MCPs!)
         var scroll = new ScrollableContentPanel
         {
             Location = new Point(0, y),
@@ -98,12 +103,26 @@ public sealed partial class MainForm
         var builtIns = _mcpSnap.Servers.Where(s => s.IsBuiltInPreset).ToList();
         var customs = _mcpSnap.Servers.Where(s => !s.IsBuiltInPreset).ToList();
 
+        // Also surface any newly created staged custom MCPs not yet written to disk
+        var existingNames = new HashSet<string>(_mcpSnap.Servers.Select(s => s.Config.ServerName), StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in _pendingMcpUpserts)
+        {
+            if (existingNames.Contains(kv.Key)) continue;
+            customs.Add(new McpServerRowState
+            {
+                Config = kv.Value.Clone(),
+                IsInDsh = false,
+                IsBuiltInPreset = false,
+                LocalDetectNote = "New custom MCP (staged)",
+            });
+        }
+
         const int rowH = 60;
         int estH = 24 + builtIns.Count * rowH + 14 + (customs.Count > 0 ? 28 + customs.Count * rowH + 14 : 0);
         int w = InnerWidthFor(scroll, estH);
         int cy = 0;
 
-        var lblBuiltIn = CreateSectionLabel("ONE-CLICK STUDIO & GAME ENGINE MCP SERVERS (TOGGLE TO ENABLE IN DSH)", 620);
+        var lblBuiltIn = CreateSectionLabel("ONE-CLICK STUDIO & GAME ENGINE MCP SERVERS (STAGES CHANGES — PRESS APPLY & SAVE)", 680);
         lblBuiltIn.Location = new Point(6, cy);
         scroll.Controls.Add(lblBuiltIn);
         cy += 20;
@@ -157,19 +176,39 @@ public sealed partial class MainForm
     private AppleMcpRow CreateMcpRowControl(McpServerRowState item, int width, int top)
     {
         var captured = item;
-        var (glyph, color) = GetMcpVisualBadge(item.Config);
+        string key = item.Config.ServerName;
 
-        string sub = item.Config.Description;
+        // Compute effective staged state without mutating disk!
+        bool hasPendingUpsert = _pendingMcpUpserts.TryGetValue(key, out var stagedCfg);
+        bool hasPendingRemoval = _pendingMcpRemovals.ContainsKey(key);
+        var effectiveCfg = hasPendingUpsert ? stagedCfg! : item.Config;
+        bool effectiveOn = hasPendingUpsert ? true : (hasPendingRemoval ? false : item.IsInDsh);
+
+        var (glyph, color) = GetMcpVisualBadge(effectiveCfg);
+
+        string sub = effectiveCfg.Description;
         if (!string.IsNullOrWhiteSpace(item.LocalDetectNote))
             sub = $"{item.LocalDetectNote}  •  {sub}";
         else
-            sub = $"{item.Config.SummaryLine()}  •  {sub}";
+            sub = $"{effectiveCfg.SummaryLine()}  •  {sub}";
 
         string badge;
         AppleBadgeTone tone;
         bool dot = false;
 
-        if (item.IsInDsh)
+        if (hasPendingUpsert)
+        {
+            badge = item.IsInDsh ? "Pending Update" : "Pending On";
+            tone = AppleBadgeTone.Orange;
+            dot = true;
+        }
+        else if (hasPendingRemoval)
+        {
+            badge = "Pending Off";
+            tone = AppleBadgeTone.Orange;
+            dot = true;
+        }
+        else if (item.IsInDsh)
         {
             badge = item.IsManagedByFastshBlock ? "Active (fastsh)" : "Active in DSH";
             tone = AppleBadgeTone.Green;
@@ -178,11 +217,11 @@ public sealed partial class MainForm
         else if (item.IsSavedDisabled)
         {
             badge = "Saved (Off)";
-            tone = AppleBadgeTone.Orange;
+            tone = AppleBadgeTone.Neutral;
         }
         else
         {
-            badge = item.Config.Category;
+            badge = effectiveCfg.Category;
             tone = AppleBadgeTone.Neutral;
         }
 
@@ -192,7 +231,7 @@ public sealed partial class MainForm
             Size = new Size(width, 60),
             Glyph = glyph,
             GlyphColor = color,
-            Title = item.Config.DisplayName,
+            Title = effectiveCfg.DisplayName,
             Subtitle = sub,
             BadgeText = badge,
             BadgeTone = tone,
@@ -201,7 +240,7 @@ public sealed partial class MainForm
 
         bool canToggle = !item.IsManagedByFastshBlock;
         row.ConfigureRow(
-            isEnabledInDsh: item.IsInDsh,
+            isEnabledInDsh: effectiveOn,
             showRemove: !item.IsBuiltInPreset && !item.IsManagedByFastshBlock,
             canToggle: canToggle,
             editLabel: item.IsManagedByFastshBlock ? "View" : "Configure",
@@ -210,25 +249,38 @@ public sealed partial class MainForm
         row.EnabledToggled += (_, isOn) =>
         {
             if (_suppressEvents || _isBusy) return;
-            OperationResult res = isOn
-                ? _mcpService.UpsertMcpServer(_mcpSnap.Profile, captured.Config, _prefs, AppendLog)
-                : _mcpService.RemoveMcpServer(_mcpSnap.Profile, captured.Config, keepSavedPreset: true, _prefs, AppendLog);
+            if (isOn)
+            {
+                _pendingMcpRemovals.Remove(key);
+                if (!captured.IsInDsh)
+                    _pendingMcpUpserts[key] = effectiveCfg.Clone();
+                else
+                    _pendingMcpUpserts.Remove(key);
+            }
+            else
+            {
+                _pendingMcpUpserts.Remove(key);
+                if (captured.IsInDsh)
+                    _pendingMcpRemovals[key] = (effectiveCfg.Clone(), true);
+                else
+                    _pendingMcpRemovals.Remove(key);
+            }
 
-            if (res.Success) _dshNeedsRestart = true;
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(
-                res.Success ? $"{res.Message} Restart DeepSeek Harness to connect." : res.Message,
-                res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+            RebuildActiveMainTab();
+            UpdateBottomBar();
+            ShowDefaultBannerForActiveTab();
         };
 
-        row.EditClicked += (_, _) => OpenMcpEditorDialog(captured.Config);
+        row.EditClicked += (_, _) => OpenMcpEditorDialog(effectiveCfg);
 
         row.RemoveClicked += (_, _) =>
         {
-            var res = _mcpService.RemoveMcpServer(_mcpSnap.Profile, captured.Config, keepSavedPreset: false, _prefs, AppendLog);
-            if (res.Success) _dshNeedsRestart = true;
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+            _pendingMcpUpserts.Remove(key);
+            if (captured.IsInDsh || captured.IsSavedDisabled)
+                _pendingMcpRemovals[key] = (effectiveCfg.Clone(), false);
+            RebuildActiveMainTab();
+            UpdateBottomBar();
+            ShowDefaultBannerForActiveTab();
         };
 
         return row;
@@ -256,12 +308,16 @@ public sealed partial class MainForm
         using var dlg = new McpServerEditorDialog(existing);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
-        var res = _mcpService.UpsertMcpServer(_mcpSnap.Profile, dlg.ResultConfig, _prefs, AppendLog);
-        if (res.Success) _dshNeedsRestart = true;
-        RefreshAllState(showToast: false, allowAutoSelect: false);
+        // Stage change — nothing writes to cordis.patch.yml until Apply & Save is clicked!
+        var cfg = dlg.ResultConfig;
+        _pendingMcpRemovals.Remove(cfg.ServerName);
+        _pendingMcpUpserts[cfg.ServerName] = cfg;
+
+        RebuildActiveMainTab();
+        UpdateBottomBar();
         _statusBanner.ShowMessage(
-            res.Success ? $"{res.Message} Restart DeepSeek Harness to load." : res.Message,
-            res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+            $"Staged MCP '{cfg.DisplayName}' — click '✓ Apply & Save' to install prerequisites, write config & restart DSH.",
+            AppleBadgeTone.Orange);
     }
 
     private void ImportMcpsFromOtherClients()
@@ -273,7 +329,6 @@ public sealed partial class MainForm
             return;
         }
 
-        // Skip fastsh if already managed by fastsh block
         var importable = found.Where(f => !f.Config.ServerName.Equals("fastsh", StringComparison.OrdinalIgnoreCase)).ToList();
         if (importable.Count == 0)
         {
@@ -281,25 +336,16 @@ public sealed partial class MainForm
             return;
         }
 
-        string previewList = string.Join("\n", importable.Select(x => $"  • {x.Config.ServerName} ({x.SourceClient}) — {x.Config.SummaryLine()}"));
-        var confirm = MessageBox.Show(
-            this,
-            $"Found {importable.Count} MCP server(s) configured on your PC:\n\n{previewList}\n\nImport and enable all of them into DeepSeek Harness ({_mcpSnap.Profile})?",
-            "Import MCP Servers into DeepSeek Harness",
-            MessageBoxButtons.YesNo,
-            MessageBoxIcon.Question);
-
-        if (confirm != DialogResult.Yes) return;
-
-        int ok = 0;
         foreach (var (_, cfg) in importable)
         {
-            var r = _mcpService.UpsertMcpServer(_mcpSnap.Profile, cfg, _prefs, AppendLog);
-            if (r.Success) ok++;
+            _pendingMcpRemovals.Remove(cfg.ServerName);
+            _pendingMcpUpserts[cfg.ServerName] = cfg;
         }
 
-        if (ok > 0) _dshNeedsRestart = true;
-        RefreshAllState(showToast: false, allowAutoSelect: false);
-        _statusBanner.ShowMessage($"Imported {ok}/{importable.Count} MCP servers into DeepSeek Harness ({_mcpSnap.Profile})! Restart DSH to connect.", AppleBadgeTone.Green);
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        _statusBanner.ShowMessage(
+            $"Staged {importable.Count} imported MCP server(s) from your PC — review above & click '✓ Apply & Save' to apply.",
+            AppleBadgeTone.Orange);
     }
 }

@@ -211,7 +211,7 @@ public sealed partial class MainForm
 
         // Batch Action Header Row
         int selectedCount = _dshSnap.Plugins.Count(pl => !pl.IsCustomThirdParty && _selectedPluginPackages.Contains(pl.PackageName));
-        var lblList = CreateSectionLabel($"CURATED STARTER PACK ({_dshSnap.InstalledStarterCount} OF {_dshSnap.TotalStarterCount} INSTALLED)", 400);
+        var lblList = CreateSectionLabel($"CURATED STARTER PACK ({_dshSnap.InstalledStarterCount} OF {_dshSnap.TotalStarterCount} • ENGLISH DEFAULT)", 330);
         lblList.Location = new Point(6, y + 3);
         _contentHost.Controls.Add(lblList);
 
@@ -221,8 +221,8 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Success,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
-            Size = new Size(102, 24),
-            Location = new Point(CardWidth - 102, y),
+            Size = new Size(98, 24),
+            Location = new Point(CardWidth - 98, y),
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
         btnInstallAll.Click += async (_, _) => await InstallAllStarterPluginsAsync();
@@ -233,13 +233,27 @@ public sealed partial class MainForm
             Text = $"Install Selected ({selectedCount})",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 6.5f,
-            FontSizePt = 7.9f,
-            Size = new Size(124, 24),
-            Location = new Point(btnInstallAll.Left - 130, y),
+            FontSizePt = 7.8f,
+            Size = new Size(122, 24),
+            Location = new Point(btnInstallAll.Left - 128, y),
             Enabled = !_isBusy && _dshSnap.IsDshInstalled && selectedCount > 0,
         };
         btnInstallSel.Click += async (_, _) => await InstallSelectedStarterPluginsAsync();
         _contentHost.Controls.Add(btnInstallSel);
+
+        var btnCleanLang = new AppleButton
+        {
+            Text = "🌐 Clean Non-EN",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.7f,
+            Size = new Size(106, 24),
+            Location = new Point(btnInstallSel.Left - 112, y),
+            Enabled = !_isBusy && _dshSnap.IsDshInstalled,
+        };
+        btnCleanLang.Click += (_, _) => RunEnglishCleanupNow();
+        _toolTip.SetToolTip(btnCleanLang, "Enforce English defaults on all DSH plugins and remove non-English locale/doc/image files to free disk space");
+        _contentHost.Controls.Add(btnCleanLang);
 
         var btnSelMissing = new AppleButton
         {
@@ -247,8 +261,8 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 6.5f,
             FontSizePt = 7.8f,
-            Size = new Size(60, 24),
-            Location = new Point(btnInstallSel.Left - 66, y),
+            Size = new Size(56, 24),
+            Location = new Point(btnCleanLang.Left - 62, y),
             Enabled = !_isBusy,
         };
         btnSelMissing.Click += (_, _) =>
@@ -266,8 +280,8 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 6.5f,
             FontSizePt = 7.8f,
-            Size = new Size(44, 24),
-            Location = new Point(btnSelMissing.Left - 50, y),
+            Size = new Size(40, 24),
+            Location = new Point(btnSelMissing.Left - 46, y),
             Enabled = !_isBusy,
         };
         btnSelAll.Click += (_, _) =>
@@ -364,7 +378,7 @@ public sealed partial class MainForm
         var inputHost = new Panel
         {
             Location = new Point(12, 8),
-            Size = new Size(CardWidth - 360, 30),
+            Size = new Size(CardWidth - 440, 30),
             BackColor = p.IsDark ? Color.FromArgb(30, 30, 34) : Color.FromArgb(242, 242, 247),
         };
         inputHost.Paint += (_, e) =>
@@ -432,7 +446,7 @@ public sealed partial class MainForm
             Variant = _pluginHubVerifiedOnly ? AppleButtonVariant.Success : AppleButtonVariant.Secondary,
             CornerRadius = 7f,
             FontSizePt = 7.8f,
-            Size = new Size(76, 26),
+            Size = new Size(74, 26),
             Location = new Point(pillCat.Right + 6, 10),
             Enabled = !_isBusy,
         };
@@ -444,14 +458,33 @@ public sealed partial class MainForm
         };
         filterCard.Controls.Add(btnVerified);
 
+        var btnEnglish = new AppleButton
+        {
+            Text = _pluginHubEnglishOnly ? "✓ EN Only" : "All Lang",
+            Variant = _pluginHubEnglishOnly ? AppleButtonVariant.Success : AppleButtonVariant.Secondary,
+            CornerRadius = 7f,
+            FontSizePt = 7.7f,
+            Size = new Size(76, 26),
+            Location = new Point(btnVerified.Right + 6, 10),
+            Enabled = !_isBusy,
+        };
+        btnEnglish.Click += (_, _) =>
+        {
+            _pluginHubQuery = _hubSearchBox?.Text.Trim() ?? _pluginHubQuery;
+            _pluginHubEnglishOnly = !_pluginHubEnglishOnly;
+            RebuildActiveMainTab();
+        };
+        _toolTip.SetToolTip(btnEnglish, "English-only DSH Plugin Hub catalog filter (default ON)");
+        filterCard.Controls.Add(btnEnglish);
+
         var btnGo = new AppleButton
         {
             Text = "Search",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 7f,
             FontSizePt = 8.0f,
-            Size = new Size(68, 26),
-            Location = new Point(CardWidth - 80, 10),
+            Size = new Size(64, 26),
+            Location = new Point(CardWidth - 76, 10),
             Enabled = !_isBusy && !_pluginHubLoading,
         };
         btnGo.Click += (_, _) =>
@@ -516,7 +549,7 @@ public sealed partial class MainForm
             return;
         }
 
-        var filtered = DshPluginService.FilterPluginHub(_pluginHubEntries, _pluginHubQuery, _pluginHubCategory, _pluginHubVerifiedOnly, maxResults: 50);
+        var filtered = DshPluginService.FilterPluginHub(_pluginHubEntries, _pluginHubQuery, _pluginHubCategory, _pluginHubVerifiedOnly, _pluginHubEnglishOnly, maxResults: 50);
         const int rowH = 58;
         int estH = 24 + Math.Max(1, filtered.Count) * rowH + 16;
         int innerW = InnerWidthFor(scroll, estH);
@@ -622,11 +655,25 @@ public sealed partial class MainForm
     private async Task InstallHubPluginWithUiAsync(PluginHubCatalogEntry entry)
     {
         if (_isBusy) return;
+        if (!ConfirmApplyAndRestart(
+            "Install Plugin from DSH Hub",
+            [$"Install '{entry.Name}' ({entry.InstallSpec}) into profile '{_dshSnap.ActiveProfile}' (English default + non-English cleanup)"],
+            affectsStrata: false,
+            affectsDsh: true,
+            confirmButtonText: "Install & Restart"))
+            return;
+
         SetBusy(true, $"Installing '{entry.Name}' from DSH Plugin Hub into '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
+            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
             var res = await _dshService.InstallHubPluginAsync(entry, _dshSnap, AppendLog);
-            if (res.Success) _dshNeedsRestart = true;
+            if (res.Success && wasRunning)
+            {
+                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                _dshNeedsRestart = false;
+            }
+            else if (res.Success) _dshNeedsRestart = true;
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -634,6 +681,17 @@ public sealed partial class MainForm
         {
             SetBusy(false);
         }
+    }
+
+    private void RunEnglishCleanupNow()
+    {
+        var (files, bytes, patched) = DshPluginService.EnforceEnglishAndCleanNonEnglishFiles(_dshSnap.ProfileDir, AppendLog);
+        double mb = bytes / (1024.0 * 1024.0);
+        _statusBanner.ShowMessage(
+            files > 0 || patched > 0
+                ? $"English Cleanup complete — removed {files} non-English file(s) ({mb:0.2} MB freed), patched {patched} default(s) to English!"
+                : "All installed DSH plugins are already English-only & clean!",
+            AppleBadgeTone.Green);
     }
 
     private ApplePluginRow CreatePluginRowControl(DshPluginItemState item, int width, int top)
@@ -651,10 +709,19 @@ public sealed partial class MainForm
         AppleBadgeTone tone;
         bool dot = false;
 
+        bool hasPendingToggle = _pendingPluginToggles.TryGetValue(item.PackageName, out bool pendingVal);
+        bool effectiveEnabled = hasPendingToggle ? pendingVal : item.IsEnabled;
+
         if (item.IsInstalled)
         {
             string verStr = !string.IsNullOrEmpty(item.InstalledVersion) ? $"v{item.InstalledVersion}" : "Installed";
-            if (item.Kind == DshPluginKind.NativeFastsh)
+            if (hasPendingToggle)
+            {
+                badge = pendingVal ? "Pending On" : "Pending Off";
+                tone = AppleBadgeTone.Orange;
+                dot = true;
+            }
+            else if (item.Kind == DshPluginKind.NativeFastsh)
             {
                 badge = item.IsEnabled ? $"Active {verStr}" : verStr;
                 tone = item.IsEnabled ? AppleBadgeTone.Green : AppleBadgeTone.Blue;
@@ -691,7 +758,7 @@ public sealed partial class MainForm
         row.SetSelectedSilent(_selectedPluginPackages.Contains(item.PackageName));
         row.ConfigureControls(
             showToggle: item.IsInstalled && item.Kind != DshPluginKind.NativeFastsh,
-            toggleOn: item.IsEnabled,
+            toggleOn: effectiveEnabled,
             actionText: item.IsInstalled ? "Remove" : "Install",
             actionVariant: item.IsInstalled ? AppleButtonVariant.Danger : AppleButtonVariant.Secondary,
             busy: _isBusy || !_dshSnap.IsDshInstalled);
@@ -706,11 +773,15 @@ public sealed partial class MainForm
         row.EnabledToggled += (_, isOn) =>
         {
             if (_suppressEvents || _isBusy) return;
-            var res = _dshService.SetPluginEnabled(captured, _dshSnap, isOn);
-            _dshNeedsRestart = true;
-            AppendLog($"[DSH Plugin] {res.Message}");
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+            // Stage toggle in memory — never writes package.json or restarts DSH until Apply & Save!
+            if (isOn == captured.IsEnabled)
+                _pendingPluginToggles.Remove(captured.PackageName);
+            else
+                _pendingPluginToggles[captured.PackageName] = isOn;
+
+            RebuildActiveMainTab();
+            UpdateBottomBar();
+            ShowDefaultBannerForActiveTab();
         };
 
         row.ActionClicked += async (_, _) =>
@@ -729,11 +800,25 @@ public sealed partial class MainForm
     private async Task InstallSinglePluginAsync(DshPluginItemState item)
     {
         if (_isBusy) return;
+        if (!ConfirmApplyAndRestart(
+            "Install Plugin",
+            [$"Install & enable {item.DisplayName} in profile '{_dshSnap.ActiveProfile}' (English default)"],
+            affectsStrata: false,
+            affectsDsh: true,
+            confirmButtonText: "Install & Restart"))
+            return;
+
         SetBusy(true, $"Installing {item.DisplayName} into '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
+            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
             var res = await _dshService.InstallStarterPluginAsync(item, _dshSnap, _prefs.PluginInstallSource, AppendLog);
-            if (res.Success) _dshNeedsRestart = true;
+            if (res.Success && wasRunning)
+            {
+                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                _dshNeedsRestart = false;
+            }
+            else if (res.Success) _dshNeedsRestart = true;
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -746,11 +831,25 @@ public sealed partial class MainForm
     private async Task RemoveSinglePluginAsync(DshPluginItemState item)
     {
         if (_isBusy) return;
+        if (!ConfirmApplyAndRestart(
+            "Remove Plugin",
+            [$"Uninstall {item.DisplayName} from profile '{_dshSnap.ActiveProfile}'"],
+            affectsStrata: false,
+            affectsDsh: true,
+            confirmButtonText: "Remove & Restart"))
+            return;
+
         SetBusy(true, $"Removing {item.DisplayName} from '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
+            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
             var res = await _dshService.RemovePluginAsync(item, _dshSnap, AppendLog);
-            if (res.Success) _dshNeedsRestart = true;
+            if (res.Success && wasRunning)
+            {
+                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                _dshNeedsRestart = false;
+            }
+            else if (res.Success) _dshNeedsRestart = true;
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -783,6 +882,15 @@ public sealed partial class MainForm
             return;
         }
 
+        if (!ConfirmApplyAndRestart(
+            "Install Starter Pack Plugins",
+            [$"Install {queue.Count} DeepSeek Harness plugin{(queue.Count == 1 ? "" : "s")} into '{_dshSnap.ActiveProfile}' (English default + remove non-English files)"],
+            affectsStrata: false,
+            affectsDsh: true,
+            confirmButtonText: "Install & Restart"))
+            return;
+
+        bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
         SetBusy(true, $"Installing {queue.Count} DeepSeek Harness plugin{(queue.Count == 1 ? "" : "s")}…", progressPct: 2f);
         int ok = 0;
         int failed = 0;
@@ -800,7 +908,15 @@ public sealed partial class MainForm
                 else { failed++; firstErr ??= $"{item.DisplayName}: {res.Message}"; }
             }
 
-            _dshNeedsRestart = ok > 0;
+            if (ok > 0 && wasRunning)
+            {
+                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                _dshNeedsRestart = false;
+            }
+            else
+            {
+                _dshNeedsRestart = ok > 0;
+            }
             UpdateProgressSafe(100f, "Batch plugin installation complete.");
             RefreshAllState(showToast: false, allowAutoSelect: false);
 
@@ -841,13 +957,27 @@ public sealed partial class MainForm
     private async Task InjectCustomPluginWithUiAsync(string specOrPath)
     {
         if (_isBusy) return;
+        if (!ConfirmApplyAndRestart(
+            "Inject Custom DSH Plugin",
+            [$"Inject '{Path.GetFileName(specOrPath)}' into profile '{_dshSnap.ActiveProfile}' (English default)"],
+            affectsStrata: false,
+            affectsDsh: true,
+            confirmButtonText: "Inject & Restart"))
+            return;
+
         SetBusy(true, $"Injecting {Path.GetFileName(specOrPath)} into '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
+            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
             var res = await _dshService.InjectCustomPluginAsync(specOrPath, _dshSnap, AppendLog);
             if (res.Success)
             {
-                _dshNeedsRestart = true;
+                if (wasRunning)
+                {
+                    await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                    _dshNeedsRestart = false;
+                }
+                else _dshNeedsRestart = true;
                 if (_customPluginInput is { IsDisposed: false })
                     _customPluginInput.Text = "";
             }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -490,15 +491,233 @@ public sealed class DshMcpService
         if (cfg.ServerName.Equals("Roblox_Studio", StringComparison.OrdinalIgnoreCase))
         {
             var bat = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "mcp.bat");
-            return File.Exists(bat) ? "Roblox mcp.bat detected" : "Requires Roblox Studio MCP";
+            return File.Exists(bat) ? "Roblox mcp.bat ready" : "Requires Roblox Studio MCP (mcp.bat)";
         }
-        if (File.Exists(cfg.Command))
-            return "Local binary detected";
-        if (cfg.Env.TryGetValue("GODOT_PATH", out var gp) && File.Exists(gp))
-            return $"Godot detected ({Path.GetFileName(gp)})";
+
+        string cmd = (cfg.Command ?? "").Trim();
+        if (cmd.Equals("npx", StringComparison.OrdinalIgnoreCase) || cmd.Equals("node", StringComparison.OrdinalIgnoreCase))
+        {
+            bool hasNode = !string.IsNullOrEmpty(FindExecutableOnSystem("npx.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npx.cmd")));
+            if (cfg.Env.TryGetValue("GODOT_PATH", out var gp) && File.Exists(gp))
+                return hasNode ? $"Godot + Node/npx ready ({Path.GetFileName(gp)})" : $"Godot found • Auto-installs Node.js on Apply";
+            return hasNode ? "Node/npx ready" : "Needs Node.js — auto-installs on Apply";
+        }
+        if (cmd.Equals("uvx", StringComparison.OrdinalIgnoreCase) || cmd.Equals("uv", StringComparison.OrdinalIgnoreCase))
+        {
+            bool hasUv = !string.IsNullOrEmpty(FindUvxExecutable());
+            return hasUv ? "uv/uvx ready" : "Needs uv/uvx — auto-installs on Apply";
+        }
+        if (cfg.ServerName.Equals("fastsh", StringComparison.OrdinalIgnoreCase))
+        {
+            var fExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "fastsh", "fastsh.exe");
+            return File.Exists(fExe) ? "fastsh.exe ready" : "Needs fastsh — auto-downloads on Apply";
+        }
+
+        if (File.Exists(cmd))
+            return "Local binary ready";
         if (cfg.Env.TryGetValue("GHIDRA_INSTALL_DIR", out var gh) && Directory.Exists(gh))
-            return "Ghidra + REA detected";
+            return "Ghidra + REA ready";
         return null;
+    }
+
+    /// <summary>
+    /// Ensures all required runtimes and packages needed to run an MCP server are installed (Node.js/npx, Astral uv/uvx,
+    /// fastsh, plus warming npm/uv tool caches so DeepSeek Harness launches the MCP cleanly on first run).
+    /// </summary>
+    public async Task<OperationResult> EnsureMcpPrerequisitesAsync(
+        McpServerConfig cfg,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (cfg.Transport.Equals("streamable-http", StringComparison.OrdinalIgnoreCase))
+            {
+                onLog?.Invoke($"[MCP Prereq] {cfg.DisplayName} uses HTTP ({cfg.Url}) — no local CLI install needed.");
+                return new OperationResult(true, $"{cfg.DisplayName} HTTP endpoint ready.");
+            }
+
+            string cmd = (cfg.Command ?? "").Trim();
+            string cmdLower = Path.GetFileName(cmd).ToLowerInvariant();
+            var installedNotes = new List<string>();
+
+            // 1. Node.js / npx runtime + npm package pre-warm
+            if (cmdLower is "npx" or "npx.cmd" or "node" or "node.exe")
+            {
+                string? npxPath = FindExecutableOnSystem("npx.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npx.cmd"));
+                if (string.IsNullOrEmpty(npxPath))
+                {
+                    onLog?.Invoke($"[MCP Prereq] Node.js/npx not found — installing OpenJS.NodeJS.LTS via winget for {cfg.DisplayName}...");
+                    var (code, _) = await RunHelperProcessAsync("winget", "install -e --id OpenJS.NodeJS.LTS --silent --accept-package-agreements --accept-source-agreements", onLog, 180, ct);
+                    npxPath = FindExecutableOnSystem("npx.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npx.cmd"));
+                    if (string.IsNullOrEmpty(npxPath))
+                        return new OperationResult(false, $"Could not auto-install Node.js (winget exit {code}). Install Node.js LTS from nodejs.org.");
+                    installedNotes.Add("Installed Node.js LTS");
+                }
+
+                // Pre-cache npm package (e.g. @coding-solo/godot-mcp, rea-agents) so DSH doesn't hang downloading on startup
+                string? npmPkg = cfg.Args.FirstOrDefault(a => !a.StartsWith('-') && !a.EndsWith(".mjs", StringComparison.OrdinalIgnoreCase) && !a.EndsWith(".js", StringComparison.OrdinalIgnoreCase) && !a.Equals("mcp", StringComparison.OrdinalIgnoreCase));
+                string? npmCmd = FindExecutableOnSystem("npm.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npm.cmd"));
+                if (!string.IsNullOrWhiteSpace(npmPkg) && !string.IsNullOrEmpty(npmCmd))
+                {
+                    onLog?.Invoke($"[MCP Prereq] Pre-caching npm MCP package '{npmPkg}'...");
+                    var (cCode, _) = await RunHelperProcessAsync("cmd.exe", $"/c \"\"{npmCmd}\" cache add {npmPkg}\"", onLog, 90, ct);
+                    if (cCode == 0) installedNotes.Add($"Cached {npmPkg}");
+                }
+            }
+            // 2. Astral uv / uvx runtime + Python tool pre-install (Blender MCP, Unreal MCP, etc.)
+            else if (cmdLower is "uvx" or "uvx.exe" or "uv" or "uv.exe")
+            {
+                string? uvxPath = FindUvxExecutable();
+                if (string.IsNullOrEmpty(uvxPath))
+                {
+                    onLog?.Invoke($"[MCP Prereq] uv/uvx not found — installing Astral uv for {cfg.DisplayName}...");
+                    var (code, _) = await RunHelperProcessAsync("winget", "install -e --id astral-sh.uv --silent --accept-package-agreements --accept-source-agreements", onLog, 120, ct);
+                    uvxPath = FindUvxExecutable();
+
+                    if (string.IsNullOrEmpty(uvxPath))
+                    {
+                        onLog?.Invoke("[MCP Prereq] Trying official Astral uv PowerShell installer...");
+                        await RunHelperProcessAsync("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"irm https://astral.sh/uv/install.ps1 | iex\"", onLog, 120, ct);
+                        uvxPath = FindUvxExecutable();
+                    }
+
+                    if (string.IsNullOrEmpty(uvxPath))
+                        return new OperationResult(false, $"Could not auto-install uv/uvx (exit {code}). Install from https://docs.astral.sh/uv/");
+
+                    installedNotes.Add("Installed uv/uvx");
+                }
+
+                // Point directly to resolved uvx.exe so DSH finds it immediately without a Windows reboot
+                if (cmdLower is "uvx" or "uvx.exe" && File.Exists(uvxPath))
+                    cfg.Command = uvxPath;
+
+                // Pre-install the Python MCP tool package via uv tool install so dependencies are ready immediately
+                string? uvPath = FindUvExecutable();
+                string? uvPkg = cfg.Args.FirstOrDefault(a => !a.StartsWith('-'));
+                if (!string.IsNullOrWhiteSpace(uvPkg) && !string.IsNullOrEmpty(uvPath))
+                {
+                    onLog?.Invoke($"[MCP Prereq] Pre-installing Python MCP tool '{uvPkg}' via uv...");
+                    var (tCode, _) = await RunHelperProcessAsync(uvPath, $"tool install --upgrade \"{uvPkg}\"", onLog, 120, ct);
+                    if (tCode == 0) installedNotes.Add($"Installed {uvPkg}");
+                }
+            }
+            // 3. Fastsh native binary
+            else if (cfg.ServerName.Equals("fastsh", StringComparison.OrdinalIgnoreCase) || cmdLower is "fastsh" or "fastsh.exe")
+            {
+                string fastshDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "fastsh");
+                string fastshExe = Path.Combine(fastshDir, "fastsh.exe");
+                if (!File.Exists(fastshExe))
+                {
+                    Directory.CreateDirectory(fastshDir);
+                    onLog?.Invoke("[MCP Prereq] Downloading fastsh v1.4.3 Windows binary...");
+                    var dl = await AppInstallerService.DownloadFileAsync(DshPluginService.FastshReleaseUrlX64, fastshExe, "fastsh v1.4.3", null, onLog, ct);
+                    if (!dl.Success) return dl;
+                    installedNotes.Add("Downloaded fastsh v1.4.3");
+                }
+                cfg.Command = fastshExe;
+            }
+            // 4. Roblox Studio check
+            else if (cfg.ServerName.Equals("Roblox_Studio", StringComparison.OrdinalIgnoreCase))
+            {
+                string bat = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "mcp.bat");
+                if (!File.Exists(bat))
+                    onLog?.Invoke("[MCP Prereq] Note: Roblox Studio's mcp.bat was not found yet — enable Assistant MCP inside Roblox Studio.");
+            }
+
+            string summary = installedNotes.Count > 0
+                ? $"{cfg.DisplayName}: {string.Join(", ", installedNotes)}"
+                : $"{cfg.DisplayName}: prerequisites verified";
+            return new OperationResult(true, summary);
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Prerequisite setup failed for {cfg.DisplayName}: {ex.Message}");
+        }
+    }
+
+    private static string? FindUvxExecutable()
+    {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return FindExecutableOnSystem(
+            "uvx.exe",
+            Path.Combine(userProfile, ".local", "bin", "uvx.exe"),
+            Path.Combine(userProfile, ".cargo", "bin", "uvx.exe"),
+            Path.Combine(localAppData, "Microsoft", "WinGet", "Links", "uvx.exe"));
+    }
+
+    private static string? FindUvExecutable()
+    {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return FindExecutableOnSystem(
+            "uv.exe",
+            Path.Combine(userProfile, ".local", "bin", "uv.exe"),
+            Path.Combine(userProfile, ".cargo", "bin", "uv.exe"),
+            Path.Combine(localAppData, "Microsoft", "WinGet", "Links", "uv.exe"));
+    }
+
+    private static string? FindExecutableOnSystem(string fileName, params string[] extraCandidates)
+    {
+        foreach (var cand in extraCandidates)
+        {
+            if (!string.IsNullOrWhiteSpace(cand) && File.Exists(cand))
+                return cand;
+        }
+        var pathEnv = (Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Process) ?? "") + ";" +
+                      (Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "") + ";" +
+                      (Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine) ?? "");
+        foreach (var dir in pathEnv.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                var full = Path.Combine(dir, fileName);
+                if (File.Exists(full)) return full;
+            }
+            catch { /* Ignore invalid PATH segment */ }
+        }
+        return null;
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunHelperProcessAsync(
+        string fileName,
+        string arguments,
+        Action<string>? onLog,
+        int timeoutSeconds,
+        CancellationToken ct)
+    {
+        var sb = new StringBuilder();
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            Arguments = arguments,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        using var proc = new Process { StartInfo = psi };
+        proc.OutputDataReceived += (_, e) => { if (e.Data is not null) { lock (sb) sb.AppendLine(e.Data); onLog?.Invoke(e.Data); } };
+        proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) { lock (sb) sb.AppendLine(e.Data); onLog?.Invoke(e.Data); } };
+        proc.Start();
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        try
+        {
+            await proc.WaitForExitAsync(timeoutCts.Token);
+            return (proc.ExitCode, sb.ToString());
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* Ignore */ }
+            return (-1, sb.ToString());
+        }
     }
 
     // ==================== LIGHTWEIGHT SAFE YAML PARSER & SERIALIZER FOR DSH cordis.patch.yml ====================

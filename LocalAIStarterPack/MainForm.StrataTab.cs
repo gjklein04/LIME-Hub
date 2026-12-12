@@ -273,14 +273,15 @@ public sealed partial class MainForm
         int y = 0;
 
         int activeSpeed = speedFeatures.Count(f => _strataService.IsFeatureSupported(f, model) && _workingState.GetFlag(f.Id));
-        var lblHeader = CreateSectionLabel($"SPEED & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON)", 350);
+        string stagedTag = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $"  •  STAGED: {_pendingStrataPresetName.ToUpperInvariant()} (PRESS APPLY)" : (HasPendingStrataChanges() ? "  •  UNSAVED" : "");
+        var lblHeader = CreateSectionLabel($"SPEED & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", 430);
         lblHeader.Location = new Point(6, y + 4);
         host.Controls.Add(lblHeader);
 
         var btnStock = new AppleButton
         {
             Text = "Stock",
-            Variant = AppleButtonVariant.Secondary,
+            Variant = _pendingStrataPresetName == "Stock" ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
             Size = new Size(56, 23),
@@ -293,7 +294,7 @@ public sealed partial class MainForm
         var btnMax = new AppleButton
         {
             Text = "⚡ Max Speed",
-            Variant = AppleButtonVariant.Success,
+            Variant = _pendingStrataPresetName == "Max Speed" ? AppleButtonVariant.Primary : AppleButtonVariant.Success,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
             Size = new Size(96, 23),
@@ -306,7 +307,7 @@ public sealed partial class MainForm
         var btnAutoBest = new AppleButton
         {
             Text = "✦ Best for My PC",
-            Variant = AppleButtonVariant.Primary,
+            Variant = _pendingStrataPresetName == "Best for My PC" ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
             Size = new Size(112, 23),
@@ -314,13 +315,13 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btnAutoBest.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false);
-        _toolTip.SetToolTip(btnAutoBest, $"Auto-pick best Strata settings for {_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM, {_hardware.TotalRamGb:0.#} GB RAM)");
+        _toolTip.SetToolTip(btnAutoBest, $"Stage best Strata settings for {_hardware.PrimaryGpu.Name} — switch presets freely, nothing writes until Apply & Save");
         host.Controls.Add(btnAutoBest);
 
         var btn8GbTurbo = new AppleButton
         {
             Text = "🚀 8GB Turbo",
-            Variant = AppleButtonVariant.Secondary,
+            Variant = _pendingStrataPresetName == "8GB Turbo" ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
             Size = new Size(92, 23),
@@ -328,7 +329,7 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btn8GbTurbo.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true);
-        _toolTip.SetToolTip(btn8GbTurbo, "8 GB VRAM + 32 GB RAM Turbo (RTX 5060/4060/3070 8GB): 640 MiB reserve, int8 KV 8192, KV Grow, Route Prior 1.5, Tail Skip 5, PLE RAM, Main Engine Qwen4");
+        _toolTip.SetToolTip(btn8GbTurbo, "Stage 8 GB VRAM + 32 GB RAM Turbo (RTX 5060/4060/3070 8GB) — switch freely until you press Apply & Save");
         host.Controls.Add(btn8GbTurbo);
 
         y += 28;
@@ -755,8 +756,8 @@ public sealed partial class MainForm
         var autoCard = new AppleCardPanel
         {
             Location = new Point(0, y),
-            Size = new Size(w, autoRowH * 3 + 8),
-            DrawRowDividers = true,
+            Size = new Size(w, autoRowH + 8),
+            DrawRowDividers = false,
             DividerLeftInset = 44,
         };
 
@@ -765,7 +766,7 @@ public sealed partial class MainForm
             Location = new Point(0, 4),
             Size = new Size(w, autoRowH),
             Title = "Auto-follow currently loaded model in Strata Desktop",
-            Subtitle = "Automatically detects & selects whichever model Strata loads live",
+            Subtitle = "Detects live Strata model (all tweaks stay staged until you press '✓ Apply & Save')",
             Enabled = !_isBusy,
         };
         cbFollow.SetCheckedSilent(_prefs.AutoFollowLoadedModel);
@@ -781,43 +782,7 @@ public sealed partial class MainForm
             }
         };
 
-        var cbAutoSave = new AppleCheckBox
-        {
-            Location = new Point(0, 4 + autoRowH),
-            Size = new Size(w, autoRowH),
-            Title = "Auto-save & lock changes immediately",
-            Subtitle = "Writes validated JSON + .bak backup & locks flags in user_args",
-            Enabled = !_isBusy,
-        };
-        cbAutoSave.SetCheckedSilent(_prefs.AutoSave);
-        cbAutoSave.CheckedChanged += (_, _) =>
-        {
-            if (_suppressEvents) return;
-            _prefs.AutoSave = cbAutoSave.Checked;
-            UserPrefsService.Save(_prefs);
-            UpdateBottomBar();
-        };
-
-        var cbAutoRestart = new AppleCheckBox
-        {
-            Location = new Point(0, 4 + autoRowH * 2),
-            Size = new Size(w, autoRowH),
-            Title = "Auto-restart Strata Desktop after every toggle",
-            Subtitle = "Restarts strata-desktop.exe immediately (off = toggle several first)",
-            Enabled = !_isBusy,
-        };
-        cbAutoRestart.SetCheckedSilent(_prefs.AutoRestart);
-        cbAutoRestart.CheckedChanged += (_, _) =>
-        {
-            if (_suppressEvents) return;
-            _prefs.AutoRestart = cbAutoRestart.Checked;
-            UserPrefsService.Save(_prefs);
-            UpdateBottomBar();
-        };
-
         autoCard.Controls.Add(cbFollow);
-        autoCard.Controls.Add(cbAutoSave);
-        autoCard.Controls.Add(cbAutoRestart);
         host.Controls.Add(autoCard);
     }
 
@@ -1016,8 +981,10 @@ public sealed partial class MainForm
     {
         _activeModel = model;
         _workingState = model.CurrentState.Clone();
+        _pendingStrataHwProfile = null;
+        _pendingStrataPresetName = null;
         if (resetRestartFlag) _strataNeedsRestart = false;
-        if (_mainTabs.SelectedIndex == 2)
+        if (_mainTabs.SelectedIndex == 4)
         {
             RebuildActiveMainTab();
             UpdateBottomBar();
@@ -1028,7 +995,7 @@ public sealed partial class MainForm
     private bool HasUnsavedStrataChanges()
     {
         var model = _activeModel;
-        if (model is null || model.IsVirtualCatalogProfile) return false;
+        if (model is null) return false;
         return !_workingState.ValueEquals(model.CurrentState);
     }
 
@@ -1159,11 +1126,14 @@ public sealed partial class MainForm
         await CommitStrataWorkingStateAsync($"{feature.Title}: {(isOn ? "ON" : "OFF")}");
     }
 
-    private async Task ApplySpeedPresetAsync(bool maxSpeed)
+    private Task ApplySpeedPresetAsync(bool maxSpeed)
     {
         var model = _activeModel;
-        if (_isBusy || model is null) return;
+        if (_isBusy || model is null) return Task.CompletedTask;
 
+        // Instant in-memory switch — never greys out controls or touches disk until Apply & Save!
+        _pendingStrataHwProfile = null;
+        _pendingStrataPresetName = maxSpeed ? "Max Speed" : "Stock";
         _workingState = maxSpeed
             ? _strataService.BuildMaxSpeedState(model, _workingState)
             : _strataService.BuildStockSpeedState(model, _workingState);
@@ -1171,64 +1141,50 @@ public sealed partial class MainForm
         if (model.IsVirtualCatalogProfile && model.Family == StrataModelFamily.Qwen4Strata)
             model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
 
-        await CommitStrataWorkingStateAsync(maxSpeed ? "⚡ Max Speed preset applied" : "Stock speed defaults restored");
+        return CommitStrataWorkingStateAsync(maxSpeed ? "Staged ⚡ Max Speed preset" : "Staged Stock speed defaults");
     }
 
-    private async Task ApplyHardwareBestToActiveModelAsync(bool use8GbTurbo = false)
+    private Task ApplyHardwareBestToActiveModelAsync(bool use8GbTurbo = false)
     {
         var model = _activeModel;
-        if (_isBusy || model is null) return;
+        if (_isBusy || model is null) return Task.CompletedTask;
 
+        // Instant in-memory switch — users can freely click 8GB Turbo / Best for My PC / Max Speed / Stock without greying out!
         var profile = use8GbTurbo ? HardwareAdvisorService.BuildLowVram8GbProfile(_hardware) : _hardware;
-        string profileLabel = use8GbTurbo ? "8 GB VRAM + 32 GB RAM Turbo" : profile.PrimaryGpu.Name;
+        _pendingStrataHwProfile = profile;
+        _pendingStrataPresetName = use8GbTurbo ? "8GB Turbo" : "Best for My PC";
+        _workingState = HardwareAdvisorService.BuildOptimalTweakState(_strataService, model, profile, _workingState);
 
-        if (model.IsVirtualCatalogProfile)
-        {
-            _workingState = HardwareAdvisorService.BuildOptimalTweakState(_strataService, model, profile, _workingState);
-            await CommitStrataWorkingStateAsync($"{profileLabel} settings");
-            return;
-        }
+        if (model.IsVirtualCatalogProfile && model.Family == StrataModelFamily.Qwen4Strata)
+            model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
 
-        SetBusy(true, $"Applying {profileLabel} settings to {model.DisplayName}…", indeterminate: true);
-        try
-        {
-            var res = _strataService.ApplyHardwareOptimalSettings(model, profile, _strataSnap);
-            AppendLog($"[Strata Optimizer] {res.Message}");
-            if (res.Success && _strataSnap.IsDesktopRunning) _strataNeedsRestart = true;
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-        }
-        finally
-        {
-            SetBusy(false);
-        }
+        string label = use8GbTurbo
+            ? "Staged 🚀 8GB Turbo (640 MiB reserve, int8 KV 8192, Route Prior 1.5, Tail Skip 5)"
+            : $"Staged ✦ Best for My PC ({profile.PrimaryGpu.Name}, {profile.RecommendedVramReserveMib} MiB reserve)";
+        return CommitStrataWorkingStateAsync(label);
     }
 
-    private async Task CommitStrataWorkingStateAsync(string changeSummary)
+    private Task CommitStrataWorkingStateAsync(string changeSummary)
     {
         var model = _activeModel;
-        if (model is null) return;
+        if (model is null) return Task.CompletedTask;
 
-        if (model.IsVirtualCatalogProfile)
-        {
-            _prefs.SavedCatalogPresets[model.CatalogKey] = _workingState.Clone();
-            model.CurrentState = _workingState.Clone();
-            UserPrefsService.Save(_prefs);
-            RebuildStrataSubTabContent();
-            UpdateBottomBar();
-            _statusBanner.ShowMessage($"Saved preset for {model.DisplayName} ({changeSummary}).", AppleBadgeTone.Green);
-            return;
-        }
+        // Preserve scroll position while updating checkboxes & preset buttons instantly with ZERO disk writes
+        Point savedScroll = _strataTabScroll is { IsDisposed: false }
+            ? new Point(-_strataTabScroll.AutoScrollPosition.X, -_strataTabScroll.AutoScrollPosition.Y)
+            : Point.Empty;
 
-        if (!_prefs.AutoSave)
-        {
-            RebuildStrataSubTabContent();
-            UpdateBottomBar();
-            _statusBanner.ShowMessage($"Pending: {changeSummary} — click Apply Changes to save.", AppleBadgeTone.Blue);
-            return;
-        }
+        RebuildStrataSubTabContent();
+        if (_strataTabScroll is { IsDisposed: false } && savedScroll != Point.Empty)
+            _strataTabScroll.AutoScrollPosition = savedScroll;
 
-        await ExecuteStrataSaveAsync(changeSummary);
+        UpdateBottomBar();
+        _statusBanner.ShowMessage(
+            HasPendingStrataChanges()
+                ? $"{changeSummary} — keep tweaking freely, nothing saves until you press '✓ Apply & Save'."
+                : $"Matches saved config ({model.FileName}).",
+            HasPendingStrataChanges() ? AppleBadgeTone.Orange : AppleBadgeTone.Green);
+        return Task.CompletedTask;
     }
 
     private async Task ExecuteStrataSaveAsync(string? changeSummary)
@@ -1291,8 +1247,8 @@ public sealed partial class MainForm
             return;
         }
 
-        if (HasUnsavedStrataChanges())
-            await ExecuteStrataSaveAsync(null);
+        if (HasPendingStrataChanges())
+            await ApplyAllPendingChangesAsync();
         else
             await ExecuteRestartOnlyAsync();
     }
@@ -1467,7 +1423,7 @@ public sealed partial class MainForm
             return;
         }
 
-        if (_activeModel is { IsVirtualCatalogProfile: false } activeReal && !HasUnsavedStrataChanges() && File.Exists(activeReal.FilePath))
+        if (_activeModel is { IsVirtualCatalogProfile: false } activeReal && !HasPendingStrataChanges() && File.Exists(activeReal.FilePath))
         {
             if (File.GetLastWriteTimeUtc(activeReal.FilePath) > activeReal.LastWriteUtc.AddMilliseconds(250))
             {

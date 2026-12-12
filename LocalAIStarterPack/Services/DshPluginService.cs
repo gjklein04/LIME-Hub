@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace LocalAIStarterPack.Services;
 
@@ -411,7 +412,8 @@ public sealed class DshPluginService
         if (res.Success)
         {
             EnsureBundleEnabledInManifest(snap.ProfileDir, item.PackageName, enabled: true);
-            return new OperationResult(true, $"Installed & enabled {item.DisplayName}.");
+            EnforceEnglishAndCleanNonEnglishFiles(snap.ProfileDir, onLog);
+            return new OperationResult(true, $"Installed & enabled {item.DisplayName} (English default).");
         }
 
         return res;
@@ -481,7 +483,8 @@ public sealed class DshPluginService
         {
             if (!string.IsNullOrWhiteSpace(detectedPkgName))
                 EnsureBundleEnabledInManifest(snap.ProfileDir, detectedPkgName, enabled: true);
-            return new OperationResult(true, $"Injected {detectedPkgName ?? raw} into '{snap.ActiveProfile}' profile.");
+            EnforceEnglishAndCleanNonEnglishFiles(snap.ProfileDir, onLog);
+            return new OperationResult(true, $"Injected {detectedPkgName ?? raw} into '{snap.ActiveProfile}' profile (English default).");
         }
 
         return res;
@@ -555,14 +558,28 @@ public sealed class DshPluginService
         }
     }
 
+    private static readonly Regex NonEnglishScriptRegex = new(
+        @"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff]",
+        RegexOptions.Compiled);
+
     public static List<PluginHubCatalogEntry> FilterPluginHub(
         List<PluginHubCatalogEntry> allEntries,
         string searchQuery,
         string category = "all",
         bool verifiedOnly = false,
+        bool englishOnly = true,
         int maxResults = 60)
     {
         IEnumerable<PluginHubCatalogEntry> q = allEntries;
+
+        if (englishOnly)
+        {
+            q = q.Where(e =>
+                !NonEnglishScriptRegex.IsMatch(e.Name) &&
+                !NonEnglishScriptRegex.IsMatch(e.Description) &&
+                !e.Slug.Contains("chinese", StringComparison.OrdinalIgnoreCase) &&
+                !e.Name.Contains("chinese", StringComparison.OrdinalIgnoreCase));
+        }
 
         if (verifiedOnly)
             q = q.Where(e => e.Verified);
@@ -621,10 +638,203 @@ public sealed class DshPluginService
         {
             if (!string.IsNullOrWhiteSpace(entry.NpmPackage))
                 EnsureBundleEnabledInManifest(snap.ProfileDir, entry.NpmPackage, enabled: true);
-            return new OperationResult(true, $"Installed '{entry.Name}' from DSH Plugin Hub into '{snap.ActiveProfile}'!");
+            EnforceEnglishAndCleanNonEnglishFiles(snap.ProfileDir, onLog);
+            return new OperationResult(true, $"Installed '{entry.Name}' from DSH Plugin Hub (English default)!");
         }
 
         return res;
+    }
+
+    /// <summary>
+    /// Sets English as the default language for installed DSH plugins and safely strips non-English locale packs,
+    /// non-English documentation, screenshots, and source locale files from third-party plugins to reclaim disk space.
+    /// Never modifies @deepseek-ai/* core host runtime packages.
+    /// </summary>
+    public static (int FilesRemoved, long BytesFreed, int DefaultsPatched) EnforceEnglishAndCleanNonEnglishFiles(
+        string profileDir,
+        Action<string>? onLog = null)
+    {
+        int removed = 0;
+        long bytesFreed = 0;
+        int patched = 0;
+
+        var nodeModules = Path.Combine(profileDir, "node_modules");
+        if (!Directory.Exists(nodeModules))
+            return (0, 0, 0);
+
+        var nonEnglishLangFilePattern = new Regex(
+            @"(?:^|[._\-])(zh|zh[-_]cn|zh[-_]tw|zh[-_]hk|zh[-_]mo|zh[-_]hans|zh[-_]hant|ja|ja[-_]jp|ko|ko[-_]kr|ru|ru[-_]ru|fr|fr[-_]fr|de|de[-_]de|es|es[-_]es|pt|pt[-_]br|it|nl|pl|tr|vi|ar|hi|id|th|uk|cs|sv|fi|hu|ro|nb|nn|be|bg|ca|el|he|hr|sr|sk|sl)(?:[._\-]|\.(json|md|png|svg|webp|jpg|jpeg|ts|txt)$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        var safeDocOrAssetExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".md", ".png", ".svg", ".webp", ".jpg", ".jpeg", ".ts", ".txt",
+        };
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(nodeModules, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(nodeModules, file).Replace('\\', '/');
+                // Strictly preserve DeepSeek Harness core packages
+                if (rel.StartsWith("@deepseek-ai/", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var fileName = Path.GetFileName(file);
+                var ext = Path.GetExtension(file);
+                var parentDirName = Path.GetFileName(Path.GetDirectoryName(file) ?? "");
+
+                // Case 1: Non-English locale JSON files inside locale/ or locales/ folders
+                if ((parentDirName.Equals("locale", StringComparison.OrdinalIgnoreCase) ||
+                     parentDirName.Equals("locales", StringComparison.OrdinalIgnoreCase)) &&
+                    ext.Equals(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!fileName.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                    {
+                        TryDeleteFile(file, ref removed, ref bytesFreed);
+                    }
+                    continue;
+                }
+
+                // Case 2: Non-English READMEs, changelogs, screenshots, banners, SVGs, and TS locale sources
+                if (safeDocOrAssetExts.Contains(ext) && nonEnglishLangFilePattern.IsMatch(fileName))
+                {
+                    // Guard against accidentally deleting code files that happen to contain short tokens like "es" in normal words
+                    bool isExplicitLangSuffix = Regex.IsMatch(
+                        fileName,
+                        @"(?:[._\-](zh|zh[-_]cn|zh[-_]tw|zh[-_]hk|zh[-_]mo|ja|ko|ru|fr|de|es|pt|cn)|locales[-_](?!en)[a-z]{2}(?:[-_][a-z]{2})?)\.(md|png|svg|webp|jpg|jpeg|ts|txt)$",
+                        RegexOptions.IgnoreCase);
+                    if (isExplicitLangSuffix)
+                    {
+                        TryDeleteFile(file, ref removed, ref bytesFreed);
+                    }
+                }
+            }
+
+            // Strip removed non-English locale paths from any dsh-plugin.json manifests so DSH never logs missing-file warnings
+            foreach (var manifest in Directory.EnumerateFiles(nodeModules, "dsh-plugin.json", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(nodeModules, manifest).Replace('\\', '/');
+                if (rel.StartsWith("@deepseek-ai/", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    var text = File.ReadAllText(manifest, Encoding.UTF8);
+                    var root = JsonNode.Parse(text)?.AsObject();
+                    if (root is null) continue;
+                    bool changed = PruneNonEnglishLocalesInJson(root);
+                    if (changed)
+                    {
+                        File.WriteAllText(manifest, root.ToJsonString(JsonWriteOptions) + "\n", new UTF8Encoding(false));
+                        patched++;
+                    }
+                }
+                catch { /* Ignore unreadable manifest */ }
+            }
+
+            // Enforce English defaults on plugins known to ship defaulting to zh / zh-CN
+            patched += PatchPluginEnglishDefaults(nodeModules);
+
+            if (removed > 0 || patched > 0)
+            {
+                double mb = bytesFreed / (1024.0 * 1024.0);
+                onLog?.Invoke($"[English Cleanup] Removed {removed} non-English plugin files ({mb:0.2} MB freed) and enforced English defaults ({patched} file(s) updated).");
+            }
+        }
+        catch (Exception ex)
+        {
+            onLog?.Invoke($"[English Cleanup] Warning: {ex.Message}");
+        }
+
+        return (removed, bytesFreed, patched);
+    }
+
+    private static bool PruneNonEnglishLocalesInJson(JsonNode node)
+    {
+        bool changed = false;
+        if (node is JsonObject obj)
+        {
+            foreach (var kv in obj.ToList())
+            {
+                if (kv.Key.Equals("locales", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonArray arr)
+                {
+                    for (int i = arr.Count - 1; i >= 0; i--)
+                    {
+                        string val = arr[i]?.GetValue<string>() ?? "";
+                        if (!string.IsNullOrEmpty(val) &&
+                            !Path.GetFileName(val).StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                        {
+                            arr.RemoveAt(i);
+                            changed = true;
+                        }
+                    }
+                }
+                else if (kv.Value is not null)
+                {
+                    if (PruneNonEnglishLocalesInJson(kv.Value)) changed = true;
+                }
+            }
+        }
+        else if (node is JsonArray list)
+        {
+            foreach (var item in list)
+            {
+                if (item is not null && PruneNonEnglishLocalesInJson(item)) changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static int PatchPluginEnglishDefaults(string nodeModules)
+    {
+        int patched = 0;
+
+        void PatchText(string relPath, params (string OldVal, string NewVal)[] replacements)
+        {
+            var full = Path.Combine(nodeModules, relPath.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(full)) return;
+            try
+            {
+                string src = File.ReadAllText(full, Encoding.UTF8);
+                string next = src;
+                foreach (var (o, n) in replacements)
+                    next = next.Replace(o, n, StringComparison.Ordinal);
+                if (!string.Equals(src, next, StringComparison.Ordinal))
+                {
+                    File.WriteAllText(full, next, new UTF8Encoding(false));
+                    patched++;
+                }
+            }
+            catch { /* Ignore locked file */ }
+        }
+
+        PatchText("dsh-free-search/lib/index.js",
+            ("lang: z.string().default(\"zh\").volatile()", "lang: z.string().default(\"en\").volatile()"),
+            ("bingMarket: z.string().default(\"zh-CN\").volatile()", "bingMarket: z.string().default(\"en-US\").volatile()"));
+        PatchText("dsh-free-search/lib/client.js",
+            ("useState(\"zh-CN\")", "useState(\"en-US\")"),
+            ("v.bingMarket === undefined ? \"zh-CN\"", "v.bingMarket === undefined ? \"en-US\""));
+        PatchText("dsh-free-search/lib/mcp_server.js",
+            ("env(\"MCP_LANG\", \"zh\")", "env(\"MCP_LANG\", \"en\")"));
+        PatchText("dsh-free-search/lib/engines/shared.js",
+            ("export const ACCEPT_LANG = \"zh-CN,zh;q=0.9,en;q=0.8\";", "export const ACCEPT_LANG = \"en-US,en;q=0.9\";"));
+        PatchText("dsh-plugin/lib/http/diagnostics.js",
+            ("https://api.dsh-plugin.org/plugins.zh.json", "https://api.dsh-plugin.org/plugins.en.json"));
+        PatchText("dsh-ops/lib/panel/panel.html",
+            ("<html lang=\"zh-CN\">", "<html lang=\"en\">"));
+
+        return patched;
+    }
+
+    private static void TryDeleteFile(string path, ref int count, ref long bytes)
+    {
+        try
+        {
+            long len = new FileInfo(path).Length;
+            File.Delete(path);
+            count++;
+            bytes += len;
+        }
+        catch { /* Skip locked file */ }
     }
 
     private static List<PluginHubCatalogEntry> ParseHubCatalogJson(string json)

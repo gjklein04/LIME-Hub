@@ -13,8 +13,8 @@ public sealed class UserPreferences
     public string DevWatermarkName { get; set; } = "";
     public bool? PreferDarkTheme { get; set; }
     public bool AutoFollowLoadedModel { get; set; } = true;
-    public bool AutoSave { get; set; } = true;
-    public bool AutoRestart { get; set; } = false;
+    public bool AutoSave { get; set; } = false;
+    public bool AutoRestart { get; set; } = true;
     public string PreferredDshProfile { get; set; } = "desktop";
     public string PluginInstallSource { get; set; } = "smart"; // "smart" | "local" | "npm"
     public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);

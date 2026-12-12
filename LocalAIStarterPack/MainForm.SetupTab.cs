@@ -341,6 +341,18 @@ public sealed partial class MainForm
         var profile = use8GbTurbo ? HardwareAdvisorService.BuildLowVram8GbProfile(_hardware) : _hardware;
         string label = use8GbTurbo ? "8 GB VRAM + 32 GB RAM Turbo" : profile.PrimaryGpu.Name;
 
+        if (!ConfirmApplyAndRestart(
+            $"Apply {label} to Strata",
+            [
+                $"Optimize all {_strataSnap.Models.Count} installed Strata model config(s) with .bak backups",
+                $"Apply {profile.RecommendedVramReserveMib} MiB VRAM reserve, {profile.RecommendedPoolWorkers} CPU workers, int8 KV ({profile.RecommendedKvResident:N0}), Tail Skip {profile.RecommendedTailSkipRank}",
+                $"Save optimal presets for all {StrataService.AllStrataModelCatalog.Count} Strata model families",
+            ],
+            affectsStrata: _strataSnap.Models.Count > 0,
+            affectsDsh: false,
+            confirmButtonText: "Apply & Restart"))
+            return;
+
         SetBusy(true, $"Optimizing Strata settings for {label}…", indeterminate: true);
         try
         {
@@ -369,8 +381,16 @@ public sealed partial class MainForm
                 AppendLog($"[Optimizer] Saved {label} presets for all {StrataService.AllStrataModelCatalog.Count} Strata catalog model families.");
             });
 
-            if (applied > 0 && _strataSnap.IsDesktopRunning)
-                _strataNeedsRestart = true;
+            if (applied > 0 && AppInstallerService.IsProcessRunning("strata-desktop"))
+            {
+                _statusBanner.ShowMessage("Restarting Strata Desktop to apply changes…", AppleBadgeTone.Blue);
+                await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                _strataNeedsRestart = false;
+            }
+            else if (applied > 0)
+            {
+                _strataNeedsRestart = false;
+            }
 
             RefreshAllState(showToast: false, allowAutoSelect: false);
 
@@ -400,6 +420,23 @@ public sealed partial class MainForm
     private async Task RunUltimateAutoSetupAsync()
     {
         if (_isBusy) return;
+
+        if (!ConfirmApplyAndRestart(
+            "Run LIME Hub Auto-Setup",
+            [
+                "Install Strata Desktop & DeepSeek Harness Desktop if missing",
+                "Wire Strata local OpenAI API bridge (127.0.0.1:47831) into DeepSeek Harness",
+                "Install missing Starter Pack plugins (English default + remove non-English plugin files)",
+                $"Optimize Strata settings for {_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)",
+            ],
+            affectsStrata: true,
+            affectsDsh: true,
+            confirmButtonText: "Setup & Restart"))
+            return;
+
+        bool dshWasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
+        bool strataWasRunning = AppInstallerService.IsProcessRunning("strata-desktop");
+
         SetBusy(true, "Starting LIME Hub Auto-Setup…", progressPct: 5f);
         AppendLog("=== Starting LIME Hub Ultimate Auto-Setup ===");
 
@@ -490,6 +527,23 @@ public sealed partial class MainForm
             {
                 _strataNeedsRestart = _strataSnap.IsDesktopRunning;
                 summarySteps.Add($"{optCount} Strata models tuned");
+            }
+
+            // Enforce English defaults & clear non-English plugin bloat
+            DshPluginService.EnforceEnglishAndCleanNonEnglishFiles(_dshSnap.ProfileDir, AppendLog);
+
+            // Cleanly restart Strata / DSH if they were running
+            if (optCount > 0 && strataWasRunning)
+            {
+                UpdateProgressSafe(96f, "Restarting Strata Desktop to apply new settings…");
+                await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                _strataNeedsRestart = false;
+            }
+            if (dshWasRunning)
+            {
+                UpdateProgressSafe(98f, "Restarting DeepSeek Harness to load plugins…");
+                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                _dshNeedsRestart = false;
             }
 
             UpdateProgressSafe(100f, "LIME Hub Auto-Setup complete!");

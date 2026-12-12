@@ -758,3 +758,126 @@ Explain the exact goal and workflow this skill guides the AI through.
         DwmHelper.ApplyModernBorderWindow(Handle, AppleTheme.Current.IsDark, AppleTheme.Current.WindowBorder);
     }
 }
+
+/// <summary>
+/// Apple-styled confirmation dialog warning the user that applying staged plugins, MCP servers,
+/// or Strata settings will save changes and restart Strata Desktop and/or DeepSeek Harness.
+/// </summary>
+public sealed class ApplyRestartWarningDialog : Form
+{
+    public ApplyRestartWarningDialog(
+        string title,
+        IReadOnlyList<string> changeItems,
+        bool affectsStrata,
+        bool affectsDsh,
+        string confirmButtonText = "Apply & Restart")
+    {
+        var p = AppleTheme.Current;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false;
+        int listH = Math.Clamp(changeItems.Count * 22 + 24, 64, 180);
+        Size = new Size(510, 232 + listH);
+        BackColor = p.WindowBackground;
+        DoubleBuffered = true;
+
+        var titleBar = new Panel { Location = new Point(0, 0), Size = new Size(Width, 40), BackColor = p.TitleBarBackground };
+        titleBar.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) DwmHelper.BeginWindowDrag(Handle); };
+        titleBar.Paint += (_, e) =>
+        {
+            using var f = AppleTheme.MakeFont(9.4f, FontStyle.Bold);
+            TextRenderer.DrawText(e.Graphics, title, f, new Rectangle(16, 0, Width - 66, 40),
+                p.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            using var sep = new Pen(p.TitleBarSeparator, 1f);
+            e.Graphics.DrawLine(sep, 0, 39, Width, 39);
+        };
+        var btnX = new AppleButton { Text = "✕", Variant = AppleButtonVariant.Subtle, CornerRadius = 0f, FontSizePt = 9.0f, Size = new Size(42, 39), Location = new Point(Width - 42, 0) };
+        btnX.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
+        titleBar.Controls.Add(btnX);
+        Controls.Add(titleBar);
+
+        int w = Width - 36;
+        int y = 52;
+
+        // Prominent amber restart warning banner
+        string targets = (affectsStrata, affectsDsh) switch
+        {
+            (true, true) => "Strata Desktop and DeepSeek Harness",
+            (true, false) => "Strata Desktop",
+            (false, true) => "DeepSeek Harness",
+            _ => "Strata Desktop / DeepSeek Harness",
+        };
+
+        var warnBanner = new Panel { Location = new Point(18, y), Size = new Size(w, 64), BackColor = Color.Transparent };
+        warnBanner.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var r = new RectangleF(0.5f, 0.5f, warnBanner.Width - 1.5f, warnBanner.Height - 1.5f);
+            using var path = AppleTheme.RoundedRect(r, 10f);
+            using var bg = new SolidBrush(AppleTheme.WithAlpha(p.Orange, p.IsDark ? 34 : 26));
+            using var pen = new Pen(AppleTheme.WithAlpha(p.Orange, 110), 1f);
+            g.FillPath(bg, path);
+            g.DrawPath(pen, path);
+
+            using var hf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
+            using var bf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "⚠  Restart Warning — Changes Take Effect on Apply", hf,
+                new Rectangle(14, 8, warnBanner.Width - 28, 19), p.Orange,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, $"Clicking '{confirmButtonText}' will save your settings, install any required packages, and restart {targets} if currently running.", bf,
+                new Rectangle(14, 28, warnBanner.Width - 28, 32), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        };
+        Controls.Add(warnBanner);
+        y = warnBanner.Bottom + 12;
+
+        Controls.Add(McpServerEditorDialog.MakeFieldLabel("CHANGES TO APPLY:", 20, y, w));
+        y += 18;
+
+        var listCard = new AppleCardPanel { Location = new Point(18, y), Size = new Size(w, listH), DrawRowDividers = false };
+        var tbChanges = new TextBox
+        {
+            Location = new Point(12, 10),
+            Size = new Size(w - 24, listH - 20),
+            Multiline = true,
+            ReadOnly = true,
+            BorderStyle = BorderStyle.None,
+            ScrollBars = changeItems.Count > 6 ? ScrollBars.Vertical : ScrollBars.None,
+            BackColor = p.CardBackground,
+            ForeColor = p.TextPrimary,
+            Font = AppleTheme.MakeFont(8.3f),
+            Text = string.Join(Environment.NewLine, changeItems.Select(x => "• " + x)),
+        };
+        tbChanges.HandleCreated += (_, _) => DwmHelper.ApplyDarkScrollBar(tbChanges.Handle, p.IsDark);
+        listCard.Controls.Add(tbChanges);
+        Controls.Add(listCard);
+
+        var btnCancel = new AppleButton
+        {
+            Text = "Cancel (Keep Editing)",
+            Variant = AppleButtonVariant.Secondary,
+            Size = new Size(148, 32),
+            Location = new Point(Width - 18 - 148 - 8 - 144, Height - 48),
+        };
+        btnCancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
+        Controls.Add(btnCancel);
+
+        var btnOk = new AppleButton
+        {
+            Text = confirmButtonText,
+            Variant = AppleButtonVariant.Primary,
+            Size = new Size(144, 32),
+            Location = new Point(Width - 18 - 144, Height - 48),
+        };
+        btnOk.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
+        Controls.Add(btnOk);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DwmHelper.ApplyModernBorderWindow(Handle, AppleTheme.Current.IsDark, AppleTheme.Current.WindowBorder);
+    }
+}

@@ -1686,7 +1686,7 @@ public sealed class DevWatermarkControl : Control
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public string DevName { get; set; } = "";
+    public string RepoDisplayText { get; set; } = "github.com/gjklein04/LIME-Hub";
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string AppVersionText { get; set; } = "v1.0";
@@ -1700,17 +1700,15 @@ public sealed class DevWatermarkControl : Control
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var p = AppleTheme.Current;
 
-        string label = string.IsNullOrWhiteSpace(DevName)
-            ? $"LIME Hub {AppVersionText}  •  Set Dev Watermark ✎"
-            : $"Crafted by {DevName}  •  LIME Hub {AppVersionText}  ✎";
+        string label = $"LIME Hub {AppVersionText}  •  {RepoDisplayText} ↗";
 
-        using var font = AppleTheme.MakeFont(7.7f, _hovered ? FontStyle.Underline : FontStyle.Regular);
+        using var font = AppleTheme.MakeFont(7.8f, _hovered ? FontStyle.Underline : FontStyle.Regular);
         TextRenderer.DrawText(
             g,
             label,
             font,
             ClientRectangle,
-            _hovered ? p.AccentBlue : p.TextTertiary,
+            _hovered ? p.AccentBlue : p.TextSecondary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 }

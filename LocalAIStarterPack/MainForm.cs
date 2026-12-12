@@ -9,6 +9,8 @@ namespace LocalAIStarterPack;
 
 public sealed partial class MainForm : Form
 {
+    public const string GitHubRepoUrl = "https://github.com/gjklein04/LIME-Hub";
+
     private const int FormWidth = 860;
     private const int FormHeight = 776;
     private const int TitleBarHeight = 42;
@@ -37,15 +39,22 @@ public sealed partial class MainForm : Form
     private string _pluginHubQuery = "";
     private string _pluginHubCategory = "all";
     private bool _pluginHubVerifiedOnly;
+    private bool _pluginHubEnglishOnly = true;
 
     private int _skillsSubTabIndex; // 0 = Installed Skills, 1 = Discover (skills.sh)
     private List<RemoteSkillCatalogItem> _remoteSkills = SkillsHubService.FeaturedSkills.ToList();
     private string _skillsSearchQuery = "";
     private bool _skillsSearching;
 
-    // Strata Tweaker state
+    // Staged Pending Changes (nothing is written to disk until user clicks Apply & Save!)
     private StrataModelConfig? _activeModel;
     private ModelTweakState _workingState = new();
+    private HardwareProfile? _pendingStrataHwProfile;
+    private string? _pendingStrataPresetName;
+    private readonly Dictionary<string, bool> _pendingPluginToggles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, McpServerConfig> _pendingMcpUpserts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (McpServerConfig Config, bool KeepSaved)> _pendingMcpRemovals = new(StringComparer.OrdinalIgnoreCase);
+
     private string? _lastAutoFollowedLoadedId;
     private bool _strataNeedsRestart;
     private bool _dshNeedsRestart;
@@ -256,22 +265,22 @@ public sealed partial class MainForm : Form
         {
             Text = "Auto-Setup Everything",
             Variant = AppleButtonVariant.Primary,
-            Size = new Size(216, 32),
-            Location = new Point(FormWidth - SidePad - 216, 674),
+            Size = new Size(224, 32),
+            Location = new Point(FormWidth - SidePad - 224, 674),
         };
         _btnBottomPrimary.Click += BtnBottomPrimary_Click;
         _bodyPanel.Controls.Add(_btnBottomPrimary);
 
-        // Footer Strip
+        // Footer Strip — clickable GitHub repo watermark!
         _devWatermark = new DevWatermarkControl
         {
             Location = new Point(SidePad + 2, 710),
             Size = new Size(440, 20),
-            DevName = _prefs.DevWatermarkName,
-            AppVersionText = "v1.0",
+            RepoDisplayText = "github.com/gjklein04/LIME-Hub",
+            AppVersionText = "v1.0.1",
         };
         _devWatermark.Click += DevWatermark_Click;
-        _toolTip.SetToolTip(_devWatermark, "Click to customize your Dev / GitHub watermark name");
+        _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");
         _bodyPanel.Controls.Add(_devWatermark);
 
         _lblVersionFooter = new Label
@@ -374,6 +383,216 @@ public sealed partial class MainForm : Form
 
         using var sep = new Pen(p.TitleBarSeparator, 1f);
         g.DrawLine(sep, 0, TitleBarHeight - 1, Width, TitleBarHeight - 1);
+    }
+
+    // ==================== UNIFIED PENDING STAGING HELPERS ====================
+    private bool HasPendingPluginChanges() => _pendingPluginToggles.Count > 0;
+    private bool HasPendingMcpChanges() => _pendingMcpUpserts.Count > 0 || _pendingMcpRemovals.Count > 0;
+    private bool HasPendingStrataChanges() => _pendingStrataHwProfile is not null || HasUnsavedStrataChanges();
+
+    private int CountTotalPendingChanges()
+    {
+        int n = _pendingPluginToggles.Count + _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
+        if (HasPendingStrataChanges()) n++;
+        return n;
+    }
+
+    private bool ConfirmApplyAndRestart(
+        string title,
+        IReadOnlyList<string> changes,
+        bool affectsStrata,
+        bool affectsDsh,
+        string confirmButtonText = "Apply & Restart")
+    {
+        using var dlg = new ApplyRestartWarningDialog(title, changes, affectsStrata, affectsDsh, confirmButtonText);
+        return dlg.ShowDialog(this) == DialogResult.OK;
+    }
+
+    private void DiscardAllPendingChanges()
+    {
+        _pendingPluginToggles.Clear();
+        _pendingMcpUpserts.Clear();
+        _pendingMcpRemovals.Clear();
+        _pendingStrataHwProfile = null;
+        _pendingStrataPresetName = null;
+        if (_activeModel is not null)
+            _workingState = _activeModel.CurrentState.Clone();
+
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        _statusBanner.ShowMessage("Discarded all unsaved changes — no files were modified.", AppleBadgeTone.Blue);
+    }
+
+    private async Task ApplyAllPendingChangesAsync()
+    {
+        if (_isBusy) return;
+
+        bool strataChanged = HasPendingStrataChanges() && _activeModel is not null;
+        bool pluginsChanged = HasPendingPluginChanges();
+        bool mcpChanged = HasPendingMcpChanges();
+
+        if (!strataChanged && !pluginsChanged && !mcpChanged)
+        {
+            _statusBanner.ShowMessage("No pending changes to apply.", AppleBadgeTone.Blue);
+            return;
+        }
+
+        // Build crisp summary list for the confirmation warning dialog
+        var summary = new List<string>();
+        if (strataChanged && _activeModel is not null)
+        {
+            int onCount = _strataService.CountActiveSupportedFeatures(_activeModel, _workingState);
+            string presetSuffix = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $" [{_pendingStrataPresetName}]" : "";
+            summary.Add($"Strata Tweaks → {_activeModel.DisplayName}{presetSuffix} ({onCount} tweak{(onCount == 1 ? "" : "s")} enabled)");
+        }
+        foreach (var kv in _pendingPluginToggles)
+        {
+            var pl = _dshSnap.Plugins.FirstOrDefault(x => x.PackageName.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
+            string name = pl?.DisplayName ?? kv.Key;
+            summary.Add($"DSH Plugin → {(kv.Value ? "Enable" : "Disable")} {name}");
+        }
+        foreach (var kv in _pendingMcpUpserts)
+        {
+            summary.Add($"MCP Server → Enable & verify prerequisites for {kv.Value.DisplayName} ({kv.Value.SummaryLine()})");
+        }
+        foreach (var kv in _pendingMcpRemovals)
+        {
+            summary.Add($"MCP Server → {(kv.Value.KeepSaved ? "Disable" : "Remove")} {kv.Value.Config.DisplayName}");
+        }
+
+        bool realStrataDiskChange = strataChanged && _activeModel is { IsVirtualCatalogProfile: false };
+        bool dshDiskChange = pluginsChanged || mcpChanged;
+
+        if (!ConfirmApplyAndRestart(
+            "Apply & Save Changes",
+            summary,
+            affectsStrata: realStrataDiskChange,
+            affectsDsh: dshDiskChange,
+            confirmButtonText: "Apply & Restart"))
+        {
+            return;
+        }
+
+        SetBusy(true, "Applying changes & verifying required runtimes…", indeterminate: true);
+        var results = new List<string>();
+        var errors = new List<string>();
+
+        try
+        {
+            // 1. Apply staged MCP Servers (auto-install prerequisites FIRST!)
+            if (mcpChanged)
+            {
+                var upserts = _pendingMcpUpserts.Values.ToList();
+                var removals = _pendingMcpRemovals.Values.ToList();
+
+                foreach (var cfg in upserts)
+                {
+                    _statusBanner.ShowMessage($"Installing/verifying prerequisites for {cfg.DisplayName}…", AppleBadgeTone.Blue);
+                    var prereq = await _mcpService.EnsureMcpPrerequisitesAsync(cfg, AppendLog);
+                    AppendLog($"[MCP] {prereq.Message}");
+                    if (!prereq.Success) errors.Add(prereq.Message);
+
+                    var wr = _mcpService.UpsertMcpServer(_mcpSnap.Profile, cfg, _prefs, AppendLog);
+                    if (wr.Success) results.Add($"MCP {cfg.DisplayName} ON");
+                    else errors.Add(wr.Message);
+                }
+
+                foreach (var (cfg, keepSaved) in removals)
+                {
+                    var rm = _mcpService.RemoveMcpServer(_mcpSnap.Profile, cfg, keepSaved, _prefs, AppendLog);
+                    if (rm.Success) results.Add($"MCP {cfg.DisplayName} OFF");
+                    else errors.Add(rm.Message);
+                }
+
+                _pendingMcpUpserts.Clear();
+                _pendingMcpRemovals.Clear();
+            }
+
+            // 2. Apply staged DSH Plugin toggles + English cleanup
+            if (pluginsChanged)
+            {
+                foreach (var kv in _pendingPluginToggles.ToList())
+                {
+                    var pl = _dshSnap.Plugins.FirstOrDefault(x => x.PackageName.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
+                    if (pl is null) continue;
+                    var res = _dshService.SetPluginEnabled(pl, _dshSnap, kv.Value);
+                    AppendLog($"[DSH Plugin] {res.Message}");
+                    if (res.Success) results.Add($"{pl.DisplayName} {(kv.Value ? "ON" : "OFF")}");
+                    else errors.Add(res.Message);
+                }
+                _pendingPluginToggles.Clear();
+                DshPluginService.EnforceEnglishAndCleanNonEnglishFiles(_dshSnap.ProfileDir, AppendLog);
+            }
+
+            // 3. Apply staged Strata Tweaks (and hardware args if preset was staged!)
+            if (strataChanged && _activeModel is not null)
+            {
+                var model = _activeModel;
+                if (model.IsVirtualCatalogProfile)
+                {
+                    _prefs.SavedCatalogPresets[model.CatalogKey] = _workingState.Clone();
+                    model.CurrentState = _workingState.Clone();
+                    UserPrefsService.Save(_prefs);
+                    results.Add($"Saved preset for {model.DisplayName}");
+                }
+                else
+                {
+                    if (_pendingStrataHwProfile is not null)
+                    {
+                        var hwRes = _strataService.ApplyHardwareOptimalSettings(model, _pendingStrataHwProfile, _strataSnap);
+                        AppendLog($"[Strata Optimizer] {hwRes.Message}");
+                        if (!hwRes.Success) errors.Add(hwRes.Message);
+                    }
+
+                    // Always apply exact final _workingState flags so any manual tweaks after clicking a preset are preserved!
+                    var twRes = _strataService.ApplyTweakState(model, _workingState, _strataSnap);
+                    AppendLog($"[Strata Tweaks] {twRes.Message}");
+                    if (twRes.Success) results.Add($"Saved {model.FileName}");
+                    else errors.Add(twRes.Message);
+                }
+
+                _pendingStrataHwProfile = null;
+                _pendingStrataPresetName = null;
+            }
+
+            // 4. Cleanly restart affected apps if currently running
+            if (realStrataDiskChange && AppInstallerService.IsProcessRunning("strata-desktop"))
+            {
+                _statusBanner.ShowMessage("Restarting Strata Desktop to apply changes…", AppleBadgeTone.Blue);
+                var sr = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                AppendLog($"[Strata] {sr.Message}");
+                _strataNeedsRestart = !sr.Success;
+                if (sr.Success) results.Add("Strata restarted");
+            }
+            else if (realStrataDiskChange)
+            {
+                _strataNeedsRestart = false;
+            }
+
+            if (dshDiskChange && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+            {
+                _statusBanner.ShowMessage("Restarting DeepSeek Harness to load changes…", AppleBadgeTone.Blue);
+                var dr = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                AppendLog($"[DSH] {dr.Message}");
+                _dshNeedsRestart = !dr.Success;
+                if (dr.Success) results.Add("DSH restarted");
+            }
+            else if (dshDiskChange)
+            {
+                _dshNeedsRestart = false;
+            }
+
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+
+            if (errors.Count > 0)
+                _statusBanner.ShowMessage($"Applied with {errors.Count} note(s): {errors[0]}", AppleBadgeTone.Orange);
+            else
+                _statusBanner.ShowMessage($"✓ Applied & Saved: {string.Join(" • ", results.Take(4))}", AppleBadgeTone.Green);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     private void RefreshAllState(bool showToast, bool allowAutoSelect)
@@ -480,7 +699,27 @@ public sealed partial class MainForm : Form
     private void UpdateBottomBar()
     {
         int tab = _mainTabs.SelectedIndex;
+        int pendingCount = CountTotalPendingChanges();
         _btnRefresh.Enabled = !_isBusy;
+
+        // If user has staged pending changes on Plugins, MCP, or Strata, make Apply & Save + Discard immediately obvious!
+        if (pendingCount > 0 && tab is 1 or 3 or 4)
+        {
+            _btnBottomLeft1.Visible = true;
+            _btnBottomLeft1.Text = tab == 4 ? "Open Configs" : (tab == 3 ? "Open cordis.patch.yml" : "Open DSH Folder");
+            _btnBottomLeft1.Variant = AppleButtonVariant.Secondary;
+            _btnBottomLeft1.Enabled = !_isBusy;
+
+            _btnBottomLeft2.Visible = true;
+            _btnBottomLeft2.Text = "Discard Changes";
+            _btnBottomLeft2.Variant = AppleButtonVariant.Danger;
+            _btnBottomLeft2.Enabled = !_isBusy;
+
+            _btnBottomPrimary.Text = $"✓ Apply & Save ({pendingCount})";
+            _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+            _btnBottomPrimary.Enabled = !_isBusy;
+            return;
+        }
 
         if (tab == 0) // Setup
         {
@@ -494,7 +733,7 @@ public sealed partial class MainForm : Form
             _btnBottomLeft2.Variant = AppleButtonVariant.Success;
             _btnBottomLeft2.Enabled = !_isBusy;
 
-            _btnBottomPrimary.Text = "✦ Auto-Setup Everything";
+            _btnBottomPrimary.Text = pendingCount > 0 ? $"✓ Apply & Save ({pendingCount})" : "✦ Auto-Setup Everything";
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomPrimary.Enabled = !_isBusy;
         }
@@ -601,7 +840,14 @@ public sealed partial class MainForm : Form
     private async void BtnBottomLeft2_Click(object? sender, EventArgs e)
     {
         if (_isBusy) return;
-        switch (_mainTabs.SelectedIndex)
+        int tab = _mainTabs.SelectedIndex;
+        if (CountTotalPendingChanges() > 0 && tab is 1 or 3 or 4)
+        {
+            DiscardAllPendingChanges();
+            return;
+        }
+
+        switch (tab)
         {
             case 0:
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
@@ -629,7 +875,14 @@ public sealed partial class MainForm : Form
     private async void BtnBottomPrimary_Click(object? sender, EventArgs e)
     {
         if (_isBusy) return;
-        switch (_mainTabs.SelectedIndex)
+        int tab = _mainTabs.SelectedIndex;
+        if (CountTotalPendingChanges() > 0 && tab is 0 or 1 or 3 or 4)
+        {
+            await ApplyAllPendingChangesAsync();
+            return;
+        }
+
+        switch (tab)
         {
             case 0:
                 await RunUltimateAutoSetupAsync();
@@ -657,6 +910,15 @@ public sealed partial class MainForm : Form
 
     private void ShowDefaultBannerForActiveTab()
     {
+        int pending = CountTotalPendingChanges();
+        if (pending > 0)
+        {
+            _statusBanner.ShowMessage(
+                $"Pending {pending} unsaved change{(pending == 1 ? "" : "s")} — keep tweaking freely, nothing saves until you click '✓ Apply & Save'.",
+                AppleBadgeTone.Orange);
+            return;
+        }
+
         switch (_mainTabs.SelectedIndex)
         {
             case 0:
@@ -667,8 +929,8 @@ public sealed partial class MainForm : Form
             case 1:
                 _statusBanner.ShowMessage(
                     _pluginsSubTabIndex == 1
-                        ? $"DSH Plugin Hub • {(_pluginHubLoaded ? $"{_pluginHubEntries.Count:N0} community plugins indexed" : "Connecting to api.dsh-plugin.org…")} • 1-Click Install into '{_dshSnap.ActiveProfile}'"
-                        : $"DeepSeek Harness {_dshSnap.DshHostVersion ?? "Not Installed"} • Profile '{_dshSnap.ActiveProfile}' • Drag & drop any .zip/.tgz plugin to inject",
+                        ? $"DSH Plugin Hub (English Default) • {(_pluginHubLoaded ? $"{_pluginHubEntries.Count:N0} community plugins indexed" : "Connecting to api.dsh-plugin.org…")}"
+                        : $"DeepSeek Harness {_dshSnap.DshHostVersion ?? "Not Installed"} • English Default • Toggle freely & press Apply & Save",
                     AppleBadgeTone.Blue);
                 break;
             case 2:
@@ -678,7 +940,7 @@ public sealed partial class MainForm : Form
                 break;
             case 3:
                 _statusBanner.ShowMessage(
-                    $"MCP Servers • {_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}' • Toggle Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal & Custom MCPs",
+                    $"MCP Servers • {_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}' • Toggle MCPs freely, press Apply & Save to auto-install prerequisites & restart DSH",
                     AppleBadgeTone.Blue);
                 break;
             case 4:
@@ -802,18 +1064,17 @@ public sealed partial class MainForm : Form
 
     private void DevWatermark_Click(object? sender, EventArgs e)
     {
-        using var dlg = new DevNameDialog(_prefs.DevWatermarkName);
-        if (dlg.ShowDialog(this) == DialogResult.OK)
+        try
         {
-            _prefs.DevWatermarkName = dlg.EnteredName;
-            UserPrefsService.Save(_prefs);
-            _devWatermark.DevName = _prefs.DevWatermarkName;
-            _devWatermark.Invalidate();
-            _statusBanner.ShowMessage(
-                string.IsNullOrWhiteSpace(_prefs.DevWatermarkName)
-                    ? "Cleared developer watermark name."
-                    : $"Watermark updated to \"{_prefs.DevWatermarkName}\".",
-                AppleBadgeTone.Green);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = GitHubRepoUrl,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            _statusBanner.ShowMessage($"Could not open GitHub link: {ex.Message}", AppleBadgeTone.Red);
         }
     }
 
@@ -847,7 +1108,7 @@ public sealed partial class MainForm : Form
         {
             _dshSnap.IsDshRunning = dshRunningNow;
             _appsSnap.DshRunning = dshRunningNow;
-            if (_mainTabs.SelectedIndex is 0 or 1 or 3)
+            if (_mainTabs.SelectedIndex is 0 or 1 or 3 && CountTotalPendingChanges() == 0)
                 RebuildActiveMainTab();
             UpdateBottomBar();
         }
