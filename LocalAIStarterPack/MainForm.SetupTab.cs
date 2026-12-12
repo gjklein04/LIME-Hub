@@ -1,0 +1,507 @@
+using System.Drawing.Text;
+using LocalAIStarterPack.Controls;
+using LocalAIStarterPack.Services;
+using LocalAIStarterPack.Theme;
+
+namespace LocalAIStarterPack;
+
+public sealed partial class MainForm
+{
+    // ==================== TAB 0: LIME HUB SETUP & AUTO-INSTALLER ====================
+    private void BuildSetupTab()
+    {
+        var scroll = CreateScrollHost(_contentHost.Height);
+        int estH = 76 + 14 + 20 + (58 * 5 + 8) + 14 + 24 + 172 + 12;
+        int w = InnerWidthFor(scroll, estH);
+        int y = 0;
+
+        // 1. Hero LIME Hub Card
+        var heroCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 76),
+            DrawRowDividers = false,
+        };
+        heroCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            int tx = 70;
+            int maxW = w - tx - 188;
+            using var hf = AppleTheme.MakeFont(11.0f, FontStyle.Bold);
+            TextRenderer.DrawText(g, "LIME Hub — Local AI Model Environment", hf, new Rectangle(tx, 14, maxW, 24), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            string sub = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)  •  {_hardware.TotalRamGb:0.#} GB RAM  •  {_hardware.EstimatedPhysicalCores} Cores";
+            using var sf = AppleTheme.MakeFont(8.2f, FontStyle.Regular);
+            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 40, maxW, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+
+        var heroGlyph = new AppGlyphBox { Location = new Point(14, 16), Size = new Size(44, 44) };
+        heroCard.Controls.Add(heroGlyph);
+
+        var btnAutoSetup = new AppleButton
+        {
+            Text = "✦ Auto-Setup All",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 9f,
+            FontSizePt = 8.9f,
+            Size = new Size(162, 36),
+            Location = new Point(w - 176, 20),
+            Enabled = !_isBusy,
+        };
+        btnAutoSetup.Click += async (_, _) => await RunUltimateAutoSetupAsync();
+        _toolTip.SetToolTip(btnAutoSetup, "Auto-installs missing Strata & DeepSeek Harness, wires Strata API, installs all 14 plugins & auto-optimizes Strata for your PC");
+        heroCard.Controls.Add(btnAutoSetup);
+
+        scroll.Controls.Add(heroCard);
+        y = heroCard.Bottom + 14;
+
+        // 2. Core Local AI Stack Card
+        var lblCore = CreateSectionLabel("CORE LOCAL AI SUITE (AUTO-INSTALL, BRIDGE & HUBS)", 500);
+        lblCore.Location = new Point(6, y);
+        scroll.Controls.Add(lblCore);
+        y += 20;
+
+        const int rowH = 58;
+        var coreCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, rowH * 5 + 8),
+            DrawRowDividers = true,
+            DividerLeftInset = 58,
+        };
+
+        // Row 1: Strata Desktop
+        bool strataUpdateAvail = _appsSnap.StrataInstalled && _appsSnap.StrataLatest is not null &&
+                                 !string.Equals(_appsSnap.StrataVersion, _appsSnap.StrataLatest.Version, StringComparison.OrdinalIgnoreCase);
+        var rowStrata = new AppleSetupRow
+        {
+            Location = new Point(0, 4),
+            Size = new Size(w, rowH),
+            Glyph = "⚡",
+            GlyphColor = AppleTheme.Current.InfoBlue,
+            Title = "Strata Desktop (Local AI Engine)",
+            Subtitle = _appsSnap.StrataInstalled
+                ? $"Installed v{_appsSnap.StrataVersion ?? "?"}  •  {_strataSnap.Models.Count} local model{(_strataSnap.Models.Count == 1 ? "" : "s")} ready"
+                : $"Not installed — auto-downloads latest Strata v{_appsSnap.StrataLatest?.Version ?? "latest"} from GitHub",
+            BadgeText = !_appsSnap.StrataInstalled
+                ? "Missing"
+                : (strataUpdateAvail ? $"Update v{_appsSnap.StrataLatest!.Version}" : (_appsSnap.StrataRunning ? "Running" : $"v{_appsSnap.StrataVersion ?? "OK"}")),
+            BadgeTone = !_appsSnap.StrataInstalled
+                ? AppleBadgeTone.Orange
+                : (strataUpdateAvail ? AppleBadgeTone.Blue : AppleBadgeTone.Green),
+            ShowBadgeDot = true,
+        };
+        rowStrata.ConfigureButtons(
+            primaryText: !_appsSnap.StrataInstalled ? "Auto-Install" : (strataUpdateAvail ? "Update" : "Reinstall"),
+            primaryVariant: !_appsSnap.StrataInstalled || strataUpdateAvail ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
+            primaryEnabled: !_isBusy,
+            secondaryText: _appsSnap.StrataInstalled ? (_appsSnap.StrataRunning ? "Restart" : "Launch") : null,
+            secondaryEnabled: !_isBusy);
+        rowStrata.PrimaryClicked += async (_, _) => await InstallOrUpdateStrataAsync();
+        rowStrata.SecondaryClicked += async (_, _) => await ExecuteRestartOnlyAsync();
+        coreCard.Controls.Add(rowStrata);
+
+        // Row 2: DeepSeek Harness Desktop
+        bool dshUpdateAvail = _appsSnap.DshInstalled && _appsSnap.DshLatest is not null &&
+                              !string.Equals(_appsSnap.DshVersion, _appsSnap.DshLatest.Version, StringComparison.OrdinalIgnoreCase);
+        var rowDsh = new AppleSetupRow
+        {
+            Location = new Point(0, 4 + rowH),
+            Size = new Size(w, rowH),
+            Glyph = "❖",
+            GlyphColor = AppleTheme.Current.Purple,
+            Title = "DeepSeek Harness Desktop",
+            Subtitle = _appsSnap.DshInstalled
+                ? $"Installed v{_appsSnap.DshVersion ?? "?"}  •  Bundled CLI & profile '{_dshSnap.ActiveProfile}' ready"
+                : $"Not installed — auto-downloads latest DeepSeek Harness v{_appsSnap.DshLatest?.Version ?? "latest"}",
+            BadgeText = !_appsSnap.DshInstalled
+                ? "Missing"
+                : (dshUpdateAvail ? $"New v{_appsSnap.DshLatest!.Version}" : (_appsSnap.DshRunning ? "Running" : $"v{_appsSnap.DshVersion ?? "OK"}")),
+            BadgeTone = !_appsSnap.DshInstalled
+                ? AppleBadgeTone.Orange
+                : (dshUpdateAvail ? AppleBadgeTone.Blue : AppleBadgeTone.Green),
+            ShowBadgeDot = true,
+        };
+        rowDsh.ConfigureButtons(
+            primaryText: !_appsSnap.DshInstalled ? "Auto-Install" : (dshUpdateAvail ? "Update" : "Reinstall"),
+            primaryVariant: !_appsSnap.DshInstalled ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
+            primaryEnabled: !_isBusy,
+            secondaryText: _appsSnap.DshInstalled ? (_appsSnap.DshRunning ? "Restart" : "Launch") : null,
+            secondaryEnabled: !_isBusy);
+        rowDsh.PrimaryClicked += async (_, _) => await InstallOrUpdateDshAsync();
+        rowDsh.SecondaryClicked += async (_, _) => await LaunchOrRestartDshDesktopAsync();
+        coreCard.Controls.Add(rowDsh);
+
+        // Row 3: Strata <-> DeepSeek Harness Local Bridge
+        var rowBridge = new AppleSetupRow
+        {
+            Location = new Point(0, 4 + rowH * 2),
+            Size = new Size(w, rowH),
+            Glyph = "⇄",
+            GlyphColor = AppleTheme.Current.Green,
+            Title = "Strata ↔ DeepSeek Harness Local Bridge",
+            Subtitle = _appsSnap.StrataBridgeConfigured
+                ? $"Wired to {AppInstallerService.StrataLocalBaseUrl} ({_appsSnap.StrataBridgeModelCount} model entries in cordis.patch.yml)"
+                : "Connects DeepSeek Harness directly to Strata's local OpenAI API (127.0.0.1:47831)",
+            BadgeText = _appsSnap.StrataBridgeConfigured ? "Connected" : "Not Wired",
+            BadgeTone = _appsSnap.StrataBridgeConfigured ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
+            ShowBadgeDot = true,
+        };
+        rowBridge.ConfigureButtons(
+            primaryText: _appsSnap.StrataBridgeConfigured ? "Sync Models" : "Connect Now",
+            primaryVariant: _appsSnap.StrataBridgeConfigured ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
+            primaryEnabled: !_isBusy);
+        rowBridge.PrimaryClicked += (_, _) =>
+        {
+            var res = _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        };
+        coreCard.Controls.Add(rowBridge);
+
+        // Row 4: Starter Pack + DSH Plugin Hub
+        bool allPluginsInstalled = _dshSnap.InstalledStarterCount >= _dshSnap.TotalStarterCount && _dshSnap.TotalStarterCount > 0;
+        var rowPack = new AppleSetupRow
+        {
+            Location = new Point(0, 4 + rowH * 3),
+            Size = new Size(w, rowH),
+            Glyph = "✦",
+            GlyphColor = AppleTheme.Current.Orange,
+            Title = "DSH Starter Pack (14) & Live Plugin Hub",
+            Subtitle = "Glaude Green UI, Better Sidebar, Free Search, Ops, Hub, Pocket, Qwen QoL, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
+            BadgeText = $"{_dshSnap.InstalledStarterCount} / {_dshSnap.TotalStarterCount} Active",
+            BadgeTone = allPluginsInstalled ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
+            ShowBadgeDot = true,
+        };
+        rowPack.ConfigureButtons(
+            primaryText: allPluginsInstalled ? "Plugin Hub" : "Install All 14",
+            primaryVariant: allPluginsInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
+            primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
+            secondaryText: "Manage",
+            secondaryEnabled: !_isBusy);
+        rowPack.PrimaryClicked += async (_, _) =>
+        {
+            if (allPluginsInstalled)
+            {
+                _pluginsSubTabIndex = 1;
+                _mainTabs.SelectedIndex = 1;
+            }
+            else
+            {
+                await InstallAllStarterPluginsAsync();
+            }
+        };
+        rowPack.SecondaryClicked += (_, _) => { _pluginsSubTabIndex = 0; _mainTabs.SelectedIndex = 1; };
+        coreCard.Controls.Add(rowPack);
+
+        // Row 5: MCP Servers & Skills Hub quick overview
+        var rowMcpSkills = new AppleSetupRow
+        {
+            Location = new Point(0, 4 + rowH * 4),
+            Size = new Size(w, rowH),
+            Glyph = "⬡",
+            GlyphColor = AppleTheme.Current.Green,
+            Title = "MCP Servers & Skills Hub",
+            Subtitle = "1-click MCP toggles for Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal + Skills.sh installer & creator",
+            BadgeText = $"{_mcpSnap.ActiveCount} MCP • {_installedSkills.Count} Skills",
+            BadgeTone = (_mcpSnap.ActiveCount > 0 || _installedSkills.Count > 0) ? AppleBadgeTone.Green : AppleBadgeTone.Blue,
+            ShowBadgeDot = true,
+        };
+        rowMcpSkills.ConfigureButtons(
+            primaryText: "MCP Servers",
+            primaryVariant: AppleButtonVariant.Secondary,
+            primaryEnabled: !_isBusy,
+            secondaryText: "Skills Hub",
+            secondaryEnabled: !_isBusy);
+        rowMcpSkills.PrimaryClicked += (_, _) => _mainTabs.SelectedIndex = 3;
+        rowMcpSkills.SecondaryClicked += (_, _) => _mainTabs.SelectedIndex = 2;
+        coreCard.Controls.Add(rowMcpSkills);
+
+        scroll.Controls.Add(coreCard);
+        y = coreCard.Bottom + 14;
+
+        // 3. Smart Strata Hardware Auto-Optimizer Card
+        var lblOpt = CreateSectionLabel("SMART STRATA HARDWARE AUTO-OPTIMIZER", 360);
+        lblOpt.Location = new Point(6, y);
+        scroll.Controls.Add(lblOpt);
+
+        var btnOptimizeNow = new AppleButton
+        {
+            Text = "⚡ Auto-Optimize for This PC",
+            Variant = AppleButtonVariant.Success,
+            CornerRadius = 7f,
+            FontSizePt = 7.9f,
+            Size = new Size(184, 24),
+            Location = new Point(w - 184, y - 3),
+            Enabled = !_isBusy,
+        };
+        btnOptimizeNow.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
+        scroll.Controls.Add(btnOptimizeNow);
+
+        var btn8GbTurbo = new AppleButton
+        {
+            Text = "🚀 8GB VRAM Turbo",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7f,
+            FontSizePt = 7.9f,
+            Size = new Size(134, 24),
+            Location = new Point(btnOptimizeNow.Left - 142, y - 3),
+            Enabled = !_isBusy,
+        };
+        btn8GbTurbo.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
+        _toolTip.SetToolTip(btn8GbTurbo, "Applies aggressive 8 GB VRAM + 32 GB RAM speed tuning (RTX 5060 / 4060 / 3070 8GB: 640 MiB reserve, Route Prior 1.5, Tail Skip 5, KV Grow, PLE RAM)");
+        scroll.Controls.Add(btn8GbTurbo);
+        y += 24;
+
+        var optCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 168),
+            DrawRowDividers = false,
+        };
+        optCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            using var tf = AppleTheme.MakeFont(9.3f, FontStyle.Bold);
+            using var bf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+            using var mf = AppleTheme.MakeFont(8.1f, FontStyle.Bold);
+
+            TextRenderer.DrawText(g, $"Detected Profile: {_hardware.TierLabel}", tf, new Rectangle(14, 10, w - 28, 20), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            TextRenderer.DrawText(g, $"Best Models for Your PC: {_hardware.RecommendedModelsSummary}", bf, new Rectangle(14, 32, w - 28, 18), p.InfoBlue,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            string tuningLine1 = $"• VRAM Reserve: {_hardware.RecommendedVramReserveMib} MiB   • CPU Pool Workers: {_hardware.RecommendedPoolWorkers}   • KV Cache: int8 ({_hardware.RecommendedKvResident:N0} resident / {_hardware.RecommendedMaxContext:N0} max)";
+            string tuningLine2 = $"• PLE Table: {(_hardware.RecommendPleIoRam ? "Locked in RAM (--ple-io ram)" : "Memory-Mapped (safe <32 GB RAM)")}   • Tail Skip Rank: {_hardware.RecommendedTailSkipRank}   • Route Prior: {(_hardware.RecommendRoutePrior ? "ON (1.5)" : "OFF (Full Accuracy)")}";
+            string tuningLine3 = $"• Speed & Reliability: Async Swaps, Adaptive Fetch, KV Grow, Coupled Draft, 4-bit MTP, Loop Recovery, Prevent Sleep, Agent Compaction Cache";
+
+            TextRenderer.DrawText(g, tuningLine1, bf, new Rectangle(14, 58, w - 28, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, tuningLine2, bf, new Rectangle(14, 79, w - 28, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, tuningLine3, bf, new Rectangle(14, 100, w - 28, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            string actionHint = _strataSnap.Models.Count > 0
+                ? $"Applies safely with .bak backups to all {_strataSnap.Models.Count} installed Strata model{(_strataSnap.Models.Count == 1 ? "" : "s")} + pre-saves optimal presets for all 9 catalog families."
+                : "Pre-saves optimal hardware presets for all 9 Strata model families — auto-applies once you download a model in Strata!";
+            TextRenderer.DrawText(g, actionHint, mf, new Rectangle(14, 130, w - 28, 24), p.Green,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        scroll.Controls.Add(optCard);
+
+        _contentHost.Controls.Add(scroll);
+    }
+
+    // ==================== SETUP & AUTO-OPTIMIZER ACTIONS ====================
+    private async Task InstallOrUpdateStrataAsync()
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Fetching latest Strata Desktop release…", indeterminate: true);
+        try
+        {
+            var res = await _appInstaller.DownloadAndInstallStrataAsync(_appsSnap.StrataLatest, UpdateProgressSafe, AppendLog);
+            RefreshAllState(showToast: false, allowAutoSelect: true);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task InstallOrUpdateDshAsync()
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Fetching latest DeepSeek Harness release…", indeterminate: true);
+        try
+        {
+            var res = await _appInstaller.DownloadAndInstallDshAsync(_appsSnap.DshLatest, UpdateProgressSafe, AppendLog);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task RunHardwareAutoOptimizeStrataAsync(bool use8GbTurbo = false)
+    {
+        if (_isBusy) return;
+        var profile = use8GbTurbo ? HardwareAdvisorService.BuildLowVram8GbProfile(_hardware) : _hardware;
+        string label = use8GbTurbo ? "8 GB VRAM + 32 GB RAM Turbo" : profile.PrimaryGpu.Name;
+
+        SetBusy(true, $"Optimizing Strata settings for {label}…", indeterminate: true);
+        try
+        {
+            int applied = 0;
+            int failed = 0;
+            string? firstError = null;
+
+            await Task.Run(() =>
+            {
+                foreach (var model in _strataSnap.Models)
+                {
+                    var res = _strataService.ApplyHardwareOptimalSettings(model, profile, _strataSnap);
+                    AppendLog($"[Optimizer] {model.DisplayName} ({model.QuantTag}): {res.Message}");
+                    if (res.Success) applied++;
+                    else { failed++; firstError ??= res.Message; }
+                }
+
+                foreach (var entry in StrataService.AllStrataModelCatalog)
+                {
+                    _prefs.SavedCatalogPresets.TryGetValue(entry.CatalogKey, out var existingPreset);
+                    var virt = _strataService.CreateVirtualCatalogModel(entry, existingPreset);
+                    var opt = HardwareAdvisorService.BuildOptimalTweakState(_strataService, virt, profile, virt.CurrentState);
+                    _prefs.SavedCatalogPresets[entry.CatalogKey] = opt;
+                }
+                UserPrefsService.Save(_prefs);
+                AppendLog($"[Optimizer] Saved {label} presets for all {StrataService.AllStrataModelCatalog.Count} Strata catalog model families.");
+            });
+
+            if (applied > 0 && _strataSnap.IsDesktopRunning)
+                _strataNeedsRestart = true;
+
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+
+            if (failed > 0)
+            {
+                _statusBanner.ShowMessage($"Optimized {applied} model(s), {failed} failed: {firstError}", AppleBadgeTone.Orange);
+            }
+            else if (applied > 0)
+            {
+                _statusBanner.ShowMessage(
+                    $"Optimized {applied} Strata model{(applied == 1 ? "" : "s")} + all 9 catalog presets for {label}!",
+                    AppleBadgeTone.Green);
+            }
+            else
+            {
+                _statusBanner.ShowMessage(
+                    $"Saved {label} presets for all 9 Strata model families ({profile.RecommendedVramReserveMib} MiB reserve, Tail Skip {profile.RecommendedTailSkipRank}).",
+                    AppleBadgeTone.Green);
+            }
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task RunUltimateAutoSetupAsync()
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Starting LIME Hub Auto-Setup…", progressPct: 5f);
+        AppendLog("=== Starting LIME Hub Ultimate Auto-Setup ===");
+
+        try
+        {
+            var summarySteps = new List<string>();
+
+            if (!_appsSnap.StrataInstalled)
+            {
+                UpdateProgressSafe(10f, "Step 1/5: Installing Strata Desktop…");
+                var res = await _appInstaller.DownloadAndInstallStrataAsync(_appsSnap.StrataLatest, (pct, msg) => UpdateProgressSafe(10f + pct * 0.20f, msg), AppendLog);
+                if (!res.Success)
+                {
+                    _statusBanner.ShowMessage($"Strata install failed: {res.Message}", AppleBadgeTone.Red);
+                    return;
+                }
+                summarySteps.Add("Strata installed");
+            }
+            else
+            {
+                AppendLog($"[Setup] Strata Desktop v{_appsSnap.StrataVersion} already installed.");
+            }
+
+            if (!_appsSnap.DshInstalled)
+            {
+                UpdateProgressSafe(32f, "Step 2/5: Installing DeepSeek Harness Desktop…");
+                var res = await _appInstaller.DownloadAndInstallDshAsync(_appsSnap.DshLatest, (pct, msg) => UpdateProgressSafe(32f + pct * 0.22f, msg), AppendLog);
+                if (!res.Success)
+                {
+                    _statusBanner.ShowMessage($"DeepSeek Harness install failed: {res.Message}", AppleBadgeTone.Red);
+                    return;
+                }
+                summarySteps.Add("DeepSeek Harness installed");
+            }
+            else
+            {
+                AppendLog($"[Setup] DeepSeek Harness v{_appsSnap.DshVersion} already installed.");
+            }
+
+            _strataSnap = _strataService.ScanEnvironment();
+            _dshSnap = _dshService.ScanEnvironment(_prefs.PreferredDshProfile);
+            _appsSnap = _appInstaller.ScanInstalledApps(_prefs.PreferredDshProfile);
+
+            UpdateProgressSafe(56f, "Step 3/5: Connecting DeepSeek Harness to Strata API…");
+            var bridgeRes = _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
+            if (bridgeRes.Success) summarySteps.Add("Strata bridge wired");
+
+            var missingPlugins = _dshSnap.Plugins.Where(p => !p.IsCustomThirdParty && !p.IsInstalled).ToList();
+            if (missingPlugins.Count > 0 && _dshSnap.IsDshInstalled)
+            {
+                int done = 0;
+                int okCount = 0;
+                foreach (var pl in missingPlugins)
+                {
+                    done++;
+                    float pct = 60f + (done * 28f / missingPlugins.Count);
+                    UpdateProgressSafe(pct, $"Step 4/5: Installing {pl.DisplayName} ({done}/{missingPlugins.Count})…");
+                    var pr = await _dshService.InstallStarterPluginAsync(pl, _dshSnap, _prefs.PluginInstallSource, AppendLog);
+                    if (pr.Success) okCount++;
+                }
+                _dshNeedsRestart = true;
+                summarySteps.Add($"{okCount}/{missingPlugins.Count} plugins installed");
+            }
+            else
+            {
+                AppendLog($"[Setup] All {_dshSnap.InstalledStarterCount} Starter Pack plugins already installed.");
+            }
+
+            UpdateProgressSafe(92f, $"Step 5/5: Auto-optimizing Strata for {_hardware.PrimaryGpu.Name}…");
+            int optCount = 0;
+            await Task.Run(() =>
+            {
+                foreach (var model in _strataSnap.Models)
+                {
+                    var r = _strataService.ApplyHardwareOptimalSettings(model, _hardware, _strataSnap);
+                    AppendLog($"[Optimizer] {model.DisplayName}: {r.Message}");
+                    if (r.Success) optCount++;
+                }
+                foreach (var entry in StrataService.AllStrataModelCatalog)
+                {
+                    _prefs.SavedCatalogPresets.TryGetValue(entry.CatalogKey, out var existingPreset);
+                    var virt = _strataService.CreateVirtualCatalogModel(entry, existingPreset);
+                    _prefs.SavedCatalogPresets[entry.CatalogKey] = HardwareAdvisorService.BuildOptimalTweakState(_strataService, virt, _hardware, virt.CurrentState);
+                }
+                UserPrefsService.Save(_prefs);
+            });
+            if (optCount > 0)
+            {
+                _strataNeedsRestart = _strataSnap.IsDesktopRunning;
+                summarySteps.Add($"{optCount} Strata models tuned");
+            }
+
+            UpdateProgressSafe(100f, "LIME Hub Auto-Setup complete!");
+            AppendLog("=== LIME Hub Ultimate Auto-Setup Finished ===");
+
+            RefreshAllState(showToast: false, allowAutoSelect: true);
+            string summary = summarySteps.Count > 0 ? string.Join(" • ", summarySteps) : "Everything already installed & optimized";
+            _statusBanner.ShowMessage($"✦ LIME Hub Setup Complete — {summary}!", AppleBadgeTone.Green);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+}

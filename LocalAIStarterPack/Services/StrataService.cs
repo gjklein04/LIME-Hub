@@ -1,0 +1,2369 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace LocalAIStarterPack.Services;
+
+public enum StrataModelFamily
+{
+    Qwen38FlashNext,
+    Qwen38Swift,
+    Qwen4Strata,
+    Qwen4Gguf,
+    Qwen36OrOrnith,
+    Hy4Flash,
+    Inkling2Mini,
+    Ling32Air,
+    Other,
+}
+
+public enum FeatureTab
+{
+    Speed,
+    EspLoop,
+    Hidden,
+}
+
+public enum FeatureScope
+{
+    AllModels,
+    ControlVectorCapable,   // strata.exe-backed models (Qwen3.8, Swift, Qwen4 GGUF, Qwen4 main-route, Qwen3.6/Ornith)
+    StrataExeWithPle,       // strata.exe with PLE n-gram table (Qwen3.8, Swift, Qwen4 GGUF / main-route)
+    StrataExeEngine,        // strata.exe full engine (Qwen3.8, Swift, Qwen4 GGUF / main-route, Qwen3.6/Ornith)
+    Qwen38NoArch,           // Qwen3.8-Flash-Next shape (512 experts, no arch): KVA, Route Prior
+    QwenTailSkip,           // strata.exe CUDA/HIP tail skip (Qwen3.8, Swift, Qwen3.6/Ornith)
+    Qwen4Only,              // Qwen4-35B-A3B (.strata & GGUF)
+    Qwen4StrataOnly,        // Qwen4-35B-A3B .strata tiers (Compact / Balanced / Ultra)
+    LoopCapable,            // Qwen4 (.strata & GGUF) + Qwen3.8 / Swift (.safetensors loop adapter)
+    LoopCdCapable,          // strata.exe loop-cd flags (Qwen4 GGUF / main-route + Qwen3.8 / Swift)
+    InklingOnly,            // Inkling-2-Mini
+    Ling32Only,             // Ling-3.2-Air
+    Hy4Only,                // Tencent HY-4 Flash
+}
+
+public sealed record StrataFeatureDefinition(
+    string Id,
+    string Title,
+    string Subtitle,
+    string CategoryTag,
+    FeatureTab Tab,
+    FeatureScope Scope,
+    bool IncludedInMaxSpeed = false,
+    string DetailedInfo = "",
+    string SpeedImpact = "",
+    string VramImpact = "",
+    string BestFor = "");
+
+public sealed record ControlVectorInfo(
+    string FilePath,
+    bool IsValidControlVector,
+    int EmbeddingDim,
+    int MinLayer,
+    int MaxLayer,
+    int TensorCount,
+    string? ModelHint,
+    string? ErrorMessage);
+
+public sealed record LoadedModelInfo(
+    string ModelId,
+    string State,
+    int Pid,
+    string? ApiUrl,
+    string? SourceConfigPath);
+
+public sealed record StrataCatalogEntry(
+    string CatalogKey,
+    string DisplayName,
+    string QuantSummary,
+    string FamilyBadge,
+    StrataModelFamily Family,
+    string EngineLabel,
+    string CapabilitiesSummary,
+    string Description);
+
+public sealed class StrataModelConfig
+{
+    public string FilePath { get; set; } = "";
+    public string FileName => IsVirtualCatalogProfile ? $"{CatalogKey} (Preset)" : Path.GetFileName(FilePath);
+    public string ModelName { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string QuantTag { get; set; } = "";
+    public string FamilyBadge { get; set; } = "";
+    public string Arch { get; set; } = "";
+    public string ExeRef { get; set; } = "";
+    public string Backend { get; set; } = "cuda";
+    public bool IsCustomBuild { get; set; }
+    public bool IsVirtualCatalogProfile { get; set; }
+    public string CatalogKey { get; set; } = "";
+    public bool IsCurrentlyLoaded { get; set; }
+    public string? LoadedState { get; set; }
+    public string? VersionNote { get; set; }
+    public bool UsesMainEngineRoute { get; set; }
+    public List<string> Aliases { get; } = [];
+    public DateTime LastWriteUtc { get; set; }
+    public StrataModelFamily Family { get; set; }
+
+    public bool RunsOnMainStrataExe =>
+        Family is StrataModelFamily.Qwen38FlashNext
+            or StrataModelFamily.Qwen38Swift
+            or StrataModelFamily.Qwen4Gguf
+            or StrataModelFamily.Qwen36OrOrnith
+        || (Family == StrataModelFamily.Qwen4Strata && UsesMainEngineRoute);
+
+    public bool UsesShippedEspVector => Family == StrataModelFamily.Qwen38FlashNext;
+    public bool SupportsControlVector => RunsOnMainStrataExe;
+    public bool SupportsStrataExeFlags => RunsOnMainStrataExe;
+    public bool SupportsPleIoRam =>
+        Family is StrataModelFamily.Qwen38FlashNext
+            or StrataModelFamily.Qwen38Swift
+            or StrataModelFamily.Qwen4Gguf
+        || (Family == StrataModelFamily.Qwen4Strata && UsesMainEngineRoute);
+
+    public bool SupportsLoop =>
+        Family is StrataModelFamily.Qwen4Strata
+            or StrataModelFamily.Qwen4Gguf
+            or StrataModelFamily.Qwen38FlashNext
+            or StrataModelFamily.Qwen38Swift;
+
+    public bool SupportsLoopCd =>
+        Family is StrataModelFamily.Qwen4Gguf
+            or StrataModelFamily.Qwen38FlashNext
+            or StrataModelFamily.Qwen38Swift
+        || (Family == StrataModelFamily.Qwen4Strata && UsesMainEngineRoute);
+
+    public bool IsCompactQwen4Strata =>
+        Family == StrataModelFamily.Qwen4Strata &&
+        (ModelName.Contains("compact", StringComparison.OrdinalIgnoreCase) ||
+         QuantTag.Equals("Compact", StringComparison.OrdinalIgnoreCase));
+
+    public int? ExpectedVectorDim => Family switch
+    {
+        StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift => 2560,
+        StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata or StrataModelFamily.Qwen36OrOrnith => 2048,
+        _ => null,
+    };
+
+    public (string Start, string End) DefaultControlVectorLayerRange => Family switch
+    {
+        StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata => ("1", "39"),
+        StrataModelFamily.Qwen36OrOrnith => ("1", "39"),
+        _ => ("4", "44"),
+    };
+
+    public string? ActiveControlVectorPath { get; set; }
+    public string? ActiveLoopAdapterPath { get; set; }
+    public bool HasBackup => !IsVirtualCatalogProfile && !string.IsNullOrEmpty(FilePath) && File.Exists(FilePath + ".bak");
+    public string? ControlDir { get; set; }
+    public string? ModelDirectory { get; set; }
+    public ModelTweakState CurrentState { get; set; } = new();
+}
+
+public sealed class StrataEnvironmentSnapshot
+{
+    public List<string> InstallDirectories { get; } = [];
+    public List<StrataModelConfig> Models { get; } = [];
+    public List<string> DownloadingModels { get; } = [];
+    public string? ShippedEspVectorPath { get; set; }
+    public long ShippedEspVectorBytes { get; set; }
+    public bool ShippedEspVectorExists => !string.IsNullOrEmpty(ShippedEspVectorPath) && File.Exists(ShippedEspVectorPath);
+    public List<ControlVectorInfo> DiscoveredVectors { get; } = [];
+    public List<string> DiscoveredLoopAdapters { get; } = [];
+    public string? StrataDesktopExePath { get; set; }
+    public string? StrataDesktopVersion { get; set; }
+    public string? ControlVersion { get; set; }
+    public string? ControlDir { get; set; }
+    public string? DataDir { get; set; }
+    public bool IsDesktopRunning { get; set; }
+    public bool IsEngineLoaded { get; set; }
+    public string? LoadedEngineName { get; set; }
+    public LoadedModelInfo? LoadedModel { get; set; }
+    public string? LoadedModelConfigPath { get; set; }
+}
+
+public sealed record OperationResult(bool Success, string Message);
+
+public sealed class StrataService
+{
+    public const string DefaultVectorFileName = "Qwen3.8-Flash-Next-experimental-speed-projection.gguf";
+    public const string Qwen4LoopFileName = "Qwen4-35B-A3B-Loop.safetensors";
+    public const string DefaultScale = "1.0";
+    public const string DefaultMode = "project";
+    public const string DefaultDir = "per-layer";
+
+    public static readonly string[] EngineProcessNames =
+    [
+        "strata",
+        "strata-q4-lite",
+        "strata-hy4",
+        "strata-inkling",
+        "strata-ling32",
+        "strata-dsv41",
+    ];
+
+    /// <summary>
+    /// Full catalog of ALL Strata v0.2.30+ model families (including models not yet installed or updated).
+    /// </summary>
+    public static IReadOnlyList<StrataCatalogEntry> AllStrataModelCatalog { get; } =
+    [
+        new(
+            CatalogKey: "qwen3.8-flash-next",
+            DisplayName: "Qwen3.8-Flash-Next",
+            QuantSummary: "Q2_0 / IQ2_XS / IQ3_XXS / IQ3_S / Coder / Unsloth / Gyro / NVFP4",
+            FamilyBadge: "Qwen3.8",
+            Family: StrataModelFamily.Qwen38FlashNext,
+            EngineLabel: "strata.exe (CUDA / HIP / Metal / SYCL)",
+            CapabilitiesSummary: "Shipped ESP • Max Speed (KVA + Tail Skip + KV Grow + PLE RAM) • Loop Adapter",
+            Description: "Flagship 48-layer 512-expert MoE family with shipped ESP vector, KVA, MTP/DFlash2 drafting, and full speed switches."),
+        new(
+            CatalogKey: "swift-1.5",
+            DisplayName: "Swift 1.5",
+            QuantSummary: "IQ2_XS / IQ3_XXS / IQ3_S",
+            FamilyBadge: "Swift 1.5",
+            Family: StrataModelFamily.Qwen38Swift,
+            EngineLabel: "strata.exe (Qwen3.8 Flash-Next engine)",
+            CapabilitiesSummary: "Custom ESP (.gguf) • Max Speed (KVA + Tail Skip + KV Grow + PLE RAM) • Loop Adapter",
+            Description: "Fine-tuned Qwen3.8-Flash-Next architecture supporting custom 2560-dim control vectors and all Flash-Next speed flags."),
+        new(
+            CatalogKey: "qwen4-35b-a3b-gguf",
+            DisplayName: "Qwen4-35B-A3B (GGUF)",
+            QuantSummary: "UD-Q4_K_XL / UD-IQ4_XS / UD-Q5..Q8_K_XL / GSQ-RCO IQ2..IQ3",
+            FamilyBadge: "Qwen4 GGUF",
+            Family: StrataModelFamily.Qwen4Gguf,
+            EngineLabel: "strata.exe (q4_lite geometry)",
+            CapabilitiesSummary: "ESP Control Vector (2048-dim) • 2–3 Step Loop + LoopCD • Max Speed Flags",
+            Description: "Unsloth & ISTA-DASLab GGUF builds on strata.exe with full control vector, Loop adapter, LoopCD-Hidden, and VRAM tuning."),
+        new(
+            CatalogKey: "qwen4-35b-a3b-strata",
+            DisplayName: "Qwen4-35B-A3B (.strata)",
+            QuantSummary: "Compact / Balanced / Ultra (v3 & legacy v2)",
+            FamilyBadge: "Qwen4 .strata",
+            Family: StrataModelFamily.Qwen4Strata,
+            EngineLabel: "strata-q4-lite or Main strata.exe (v0.2.30)",
+            CapabilitiesSummary: "Main Engine Boost (2–3× Spill Speed) • 2–3 Step Loop • ESP on Main Route",
+            Description: "Strata's native .strata quantization tiers. Enable STRATA_QWEN4_ON_MAIN=1 for 2–3× faster spill & main-engine features."),
+        new(
+            CatalogKey: "inkling-2-mini",
+            DisplayName: "Inkling-2-Mini",
+            QuantSummary: "SQ-10 / SQ-15 / SQv2-20 / GSQ-RCO-IQ3_S / Unsloth GGUF",
+            FamilyBadge: "Inkling-2",
+            Family: StrataModelFamily.Inkling2Mini,
+            EngineLabel: "strata-inkling (native shape engine)",
+            CapabilitiesSummary: "Turbo / Turbo-Max Expert Skip • Prealloc KV • DFlash 2 • Uncap Thinking",
+            Description: "Thinking Machines' looped MoE with native Turbo (3% skip) and Turbo-Max (16% skip) speed presets plus DFlash 2 drafting."),
+        new(
+            CatalogKey: "qwen3.6-35b-a3b",
+            DisplayName: "Qwen3.6-35B-A3B",
+            QuantSummary: "All qwen35moe GGUF builds",
+            FamilyBadge: "Qwen3.6",
+            Family: StrataModelFamily.Qwen36OrOrnith,
+            EngineLabel: "strata.exe (qwen35moe)",
+            CapabilitiesSummary: "Custom ESP (2048-dim) • Tail Skip • Async Swaps • KV Grow • Coupled Draft",
+            Description: "40-layer qwen35moe GGUF family running on main strata.exe with control vectors and full CUDA/HIP speed tuning."),
+        new(
+            CatalogKey: "ornith-1.5-35b-a3b",
+            DisplayName: "Ornith-1.5-35B-A3B",
+            QuantSummary: "All Ornith-1.5 qwen35moe GGUF builds",
+            FamilyBadge: "Ornith 1.5",
+            Family: StrataModelFamily.Qwen36OrOrnith,
+            EngineLabel: "strata.exe (qwen35moe)",
+            CapabilitiesSummary: "Custom ESP (2048-dim) • Tail Skip • Async Swaps • KV Grow • Coupled Draft",
+            Description: "Ornith-1.5 35B-A3B fine-tune on the qwen35moe strata.exe path with control vectors and full speed optimizations."),
+        new(
+            CatalogKey: "ling-3.2-air",
+            DisplayName: "inclusionAI Ling-3.2-Air",
+            QuantSummary: "SQ-96 (104B-A7.4B native .strata)",
+            FamilyBadge: "Ling-3.2",
+            Family: StrataModelFamily.Ling32Air,
+            EngineLabel: "strata-ling32 (Tier A/B/C engine)",
+            CapabilitiesSummary: "Expert Skip (--skip-tau 0.05) • MTP Sidecar • Hidden Server Tweaks",
+            Description: "104B-A7.4B hybrid KDA/MLA model with native --skip-tau 0.05 expert-skip speed boost and adaptive MTP sidecar."),
+        new(
+            CatalogKey: "hy4-flash",
+            DisplayName: "Tencent HY-4 Flash",
+            QuantSummary: "SQ-64 / SQ-96 / SQ-128 (.strata) & AngelSlim GGUF",
+            FamilyBadge: "HY-4 Flash",
+            Family: StrataModelFamily.Hy4Flash,
+            EngineLabel: "strata-hy4 / HY-4 GGUF engine",
+            CapabilitiesSummary: "DFly2 Speculative Drafting • Hidden Server & Recovery Tweaks",
+            Description: "Tencent HY-4 Flash with built-in DFly2 drafter, vision support, and all Strata hidden server reliability tweaks."),
+    ];
+
+    /// <summary>
+    /// Complete curated registry of verified Strata v0.2.30 speed, ESP, looping, and hidden server features.
+    /// </summary>
+    public static IReadOnlyList<StrataFeatureDefinition> AllFeatures { get; } =
+    [
+        // === SPEED TAB ===
+        new(
+            Id: "speed_qwen4_on_main",
+            Title: "Use Main Strata Engine (2–3× Spill Speed)",
+            Subtitle: "Routes Qwen4 .strata tiers through main strata.exe (STRATA_QWEN4_ON_MAIN=1)",
+            CategoryTag: "v0.2.30",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.Qwen4StrataOnly,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Replaces the older strata-q4-lite binary with Strata's flagship CUDA/HIP strata.exe engine for Qwen4 .strata tiers. Unlocks async expert prefetch, Dynamic KV Grow, 4-bit MTP, Control Vectors, and dramatically faster CPU/RAM spillover.",
+            SpeedImpact: "+100% to +200% tok/s when experts spill to RAM (huge win on 8–12 GB GPUs!)",
+            VramImpact: "Neutral / better VRAM packing with KV Grow + 4-bit MTP",
+            BestFor: "All Qwen4-35B-A3B .strata users — ESSENTIAL on RTX 5060 / 8–12 GB GPUs"),
+        new(
+            Id: "speed_kva",
+            Title: "Faster Long Prompts (KVA)",
+            Subtitle: "Accelerates very long prompt prefill on Qwen3.8-Flash-Next (STRATA_KVA=1)",
+            CategoryTag: "PREFILL",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.Qwen38NoArch,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Enables Key-Value Attention acceleration kernels during long-context prompt ingestion (prefill). Cuts wait time before the first token appears when pasting large codebases, docs, or multi-turn agent histories.",
+            SpeedImpact: "+15% to +35% faster Time-to-First-Token on long prompts",
+            VramImpact: "Minimal (<50 MiB)",
+            BestFor: "Coding agents (DeepSeek Harness / Codex) & long multi-file conversations"),
+        new(
+            Id: "speed_tail_skip",
+            Title: "Skip Rarely Used Experts (Tail Skip)",
+            Subtitle: "Skips low-weight non-GPU experts for faster decode (STRATA_ROUTE_TAIL_SKIP)",
+            CategoryTag: "SPEED",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.QwenTailSkip,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "In MoE models, the lowest-ranked active experts contribute very little to the next token yet often live in slow system RAM on 8–12 GB GPUs. Tail Skip drops spilled tail experts above the chosen rank (Rank 7 = balanced, Rank 5–6 = big boost on 8 GB GPUs).",
+            SpeedImpact: "+20% to +55% faster decode (especially Rank 5–6 when spilling to RAM)",
+            VramImpact: "None (cuts slow CPU/PCIe round-trips)",
+            BestFor: "Every spilled MoE setup — use Rank 5 on 8 GB GPUs, Rank 7 on 16–24 GB GPUs"),
+        new(
+            Id: "speed_adapt_async",
+            Title: "Async Adaptive VRAM Expert Swaps",
+            Subtitle: "Overlaps adaptive expert transfers between verify windows (STRATA_ADAPT_ASYNC=1)",
+            CategoryTag: "CUDA",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.StrataExeEngine,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Uses a dedicated asynchronous CUDA/HIP copy stream so hot MoE experts are swapped into VRAM in the background while the GPU finishes math instead of stalling the pipeline between speculative verify windows.",
+            SpeedImpact: "+8% to +25% smoother decode & fewer PCIe hitches",
+            VramImpact: "Neutral (reuses existing adaptive VRAM pool)",
+            BestFor: "All GPUs with ≥6 GB VRAM running spilled MoE models"),
+        new(
+            Id: "speed_adapt_fetch",
+            Title: "Adaptive Expert Prefetching",
+            Subtitle: "Prefetches predicted hot experts into VRAM (+4–43% decode, STRATA_ADAPT_FETCH=2)",
+            CategoryTag: "CUDA",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.StrataExeEngine,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Predicts which experts upcoming layers will activate and prefetches them across PCIe before the layer needs them. Pairs with Async VRAM Swaps to hide RAM-to-GPU transfer latency on 8–16 GB cards.",
+            SpeedImpact: "+4% to +43% faster decode on spilled models",
+            VramImpact: "Small temporary staging buffer in VRAM",
+            BestFor: "RTX 5060 / 4060 / 3060 / 4070 / 3090 — turn ON whenever model exceeds VRAM"),
+        new(
+            Id: "kv_grow",
+            Title: "Dynamic KV Cache Growth",
+            Subtitle: "Grows KV VRAM on demand so more experts stay resident on GPU (--kv-grow)",
+            CategoryTag: "VRAM",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.StrataExeEngine,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Instead of reserving a giant empty KV cache block at startup, Strata allocates KV memory incrementally as the conversation grows — freeing gigabytes of VRAM up front so more MoE experts live permanently on the GPU!",
+            SpeedImpact: "+15% to +40% faster decode on short/medium chats due to higher GPU residency",
+            VramImpact: "Saves 1–4 GB VRAM at startup (HUGE win on 8 GB cards!)",
+            BestFor: "Mandatory on 8–12 GB GPUs; strongly recommended on all GPUs"),
+        new(
+            Id: "ple_io_ram",
+            Title: "Lock N-Gram PLE Table in RAM",
+            Subtitle: "Zero SSD I/O during prompt and token decode (--ple-io ram)",
+            CategoryTag: "RAM",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.StrataExeWithPle,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Loads the Per-Layer Embedding (PLE) n-gram lookup table directly into system DDR RAM instead of memory-mapping from disk. Completely eliminates random SSD read stutters during generation.",
+            SpeedImpact: "Eliminates SSD micro-stutters (+10% to +30% faster on busy drives)",
+            VramImpact: "0 MiB VRAM — uses ~3–6 GB system RAM",
+            BestFor: "PCs with 32 GB+ System RAM (keep OFF on 16 GB PCs to avoid paging)"),
+        new(
+            Id: "coupled_draft",
+            Title: "Coupled Draft Sampling",
+            Subtitle: "Higher speculative MTP acceptance under sampling (--coupled-draft)",
+            CategoryTag: "DRAFT",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.StrataExeEngine,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Mathematically couples the Multi-Token Prediction (MTP) drafter's probability distribution with the target model during non-zero temperature sampling, increasing accepted tokens per pass without changing output distribution.",
+            SpeedImpact: "+10% to +25% faster generation at temperature > 0 (zero quality loss!)",
+            VramImpact: "0 MiB extra VRAM",
+            BestFor: "All models using MTP speculative decoding"),
+        new(
+            Id: "mtp_q4_proj",
+            Title: "4-Bit Compressed MTP Projections",
+            Subtitle: "Cuts MTP draft VRAM usage so extra experts fit on GPU (--mtp-q4 proj)",
+            CategoryTag: "VRAM",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.StrataExeEngine,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Quantizes the Multi-Token Prediction (MTP) drafter's projection matrices to 4-bit on GPU, shrinking drafter VRAM footprint and handing that freed VRAM straight back to resident MoE experts.",
+            SpeedImpact: "+5% to +15% faster on tight VRAM cards (more GPU experts)",
+            VramImpact: "Saves ~300–600 MiB VRAM",
+            BestFor: "Essential on 8–16 GB GPUs; free VRAM savings on 24 GB GPUs too"),
+        new(
+            Id: "prompt_cache_tail",
+            Title: "Prompt Cache Tail Checkpoint",
+            Subtitle: "Adds an extra prompt cache checkpoint near prompt end (--prompt-cache-tail)",
+            CategoryTag: "CACHE",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.StrataExeEngine,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Places a KV prompt-cache snapshot near the end of your prompt so follow-up agent tool calls and chat edits reuse almost the entire KV cache instead of re-prefilling thousands of tokens from scratch.",
+            SpeedImpact: "2× to 8× faster follow-up turn prefill in coding agents",
+            VramImpact: "Negligible",
+            BestFor: "DeepSeek Harness / Claude-style agent loops & multi-turn coding"),
+        new(
+            Id: "speed_route_prior",
+            Title: "Residency-Biased Routing (8–12 GB Cards)",
+            Subtitle: "Strongly prefers GPU-resident experts — big speed boost on 8–12 GB GPUs (STRATA_ROUTE_PRIOR=1.5)",
+            CategoryTag: "8-12GB",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.Qwen38NoArch,
+            IncludedInMaxSpeed: false,
+            DetailedInfo: "Adds a routing bias (+1.5) toward MoE experts already sitting in GPU VRAM when scores are close, dramatically cutting expensive CPU/PCIe expert trips. Slight theoretical routing shift in exchange for much snappier chat on 8–12 GB GPUs.",
+            SpeedImpact: "+25% to +65% faster decode on 8 GB & 12 GB GPUs!",
+            VramImpact: "None (dramatically improves VRAM cache hit rate)",
+            BestFor: "HIGHLY RECOMMENDED on 8 GB (RTX 5060/4060) & 12 GB GPUs; leave OFF on 24 GB+ GPUs"),
+
+        // Inkling-2-Mini Speed Boosters
+        new(
+            Id: "inkling_turbo",
+            Title: "Inkling Turbo Expert Skip",
+            Subtitle: "Skips lowest-impact experts on Inkling-2-Mini (STRATA_INK_TAIL_SKIP=turbo / turbo-max)",
+            CategoryTag: "TURBO",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.InklingOnly,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Native Inkling-2-Mini speed preset that skips low-contribution routed experts. 'Turbo' (3% skip) is virtually lossless; 'Turbo-Max' (16% skip) delivers major tok/s gains on 8 GB GPUs.",
+            SpeedImpact: "+12% (Turbo) to +38% (Turbo-Max) faster decode",
+            VramImpact: "None",
+            BestFor: "Use Turbo on 16–24 GB GPUs; use Turbo-Max on 8–12 GB GPUs"),
+        new(
+            Id: "inkling_kv_prealloc",
+            Title: "Pre-Allocate Full KV Cache",
+            Subtitle: "Maps full context KV up front on 12 GB+ NVIDIA GPUs (STRATA_INK_KV_PREALLOC=1)",
+            CategoryTag: "12GB+",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.InklingOnly,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Allocates the entire Inkling KV cache buffer at model load so CUDA never pauses to reallocate mid-conversation. WARNING: On 8 GB GPUs, keep this OFF so KV doesn't crowd out model weights!",
+            SpeedImpact: "Eliminates mid-chat allocation pauses on 12–24 GB GPUs",
+            VramImpact: "Uses extra upfront VRAM — KEEP OFF on 8 GB GPUs!",
+            BestFor: "NVIDIA GPUs with 12 GB–24 GB+ VRAM (disable on 8 GB cards)"),
+        new(
+            Id: "inkling_dflash2",
+            Title: "Force DFlash 2 Speculative Drafter",
+            Subtitle: "Always runs DFlash 2 drafter when dflash2.safetensors is present (drafting: dflash2)",
+            CategoryTag: "DRAFT",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.InklingOnly,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Forces Inkling-2-Mini's ultra-lightweight DFlash 2 speculative decoding drafter to predict multiple tokens per forward pass with zero output quality loss.",
+            SpeedImpact: "+35% to +80% faster generation speed (lossless!)",
+            VramImpact: "Very small (~150–300 MiB)",
+            BestFor: "All Inkling-2-Mini users on every GPU tier"),
+        new(
+            Id: "inkling_fast_kernels",
+            Title: "Fast GPU Kernel Set (Radeon R9700)",
+            Subtitle: "Enables GPU fast kernel pack (STRATA_INK_FAST_KERNELS=1; no-op on non-R9700)",
+            CategoryTag: "HIP",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.InklingOnly,
+            IncludedInMaxSpeed: false,
+            DetailedInfo: "Activates specialized RDNA4 HIP fused matmul kernels compiled specifically for AMD Radeon AI PRO R9700 workstation GPUs. Safely ignored on NVIDIA cards.",
+            SpeedImpact: "+15% to +30% on AMD Radeon R9700",
+            VramImpact: "None",
+            BestFor: "AMD Radeon R9700 GPUs only"),
+
+        // Ling-3.2-Air Speed Boosters
+        new(
+            Id: "ling_skip_medium",
+            Title: "Expert Skip — Medium Speed Boost",
+            Subtitle: "Skips least-significant routed experts per token (--skip-tau 0.05)",
+            CategoryTag: "SPEED",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.Ling32Only,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Sets Ling-3.2-Air's dynamic routing threshold (--skip-tau 0.05) to prune near-zero probability experts per token, accelerating the 104B-A7.4B hybrid engine.",
+            SpeedImpact: "+18% to +35% faster decode",
+            VramImpact: "None",
+            BestFor: "All Ling-3.2-Air configurations"),
+
+        // HY-4 Flash Speed Boosters
+        new(
+            Id: "hy4_dfly2",
+            Title: "DFly2 Native Speculative Drafter",
+            Subtitle: "Uses Tencent HY-4 Flash's built-in DFly2 drafter (drafting: dfly2)",
+            CategoryTag: "DRAFT",
+            Tab: FeatureTab.Speed,
+            Scope: FeatureScope.Hy4Only,
+            IncludedInMaxSpeed: true,
+            DetailedInfo: "Runs Tencent HY-4 Flash's native DFly2 speculative decoder to verify multiple tokens in parallel per step with identical output quality.",
+            SpeedImpact: "+40% to +90% faster decode (lossless!)",
+            VramImpact: "Small (~200 MiB)",
+            BestFor: "All HY-4 Flash users (recommended always ON)"),
+
+        // === ESP & LOOP TAB ===
+        new(
+            Id: "esp",
+            Title: "Control Vector / Speed Projection (ESP)",
+            Subtitle: "Applies a residual-stream .gguf control vector (--control-vector-scaled)",
+            CategoryTag: "CVEC",
+            Tab: FeatureTab.EspLoop,
+            Scope: FeatureScope.ControlVectorCapable,
+            DetailedInfo: "Steers model activations across chosen layers using a lightweight .gguf vector. Strata's shipped Experimental Speed Projection (ESP) trims verbose filler & redundant thinking tokens so answers finish faster.",
+            SpeedImpact: "Fewer total tokens generated → 20% to 50% faster answer completion",
+            VramImpact: "Tiny (<20 MiB)",
+            BestFor: "Snappier, less rambling responses on Qwen3.8, Swift, Qwen4 GGUF/Main"),
+        new(
+            Id: "loop_enabled",
+            Title: "Recurrent Loop Adapter (2–3 Steps)",
+            Subtitle: "Loops over hidden states for higher reasoning quality with shorter thinking",
+            CategoryTag: "LOOP",
+            Tab: FeatureTab.EspLoop,
+            Scope: FeatureScope.LoopCapable,
+            DetailedInfo: "Runs core transformer layers 2–3 recurrent passes per token via a tiny .safetensors adapter, boosting math & coding reasoning depth. Trades per-token speed for much smarter reasoning.",
+            SpeedImpact: "-25% to -45% tok/s per token (often offset by shorter reasoning chains)",
+            VramImpact: "Small (~100–250 MiB)",
+            BestFor: "Hard coding / math tasks on 12–24 GB GPUs (turn OFF on 8 GB if prioritizing raw tok/s)"),
+        new(
+            Id: "loop_direct_t1",
+            Title: "Bypass Loop When Effort Is Off",
+            Subtitle: "Runs single-pass speed when Effort is Off even with Loop enabled (loop_direct_t1)",
+            CategoryTag: "QWEN4",
+            Tab: FeatureTab.EspLoop,
+            Scope: FeatureScope.Qwen4Only,
+            DetailedInfo: "Lets you keep the Qwen4 Loop adapter installed while automatically bypassing the extra loop pass whenever reasoning Effort is set to Off — giving you full single-pass speed for quick replies.",
+            SpeedImpact: "Restores full 1× speed for non-thinking / fast prompts",
+            VramImpact: "None",
+            BestFor: "All Qwen4 users using a Loop adapter"),
+        new(
+            Id: "loop_cd_thinking",
+            Title: "Gate LoopCD-Hidden to Thinking Only",
+            Subtitle: "Applies LoopCD-Hidden contrast only inside <think>...</think> spans (--loop-cd-thinking)",
+            CategoryTag: "LOOPCD",
+            Tab: FeatureTab.EspLoop,
+            Scope: FeatureScope.LoopCdCapable,
+            DetailedInfo: "Restricts Loop Contrastive Decoding (LoopCD) to internal <think> reasoning tokens so the final user-facing answer stays natural and fast.",
+            SpeedImpact: "Faster final answer emission when LoopCD ω > 0",
+            VramImpact: "None",
+            BestFor: "Users experimenting with LoopCD ω (0.25–0.75) for stronger reasoning"),
+
+        // === HIDDEN SERVER TAB ===
+        new(
+            Id: "reasoning_loop_recovery",
+            Title: "Reasoning Loop Recovery",
+            Subtitle: "Detects endless thinking loops and automatically recovers the final answer",
+            CategoryTag: "ALL",
+            Tab: FeatureTab.Hidden,
+            Scope: FeatureScope.AllModels,
+            DetailedInfo: "Monitors <think> output for repetitive circular reasoning loops. When detected, Strata cleanly breaks the loop and nudges the model to emit the final answer instead of wasting minutes and tokens.",
+            SpeedImpact: "Prevents multi-minute wasted generations on stuck prompts",
+            VramImpact: "None",
+            BestFor: "ALL models & coding agents (highly recommended always ON)"),
+        new(
+            Id: "reasoning_close_retry",
+            Title: "Auto-Close Stuck Thinking",
+            Subtitle: "If a reply stops inside <think>, closes thinking once and finishes the reply",
+            CategoryTag: "ALL",
+            Tab: FeatureTab.Hidden,
+            Scope: FeatureScope.AllModels,
+            DetailedInfo: "If a model runs out of thinking budget or hits EOS prematurely inside a <think> block, Strata automatically injects </think> and continues generating the actual response or tool call.",
+            SpeedImpact: "Saves full retries in DeepSeek Harness / coding tools",
+            VramImpact: "None",
+            BestFor: "ALL reasoning models used with DeepSeek Harness"),
+        new(
+            Id: "prevent_sleep",
+            Title: "Prevent PC Sleep While Generating",
+            Subtitle: "Keeps Windows awake during long Strata responses (prevent_sleep)",
+            CategoryTag: "ALL",
+            Tab: FeatureTab.Hidden,
+            Scope: FeatureScope.AllModels,
+            DetailedInfo: "Holds a Windows execution-state wake lock only while Strata is actively generating tokens, preventing your PC from going to sleep mid-task during long autonomous agent runs.",
+            SpeedImpact: "Prevents interrupted agent runs",
+            VramImpact: "None",
+            BestFor: "Anyone running multi-step DeepSeek Harness sessions"),
+        new(
+            Id: "codex_compaction_cache",
+            Title: "Agent & Codex Compaction Cache",
+            Subtitle: "Keeps prompt cache warm across coding-agent context compactions",
+            CategoryTag: "ALL",
+            Tab: FeatureTab.Hidden,
+            Scope: FeatureScope.AllModels,
+            DetailedInfo: "Preserves reusable prefix KV cache entries across agent conversation compactions/summaries so DeepSeek Harness & Codex don't stall re-reading the entire system prompt & tool list.",
+            SpeedImpact: "Cuts post-compaction pause from 30s+ down to 1–3s",
+            VramImpact: "Minimal",
+            BestFor: "Essential for DeepSeek Harness & coding agents (especially on 8 GB GPUs!)"),
+        new(
+            Id: "codex_thread_titles",
+            Title: "Instant Codex Thread Titles",
+            Subtitle: "Answers Codex thread-title requests without stalling the GPU engine",
+            CategoryTag: "ALL",
+            Tab: FeatureTab.Hidden,
+            Scope: FeatureScope.AllModels,
+            DetailedInfo: "Intercepts tiny background 'generate a short chat title' requests so they don't evict your main conversation's KV prompt cache or stall active GPU generation.",
+            SpeedImpact: "Prevents sudden 10–30s prompt-cache eviction stalls!",
+            VramImpact: "None",
+            BestFor: "ALL coding agent & multi-thread chat users"),
+        new(
+            Id: "inkling_budget_cap_off",
+            Title: "Uncap Agent Thinking Budgets",
+            Subtitle: "Honors Claude Code / agent thinking budgets without capping (inkling_budget_cap: false)",
+            CategoryTag: "INK",
+            Tab: FeatureTab.Hidden,
+            Scope: FeatureScope.InklingOnly,
+            DetailedInfo: "Disables Strata's default thinking-token ceiling on Inkling-2-Mini so DeepSeek Harness & Claude Code can request full deep reasoning budgets on complex coding tasks.",
+            SpeedImpact: "Allows deeper thinking when requested by agents",
+            VramImpact: "None",
+            BestFor: "Inkling-2-Mini coding agent users"),
+    ];
+
+    private static readonly HashSet<string> CvecFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--control-vector",
+        "--control-vector-scaled",
+        "--control-vector-layer-range",
+        "--cvec-mode",
+        "--cvec-dir",
+    };
+
+    private static readonly HashSet<string> AllLoopFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--loop-adapter",
+        "--loop-passes",
+        "--loop-coda",
+        "--loop-direct-t1",
+        "--loop",
+        "--loop-file",
+    };
+
+    private static readonly HashSet<string> LoopCdFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--loop-cd-omega",
+        "--loop-cd-thinking",
+    };
+
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public bool IsFeatureVisibleForModel(StrataFeatureDefinition feature, StrataModelConfig model) =>
+        feature.Scope switch
+        {
+            FeatureScope.AllModels => true,
+            FeatureScope.ControlVectorCapable => true, // Always visible in ESP tab (shows clear N/A or Main-Engine tip on standalone engines)
+            FeatureScope.LoopCapable => true,          // Always visible in ESP & Loop tab (shows clear N/A on models without loop adapters)
+            FeatureScope.StrataExeEngine => model.SupportsStrataExeFlags,
+            FeatureScope.StrataExeWithPle => model.SupportsPleIoRam,
+            FeatureScope.Qwen38NoArch => model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift,
+            FeatureScope.QwenTailSkip => model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift or StrataModelFamily.Qwen36OrOrnith,
+            FeatureScope.Qwen4Only => model.Family is StrataModelFamily.Qwen4Strata or StrataModelFamily.Qwen4Gguf,
+            FeatureScope.Qwen4StrataOnly => model.Family == StrataModelFamily.Qwen4Strata,
+            FeatureScope.LoopCdCapable => model.SupportsLoopCd,
+            FeatureScope.InklingOnly => model.Family == StrataModelFamily.Inkling2Mini,
+            FeatureScope.Ling32Only => model.Family == StrataModelFamily.Ling32Air,
+            FeatureScope.Hy4Only => model.Family == StrataModelFamily.Hy4Flash,
+            _ => false,
+        };
+
+    public bool IsFeatureSupported(StrataFeatureDefinition feature, StrataModelConfig model) =>
+        feature.Scope switch
+        {
+            FeatureScope.AllModels => true,
+            FeatureScope.ControlVectorCapable => model.SupportsControlVector,
+            FeatureScope.StrataExeEngine => model.SupportsStrataExeFlags,
+            FeatureScope.StrataExeWithPle => model.SupportsPleIoRam,
+            FeatureScope.Qwen38NoArch => model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift,
+            FeatureScope.QwenTailSkip => model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift or StrataModelFamily.Qwen36OrOrnith,
+            FeatureScope.Qwen4Only => model.Family is StrataModelFamily.Qwen4Strata or StrataModelFamily.Qwen4Gguf,
+            FeatureScope.Qwen4StrataOnly => model.Family == StrataModelFamily.Qwen4Strata,
+            FeatureScope.LoopCapable => model.SupportsLoop,
+            FeatureScope.LoopCdCapable => model.SupportsLoopCd,
+            FeatureScope.InklingOnly => model.Family == StrataModelFamily.Inkling2Mini,
+            FeatureScope.Ling32Only => model.Family == StrataModelFamily.Ling32Air,
+            FeatureScope.Hy4Only => model.Family == StrataModelFamily.Hy4Flash,
+            _ => false,
+        };
+
+    public ModelTweakState BuildMaxSpeedState(StrataModelConfig model, ModelTweakState current)
+    {
+        var next = current.Clone();
+        foreach (var feat in AllFeatures.Where(f => f.Tab == FeatureTab.Speed && IsFeatureSupported(f, model)))
+        {
+            if (feat.IncludedInMaxSpeed)
+                next.Flags[feat.Id] = true;
+        }
+        if (string.IsNullOrWhiteSpace(next.TailSkipRank) || next.TailSkipRank == "0")
+            next.TailSkipRank = "7";
+        if (string.IsNullOrWhiteSpace(next.InklingTurboMode))
+            next.InklingTurboMode = "turbo";
+        return next;
+    }
+
+    public ModelTweakState BuildStockSpeedState(StrataModelConfig model, ModelTweakState current)
+    {
+        var next = current.Clone();
+        foreach (var feat in AllFeatures.Where(f => f.Tab == FeatureTab.Speed && IsFeatureSupported(f, model)))
+        {
+            // Keep native HY-4 DFly2 enabled by default as stock, turn all opt-in speed flags off
+            next.Flags[feat.Id] = feat.Id == "hy4_dfly2";
+        }
+        next.TailSkipRank = "7";
+        next.InklingTurboMode = "turbo";
+        return next;
+    }
+
+    public StrataModelConfig CreateVirtualCatalogModel(StrataCatalogEntry entry, ModelTweakState? savedPreset)
+    {
+        var model = new StrataModelConfig
+        {
+            IsVirtualCatalogProfile = true,
+            CatalogKey = entry.CatalogKey,
+            ModelName = entry.CatalogKey,
+            DisplayName = entry.DisplayName,
+            QuantTag = "Catalog Profile",
+            FamilyBadge = entry.FamilyBadge,
+            Family = entry.Family,
+            Backend = "cuda",
+            UsesMainEngineRoute = savedPreset?.GetFlag("speed_qwen4_on_main") ?? false,
+            CurrentState = savedPreset?.Clone() ?? new ModelTweakState(),
+        };
+
+        var (ds, de) = model.DefaultControlVectorLayerRange;
+        if (string.IsNullOrWhiteSpace(model.CurrentState.EspLayerStart)) model.CurrentState.EspLayerStart = ds;
+        if (string.IsNullOrWhiteSpace(model.CurrentState.EspLayerEnd)) model.CurrentState.EspLayerEnd = de;
+
+        return model;
+    }
+
+    public static string CatalogKeyForFamily(StrataModelConfig model) => model.Family switch
+    {
+        StrataModelFamily.Qwen38FlashNext => "qwen3.8-flash-next",
+        StrataModelFamily.Qwen38Swift => "swift-1.5",
+        StrataModelFamily.Qwen4Gguf => "qwen4-35b-a3b-gguf",
+        StrataModelFamily.Qwen4Strata => "qwen4-35b-a3b-strata",
+        StrataModelFamily.Inkling2Mini => "inkling-2-mini",
+        StrataModelFamily.Qwen36OrOrnith => model.ModelName.StartsWith("ornith", StringComparison.OrdinalIgnoreCase)
+            ? "ornith-1.5-35b-a3b"
+            : "qwen3.6-35b-a3b",
+        StrataModelFamily.Ling32Air => "ling-3.2-air",
+        StrataModelFamily.Hy4Flash => "hy4-flash",
+        _ => model.ModelName,
+    };
+
+    public string? ResolveEffectiveVectorPath(StrataModelConfig model, StrataEnvironmentSnapshot snap, string? overrideVectorPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideVectorPath) && File.Exists(overrideVectorPath))
+            return Path.GetFullPath(overrideVectorPath);
+
+        if (!string.IsNullOrWhiteSpace(model.CurrentState.CustomVectorPath) && File.Exists(model.CurrentState.CustomVectorPath))
+            return Path.GetFullPath(model.CurrentState.CustomVectorPath);
+
+        if (!string.IsNullOrWhiteSpace(model.ActiveControlVectorPath) && File.Exists(model.ActiveControlVectorPath))
+            return Path.GetFullPath(model.ActiveControlVectorPath);
+
+        if (model.UsesShippedEspVector && snap.ShippedEspVectorExists)
+            return snap.ShippedEspVectorPath;
+
+        if (model.ExpectedVectorDim is int expectedDim)
+        {
+            bool isQwen4 = model.Family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
+            var match = snap.DiscoveredVectors.FirstOrDefault(v =>
+                v.IsValidControlVector &&
+                v.EmbeddingDim == expectedDim &&
+                (!isQwen4 ||
+                 Path.GetFileName(v.FilePath).Contains("qwen4", StringComparison.OrdinalIgnoreCase) ||
+                 (v.ModelHint?.Contains("qwen4", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                 v.MaxLayer <= 40));
+            if (match is not null)
+                return match.FilePath;
+        }
+
+        return null;
+    }
+
+    public string? ResolveEffectiveLoopAdapterPath(StrataModelConfig model, StrataEnvironmentSnapshot snap, string? overrideLoopPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideLoopPath) && File.Exists(overrideLoopPath))
+            return Path.GetFullPath(overrideLoopPath);
+
+        if (!string.IsNullOrWhiteSpace(model.CurrentState.CustomLoopAdapterPath) && File.Exists(model.CurrentState.CustomLoopAdapterPath))
+            return Path.GetFullPath(model.CurrentState.CustomLoopAdapterPath);
+
+        if (!string.IsNullOrWhiteSpace(model.ActiveLoopAdapterPath) && File.Exists(model.ActiveLoopAdapterPath))
+            return Path.GetFullPath(model.ActiveLoopAdapterPath);
+
+        bool isQwen4 = model.Family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
+        if (isQwen4)
+        {
+            // 1. Check beside the model weights
+            if (!string.IsNullOrWhiteSpace(model.ModelDirectory))
+            {
+                var side = Path.Combine(model.ModelDirectory, Qwen4LoopFileName);
+                if (File.Exists(side)) return Path.GetFullPath(side);
+            }
+
+            // 2. Check discovered Qwen4 loop adapters
+            var found = snap.DiscoveredLoopAdapters.FirstOrDefault(p =>
+                Path.GetFileName(p).Contains("qwen4", StringComparison.OrdinalIgnoreCase) && File.Exists(p));
+            if (found is not null) return found;
+        }
+        else if (model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift)
+        {
+            var found = snap.DiscoveredLoopAdapters.FirstOrDefault(p =>
+                !Path.GetFileName(p).Contains("qwen4", StringComparison.OrdinalIgnoreCase) && File.Exists(p));
+            if (found is not null) return found;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Detects the exact model currently loaded (or loading) in Strata Desktop or Terminal
+    /// via %LOCALAPPDATA%\Strata\runtime\app-*.json -> child.json -> ready.json with live PID verification.
+    /// </summary>
+    public LoadedModelInfo? DetectLoadedModel()
+    {
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roamingAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var runtimeDir = Path.Combine(localAppData, "Strata", "runtime");
+
+        bool anyEngineAlive = EngineProcessNames.Any(n =>
+        {
+            var ps = Process.GetProcessesByName(n);
+            bool any = ps.Length > 0;
+            foreach (var p in ps) p.Dispose();
+            return any;
+        });
+
+        if (Directory.Exists(runtimeDir))
+        {
+            // Pass 1: Follow live host profile files (app-*.json -> child.json -> ready.json)
+            var candidates = new List<(DateTime Stamp, LoadedModelInfo Info)>();
+            try
+            {
+                foreach (var file in Directory.GetFiles(runtimeDir, "*.json", SearchOption.TopDirectoryOnly))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.EndsWith(".child.json", StringComparison.OrdinalIgnoreCase) ||
+                        name.EndsWith(".ready.json", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    try
+                    {
+                        var hostObj = JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8))?.AsObject();
+                        if (hostObj is null) continue;
+
+                        int hostPid = ReadInt(hostObj["host_pid"]);
+                        string profile = hostObj["profile"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(file);
+                        string token = hostObj["token"]?.GetValue<string>() ?? "";
+
+                        if (hostPid <= 0 || !IsPidAlive(hostPid))
+                            continue;
+
+                        // Follow child.json
+                        string? readyPath = null;
+                        int childPid = 0;
+                        if (!string.IsNullOrEmpty(token))
+                        {
+                            var childFile = Path.Combine(runtimeDir, $"{profile}-{token}.child.json");
+                            if (File.Exists(childFile))
+                            {
+                                var childObj = JsonNode.Parse(File.ReadAllText(childFile, Encoding.UTF8))?.AsObject();
+                                childPid = ReadInt(childObj?["pid"]);
+                                readyPath = childObj?["ready"]?.GetValue<string>();
+                            }
+                        }
+
+                        if (!string.IsNullOrEmpty(readyPath) && File.Exists(readyPath))
+                        {
+                            var readyObj = JsonNode.Parse(File.ReadAllText(readyPath, Encoding.UTF8))?.AsObject();
+                            int readyPid = ReadInt(readyObj?["pid"]);
+                            string? modelId = readyObj?["model_id"]?.GetValue<string>();
+                            string modelState = readyObj?["model_state"]?.GetValue<string>() ?? "ready";
+                            string? apiUrl = readyObj?["api_url"]?.GetValue<string>();
+
+                            int checkPid = readyPid > 0 ? readyPid : childPid;
+                            if (!string.IsNullOrWhiteSpace(modelId) && (checkPid <= 0 || IsPidAlive(checkPid)))
+                            {
+                                var stamp = File.GetLastWriteTimeUtc(readyPath);
+                                candidates.Add((stamp, new LoadedModelInfo(modelId, modelState, checkPid, apiUrl, null)));
+                                continue;
+                            }
+                        }
+
+                        // Loading fallback: host & child/engine alive, read profile source_config -> model_name
+                        if (anyEngineAlive || (childPid > 0 && IsPidAlive(childPid)))
+                        {
+                            var profileFile = Path.Combine(roamingAppData, "Strata", "profiles", $"{profile}.json");
+                            if (File.Exists(profileFile))
+                            {
+                                var pObj = JsonNode.Parse(File.ReadAllText(profileFile, Encoding.UTF8))?.AsObject();
+                                var srcCfg = pObj?["source_config"]?.GetValue<string>();
+                                if (!string.IsNullOrWhiteSpace(srcCfg) && File.Exists(srcCfg))
+                                {
+                                    var cfgObj = JsonNode.Parse(File.ReadAllText(srcCfg, Encoding.UTF8))?.AsObject();
+                                    var modelName = cfgObj?["model_name"]?.GetValue<string>();
+                                    if (!string.IsNullOrWhiteSpace(modelName))
+                                    {
+                                        var stamp = File.GetLastWriteTimeUtc(profileFile);
+                                        candidates.Add((stamp, new LoadedModelInfo(modelName, "loading", childPid > 0 ? childPid : hostPid, null, srcCfg)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { /* Skip unreadable runtime file */ }
+                }
+            }
+            catch { /* Best-effort */ }
+
+            if (candidates.Count > 0)
+                return candidates.OrderByDescending(c => c.Stamp).First().Info;
+
+            // Pass 2: Direct scan of *.ready.json for Terminal-launched or standalone sessions
+            try
+            {
+                var readyFiles = Directory.GetFiles(runtimeDir, "*.ready.json", SearchOption.TopDirectoryOnly)
+                    .OrderByDescending(File.GetLastWriteTimeUtc);
+
+                foreach (var rf in readyFiles)
+                {
+                    try
+                    {
+                        var readyObj = JsonNode.Parse(File.ReadAllText(rf, Encoding.UTF8))?.AsObject();
+                        if (readyObj is null) continue;
+                        int pid = ReadInt(readyObj["pid"]);
+                        string? modelId = readyObj["model_id"]?.GetValue<string>();
+                        string state = readyObj["model_state"]?.GetValue<string>() ?? "ready";
+                        string? apiUrl = readyObj["api_url"]?.GetValue<string>();
+
+                        if (!string.IsNullOrWhiteSpace(modelId) && pid > 0 && IsPidAlive(pid))
+                            return new LoadedModelInfo(modelId, state, pid, apiUrl, null);
+                    }
+                    catch { /* Skip */ }
+                }
+            }
+            catch { /* Best-effort */ }
+        }
+
+        return null;
+    }
+
+    private static bool IsPidAlive(int pid)
+    {
+        if (pid <= 0) return false;
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static int ReadInt(JsonNode? node)
+    {
+        if (node is JsonValue v)
+        {
+            if (v.TryGetValue<int>(out int i)) return i;
+            if (v.TryGetValue<long>(out long l)) return (int)l;
+            if (v.TryGetValue<string>(out string? s) && int.TryParse(s, out int parsed)) return parsed;
+        }
+        return 0;
+    }
+
+    public static ControlVectorInfo InspectControlVectorGguf(string filePath)
+    {
+        try
+        {
+            var fi = new FileInfo(filePath);
+            if (!fi.Exists)
+                return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, null, "File does not exist.");
+            if (fi.Length < 64)
+                return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, null, "File is too small to be a GGUF control vector.");
+            if (fi.Length > 64L * 1024 * 1024)
+                return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, null, "File is over 64 MB — looks like a model weight file, not a control vector.");
+
+            using var fs = File.OpenRead(filePath);
+            using var br = new BinaryReader(fs, Encoding.UTF8, leaveOpen: false);
+
+            var magic = Encoding.ASCII.GetString(br.ReadBytes(4));
+            if (magic != "GGUF")
+                return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, null, "Not a valid GGUF file (missing GGUF header).");
+
+            uint version = br.ReadUInt32();
+            if (version is < 2 or > 3)
+                return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, null, $"Unsupported GGUF version {version}.");
+
+            ulong tensorCount = br.ReadUInt64();
+            ulong kvCount = br.ReadUInt64();
+            if (tensorCount == 0 || tensorCount > 4096 || kvCount > 4096)
+                return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, null, "Unexpected GGUF header counts for a control vector.");
+
+            string ReadGgufString()
+            {
+                ulong len = br.ReadUInt64();
+                if (len > 1024 * 1024) throw new InvalidDataException("GGUF string too large.");
+                return Encoding.UTF8.GetString(br.ReadBytes((int)len));
+            }
+
+            void SkipGgufValue(uint valType)
+            {
+                switch (valType)
+                {
+                    case 0 or 1 or 7: br.ReadByte(); break;
+                    case 2 or 3: br.ReadUInt16(); break;
+                    case 4 or 5 or 6: br.ReadUInt32(); break;
+                    case 8: _ = ReadGgufString(); break;
+                    case 9:
+                        uint elemType = br.ReadUInt32();
+                        ulong arrLen = br.ReadUInt64();
+                        for (ulong j = 0; j < arrLen; j++) SkipGgufValue(elemType);
+                        break;
+                    case 10 or 11 or 12: br.ReadUInt64(); break;
+                    default: throw new InvalidDataException($"Unknown GGUF value type {valType}.");
+                }
+            }
+
+            string? modelHint = null;
+            for (ulong i = 0; i < kvCount; i++)
+            {
+                string key = ReadGgufString();
+                uint valType = br.ReadUInt32();
+                if (valType == 8 && (key == "controlvector.model_hint" || key == "general.architecture" || key == "general.name"))
+                {
+                    string v = ReadGgufString();
+                    modelHint ??= v;
+                }
+                else
+                {
+                    SkipGgufValue(valType);
+                }
+            }
+
+            int dim = 0;
+            int minLayer = int.MaxValue;
+            int maxLayer = -1;
+            int dirCount = 0;
+
+            for (ulong i = 0; i < tensorCount; i++)
+            {
+                string tname = ReadGgufString();
+                uint nDims = br.ReadUInt32();
+                ulong firstDim = 0;
+                for (uint d = 0; d < nDims; d++)
+                {
+                    ulong dv = br.ReadUInt64();
+                    if (d == 0) firstDim = dv;
+                }
+                _ = br.ReadUInt32();
+                _ = br.ReadUInt64();
+
+                if (tname.StartsWith("direction.", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(tname["direction.".Length..], out int layerIdx))
+                {
+                    dirCount++;
+                    if (dim == 0 && firstDim > 0 && firstDim <= 65536)
+                        dim = (int)firstDim;
+                    if (layerIdx < minLayer) minLayer = layerIdx;
+                    if (layerIdx > maxLayer) maxLayer = layerIdx;
+                }
+            }
+
+            if (dirCount == 0 || dim == 0)
+                return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, modelHint, "No control vector direction.<layer> tensors found in this GGUF.");
+
+            return new ControlVectorInfo(Path.GetFullPath(filePath), true, dim, minLayer, maxLayer, dirCount, modelHint, null);
+        }
+        catch (Exception ex)
+        {
+            return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, null, $"Could not read GGUF header: {ex.Message}");
+        }
+    }
+
+    public StrataEnvironmentSnapshot ScanEnvironment()
+    {
+        var snap = new StrataEnvironmentSnapshot();
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roamingAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var seenDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAddInstallDir(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            try
+            {
+                var full = Path.GetFullPath(dir);
+                if (Directory.Exists(full) && seenDirs.Add(full))
+                    snap.InstallDirectories.Add(full);
+            }
+            catch { /* Ignore */ }
+        }
+
+        void ReadSettingsFile(string settingsPath, bool preferDataDir)
+        {
+            if (!File.Exists(settingsPath)) return;
+            try
+            {
+                var root = JsonNode.Parse(File.ReadAllText(settingsPath, Encoding.UTF8))?.AsObject();
+                if (root?["installs"] is JsonArray installs)
+                {
+                    foreach (var item in installs)
+                        TryAddInstallDir(item?.GetValue<string>());
+                }
+                if (preferDataDir && string.IsNullOrEmpty(snap.DataDir))
+                {
+                    var dd = root?["data_dir"]?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(dd) && Directory.Exists(dd))
+                        snap.DataDir = Path.GetFullPath(dd);
+                }
+            }
+            catch { /* Ignore */ }
+        }
+
+        // 1. Strata Desktop app-settings.json + default app install folder + Terminal settings.json
+        ReadSettingsFile(Path.Combine(localAppData, "Strata", "app-settings.json"), preferDataDir: true);
+        TryAddInstallDir(Path.Combine(localAppData, "Strata", "install"));
+        ReadSettingsFile(Path.Combine(roamingAppData, "Strata", "settings.json"), preferDataDir: false);
+
+        if (string.IsNullOrEmpty(snap.DataDir))
+        {
+            var docsStrata = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Strata");
+            if (Directory.Exists(docsStrata))
+                snap.DataDir = docsStrata;
+        }
+
+        // 2. Discover strata-*.json run configs
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in snap.InstallDirectories)
+        {
+            try
+            {
+                foreach (var file in Directory.GetFiles(dir, "strata-*.json", SearchOption.TopDirectoryOnly))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.EndsWith(".shared-settings.json", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (name.Length <= "strata-.json".Length)
+                        continue;
+                    if (!seenFiles.Add(file))
+                        continue;
+
+                    var model = ParseModelConfig(file);
+                    if (model is not null)
+                    {
+                        snap.Models.Add(model);
+                        if (string.IsNullOrEmpty(snap.ControlDir) && !string.IsNullOrEmpty(model.ControlDir) && Directory.Exists(model.ControlDir))
+                            snap.ControlDir = model.ControlDir;
+                    }
+                }
+            }
+            catch { /* Skip unreadable directory */ }
+        }
+
+        // 3. Detect in-progress model downloads
+        if (!string.IsNullOrEmpty(snap.DataDir))
+        {
+            var modelsDir = Path.Combine(snap.DataDir, "Models");
+            if (Directory.Exists(modelsDir))
+            {
+                try
+                {
+                    foreach (var sub in Directory.GetDirectories(modelsDir))
+                    {
+                        if (Directory.GetFiles(sub, "*.part", SearchOption.TopDirectoryOnly).Length > 0)
+                            snap.DownloadingModels.Add(Path.GetFileName(sub));
+                    }
+                }
+                catch { /* Best-effort */ }
+            }
+        }
+
+        // 4. Detect running Strata Desktop, running engines, and exact live loaded model
+        string? runningDesktopExe = null;
+        try
+        {
+            foreach (var proc in Process.GetProcessesByName("strata-desktop"))
+            {
+                snap.IsDesktopRunning = true;
+                try { runningDesktopExe ??= proc.MainModule?.FileName; }
+                catch { /* Ignore */ }
+                finally { proc.Dispose(); }
+            }
+
+            foreach (var engineName in EngineProcessNames)
+            {
+                var procs = Process.GetProcessesByName(engineName);
+                if (procs.Length > 0 && !snap.IsEngineLoaded)
+                {
+                    snap.IsEngineLoaded = true;
+                    snap.LoadedEngineName = engineName;
+                }
+                foreach (var p in procs) p.Dispose();
+            }
+        }
+        catch { /* Best-effort */ }
+
+        snap.LoadedModel = DetectLoadedModel();
+        if (snap.LoadedModel is not null)
+        {
+            snap.IsEngineLoaded = true;
+            var matched = MatchLoadedModel(snap.Models, snap.LoadedModel);
+            if (matched is not null)
+            {
+                matched.IsCurrentlyLoaded = true;
+                matched.LoadedState = snap.LoadedModel.State;
+                snap.LoadedModelConfigPath = matched.FilePath;
+            }
+        }
+
+        // Sort: Currently loaded first, then ControlVector-capable, then alphabetical
+        snap.Models.Sort((a, b) =>
+        {
+            int loadedCmp = b.IsCurrentlyLoaded.CompareTo(a.IsCurrentlyLoaded);
+            if (loadedCmp != 0) return loadedCmp;
+            int cvCmp = b.SupportsControlVector.CompareTo(a.SupportsControlVector);
+            return cvCmp != 0 ? cvCmp : string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+        });
+
+        // 5. Locate strata-desktop.exe & read version
+        var exeCandidates = new[]
+        {
+            runningDesktopExe,
+            Path.Combine(localAppData, "Programs", "Strata", "strata-desktop.exe"),
+            snap.ControlDir is not null ? Path.Combine(Directory.GetParent(snap.ControlDir)?.FullName ?? "", "strata-desktop.exe") : null,
+        };
+        snap.StrataDesktopExePath = exeCandidates.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p));
+
+        if (!string.IsNullOrEmpty(snap.StrataDesktopExePath))
+        {
+            try
+            {
+                var vi = FileVersionInfo.GetVersionInfo(snap.StrataDesktopExePath);
+                snap.StrataDesktopVersion = string.IsNullOrWhiteSpace(vi.ProductVersion) ? vi.FileVersion : vi.ProductVersion;
+            }
+            catch { /* Ignore */ }
+        }
+
+        // 6. Locate control dir, control VERSION, and official shipped ESP vector GGUF
+        var controlCandidates = new[]
+        {
+            snap.StrataDesktopExePath is not null ? Path.Combine(Path.GetDirectoryName(snap.StrataDesktopExePath)!, "control") : null,
+            Path.Combine(localAppData, "Programs", "Strata", "control"),
+            snap.ControlDir,
+        };
+
+        foreach (var cdir in controlCandidates)
+        {
+            if (string.IsNullOrWhiteSpace(cdir) || !Directory.Exists(cdir)) continue;
+            snap.ControlDir ??= Path.GetFullPath(cdir);
+
+            var versionFile = Path.Combine(cdir, "VERSION");
+            if (string.IsNullOrEmpty(snap.ControlVersion) && File.Exists(versionFile))
+            {
+                try { snap.ControlVersion = File.ReadAllText(versionFile, Encoding.UTF8).Trim(); }
+                catch { /* Ignore */ }
+            }
+
+            var vecCandidate = Path.Combine(cdir, "data", "experimental-speed-projection", DefaultVectorFileName);
+            if (!snap.ShippedEspVectorExists && File.Exists(vecCandidate))
+            {
+                snap.ShippedEspVectorPath = Path.GetFullPath(vecCandidate);
+                snap.ShippedEspVectorBytes = new FileInfo(vecCandidate).Length;
+            }
+        }
+
+        // 7. Auto-discover control vectors (.gguf) & loop adapters (.safetensors)
+        var scanDirs = new List<string?>
+        {
+            snap.ControlDir is not null ? Path.Combine(snap.ControlDir, "data", "experimental-speed-projection") : null,
+            snap.DataDir is not null ? Path.Combine(snap.DataDir, "Models") : null,
+            snap.DataDir,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+        };
+        if (snap.DataDir is not null)
+        {
+            var modelsRoot = Path.Combine(snap.DataDir, "Models");
+            if (Directory.Exists(modelsRoot))
+            {
+                try { scanDirs.AddRange(Directory.GetDirectories(modelsRoot)); }
+                catch { /* Best-effort */ }
+            }
+        }
+        scanDirs.AddRange(snap.InstallDirectories);
+
+        var seenVecs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenLoops = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var dir in scanDirs)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+            try
+            {
+                foreach (var gguf in Directory.GetFiles(dir, "*.gguf", SearchOption.TopDirectoryOnly))
+                {
+                    var full = Path.GetFullPath(gguf);
+                    if (!seenVecs.Add(full)) continue;
+                    var fi = new FileInfo(full);
+                    if (fi.Length is < 64 or > 64L * 1024 * 1024) continue;
+                    var info = InspectControlVectorGguf(full);
+                    if (info.IsValidControlVector)
+                        snap.DiscoveredVectors.Add(info);
+                }
+
+                foreach (var sf in Directory.GetFiles(dir, "*loop*.safetensors", SearchOption.TopDirectoryOnly))
+                {
+                    var full = Path.GetFullPath(sf);
+                    if (seenLoops.Add(full))
+                        snap.DiscoveredLoopAdapters.Add(full);
+                }
+            }
+            catch { /* Best-effort */ }
+        }
+
+        return snap;
+    }
+
+    public static StrataModelConfig? MatchLoadedModel(List<StrataModelConfig> models, LoadedModelInfo loaded)
+    {
+        if (string.IsNullOrWhiteSpace(loaded.ModelId)) return null;
+        string target = loaded.ModelId.Trim();
+
+        // 1. Exact model_name match
+        var exact = models.FirstOrDefault(m => m.ModelName.Equals(target, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact;
+
+        // 2. Config filename stem match (strata-<id>.json)
+        var byStem = models.FirstOrDefault(m =>
+        {
+            var stem = Path.GetFileNameWithoutExtension(m.FilePath);
+            if (stem.StartsWith("strata-", StringComparison.OrdinalIgnoreCase))
+                stem = stem["strata-".Length..];
+            return stem.Equals(target, StringComparison.OrdinalIgnoreCase);
+        });
+        if (byStem is not null) return byStem;
+
+        // 3. Alias match
+        var byAlias = models.FirstOrDefault(m => m.Aliases.Any(a => a.Equals(target, StringComparison.OrdinalIgnoreCase)));
+        if (byAlias is not null) return byAlias;
+
+        // 4. Partial match (e.g. "iq3_s" inside "qwen3.8-flash-next-iq3_s")
+        return models.FirstOrDefault(m =>
+            target.EndsWith("-" + Path.GetFileNameWithoutExtension(m.FilePath).Replace("strata-", "", StringComparison.OrdinalIgnoreCase), StringComparison.OrdinalIgnoreCase) ||
+            m.ModelName.Contains(target, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static StrataModelConfig? ParseModelConfig(string filePath)
+    {
+        try
+        {
+            var text = File.ReadAllText(filePath, Encoding.UTF8);
+            var root = JsonNode.Parse(text)?.AsObject();
+            if (root is null) return null;
+
+            var modelName = root["model_name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(filePath);
+            var arch = root["arch"]?.GetValue<string>() ?? "";
+            var exe = root["exe"]?.GetValue<string>() ?? "";
+            var backend = root["backend"]?.GetValue<string>() ?? "cuda";
+            var cwd = root["cwd"]?.GetValue<string>();
+            var isCustom = root["custom"] is JsonValue cv && cv.TryGetValue<bool>(out bool cb) && cb;
+            var customDisplayName = root["display_name"]?.GetValue<string>();
+            var baseFamily = root["base_family"]?.GetValue<string>() ?? "";
+            var baseModel = root["base_model"]?.GetValue<string>() ?? "";
+
+            var args = ReadStringList(root["args"]);
+            var userArgs = ReadStringList(root["user_args"]);
+            var allArgs = args.Concat(userArgs).ToList();
+            var env = ReadStringMap(root["env"]);
+
+            var family = DetectFamily(modelName, arch, exe, baseFamily, Path.GetFileName(filePath), allArgs);
+            var (displayName, quantTag, familyBadge) = FormatModelIdentity(
+                family, modelName, Path.GetFileName(filePath), isCustom, customDisplayName, baseModel);
+
+            // Detect whether Qwen4 .strata uses the main strata.exe route
+            bool onMainEnv = env.TryGetValue("STRATA_QWEN4_ON_MAIN", out var onMainVal) &&
+                             !string.IsNullOrWhiteSpace(onMainVal) &&
+                             !onMainVal.Equals("0", StringComparison.OrdinalIgnoreCase) &&
+                             !onMainVal.Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                             !onMainVal.Equals("off", StringComparison.OrdinalIgnoreCase);
+            bool mainConverted = family == StrataModelFamily.Qwen4Strata &&
+                                 (allArgs.Contains("--pack", StringComparer.OrdinalIgnoreCase) ||
+                                  allArgs.Contains("--native-dense-gguf", StringComparer.OrdinalIgnoreCase) ||
+                                  exe.Equals("component:strata-q4-lite", StringComparison.OrdinalIgnoreCase));
+
+            // Detect older / non-updated config note (never blocks tweaking!)
+            string? versionNote = DetectVersionNote(family, root, allArgs);
+
+            // Extract model file directory for finding sibling adapters (e.g. Qwen4-35B-A3B-Loop.safetensors)
+            string? modelFileArg = GetFlagValue(allArgs, "--native") ?? GetFlagValue(allArgs, "--model");
+            string? modelDir = !string.IsNullOrWhiteSpace(modelFileArg) ? Path.GetDirectoryName(modelFileArg) : null;
+
+            var (cvecOn, vecPath, scale, cvecMode, rangeStart, rangeEnd) = InspectCvecState(allArgs);
+            var (loopOn, loopPath, loopPasses, loopCoda, loopCdOmega, loopCdThinking) = InspectLoopState(root, allArgs, family);
+
+            var model = new StrataModelConfig
+            {
+                FilePath = filePath,
+                ModelName = modelName,
+                DisplayName = displayName,
+                QuantTag = quantTag,
+                FamilyBadge = familyBadge,
+                Arch = arch,
+                ExeRef = exe,
+                Backend = backend,
+                IsCustomBuild = isCustom,
+                Family = family,
+                ControlDir = cwd,
+                ModelDirectory = modelDir,
+                UsesMainEngineRoute = mainConverted,
+                VersionNote = versionNote,
+                ActiveControlVectorPath = vecPath,
+                ActiveLoopAdapterPath = loopPath,
+                LastWriteUtc = File.GetLastWriteTimeUtc(filePath),
+            };
+
+            if (root["aliases"] is JsonArray aliasArr)
+            {
+                foreach (var a in aliasArr)
+                {
+                    var s = a?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(s)) model.Aliases.Add(s);
+                }
+            }
+
+            var (defStart, defEnd) = model.DefaultControlVectorLayerRange;
+            var state = model.CurrentState;
+            state.CustomVectorPath = vecPath;
+            state.EspScale = string.IsNullOrWhiteSpace(scale) ? DefaultScale : scale;
+            state.EspMode = string.IsNullOrWhiteSpace(cvecMode) ? DefaultMode : cvecMode;
+            state.EspLayerStart = string.IsNullOrWhiteSpace(rangeStart) ? defStart : rangeStart;
+            state.EspLayerEnd = string.IsNullOrWhiteSpace(rangeEnd) ? defEnd : rangeEnd;
+
+            state.CustomLoopAdapterPath = loopPath;
+            state.LoopPasses = string.IsNullOrWhiteSpace(loopPasses) ? "2" : loopPasses;
+            state.LoopCoda = string.IsNullOrWhiteSpace(loopCoda) ? "auto" : loopCoda;
+            state.LoopCdOmega = string.IsNullOrWhiteSpace(loopCdOmega) ? "0.0" : loopCdOmega;
+
+            // Speed switches (env & CLI)
+            state.Flags["speed_qwen4_on_main"] = onMainEnv;
+            state.Flags["speed_kva"] = env.TryGetValue("STRATA_KVA", out var kva) && kva == "1";
+
+            bool tailSkipOn = env.TryGetValue("STRATA_ROUTE_TAIL_SKIP", out var tsVal) &&
+                              int.TryParse(tsVal, out int tsNum) && tsNum >= 1 && tsNum <= 9;
+            state.Flags["speed_tail_skip"] = tailSkipOn;
+            state.TailSkipRank = tailSkipOn ? tsVal! : "7";
+
+            state.Flags["speed_adapt_async"] = (env.TryGetValue("STRATA_ADAPT_ASYNC", out var aa) && aa == "1") ||
+                                               HasFlagWithValue(allArgs, "--adapt-async", "1");
+            state.Flags["speed_adapt_fetch"] = env.TryGetValue("STRATA_ADAPT_FETCH", out var af) &&
+                                               int.TryParse(af, out int afNum) && afNum >= 1;
+            state.Flags["speed_route_prior"] = env.TryGetValue("STRATA_ROUTE_PRIOR", out var rp) &&
+                                               double.TryParse(rp, NumberStyles.Float, CultureInfo.InvariantCulture, out double rpNum) && rpNum > 0;
+
+            state.Flags["kv_grow"] = HasAnyFlag(allArgs, "--kv-grow");
+            state.Flags["ple_io_ram"] = HasFlagWithValue(allArgs, "--ple-io", "ram");
+            state.Flags["coupled_draft"] = HasAnyFlag(allArgs, "--coupled-draft");
+            state.Flags["mtp_q4_proj"] = HasAnyFlag(allArgs, "--mtp-q4");
+            state.Flags["prompt_cache_tail"] = HasAnyFlag(allArgs, "--prompt-cache-tail");
+
+            // Inkling speed
+            bool inkTurboOn = env.TryGetValue("STRATA_INK_TAIL_SKIP", out var inkTs) &&
+                              (inkTs.Equals("turbo", StringComparison.OrdinalIgnoreCase) ||
+                               inkTs.Equals("turbo-max", StringComparison.OrdinalIgnoreCase));
+            state.Flags["inkling_turbo"] = inkTurboOn;
+            state.InklingTurboMode = inkTurboOn ? inkTs!.ToLowerInvariant() : "turbo";
+            state.Flags["inkling_kv_prealloc"] = (env.TryGetValue("STRATA_INK_KV_PREALLOC", out var ikp) && ikp == "1") ||
+                                                 HasAnyFlag(allArgs, "--kv-prealloc");
+            state.Flags["inkling_fast_kernels"] = (env.TryGetValue("STRATA_INK_FAST_KERNELS", out var ifk) && ifk == "1") ||
+                                                  HasAnyFlag(allArgs, "--fast-kernels");
+            state.Flags["inkling_dflash2"] = string.Equals(root["drafting"]?.GetValue<string>(), "dflash2", StringComparison.OrdinalIgnoreCase);
+
+            // Ling-3.2 & HY-4 speed
+            state.Flags["ling_skip_medium"] = HasAnyFlag(allArgs, "--skip-tau");
+            string? hy4Draft = root["drafting"]?.GetValue<string>();
+            state.Flags["hy4_dfly2"] = !string.Equals(hy4Draft, "off", StringComparison.OrdinalIgnoreCase);
+
+            // ESP & Loop
+            state.Flags["esp"] = cvecOn;
+            state.Flags["loop_enabled"] = loopOn;
+            state.Flags["loop_direct_t1"] = ReadTruthyConfigKey(root, "loop_direct_t1");
+            state.Flags["loop_cd_thinking"] = loopCdThinking;
+
+            // Hidden Server features
+            state.Flags["reasoning_loop_recovery"] = ReadTruthyConfigKey(root, "reasoning_loop_recovery");
+            state.Flags["reasoning_close_retry"] = ReadTruthyConfigKey(root, "reasoning_close_retry");
+            state.Flags["prevent_sleep"] = ReadTruthyConfigKey(root, "prevent_sleep");
+            state.Flags["codex_compaction_cache"] = ReadTruthyConfigKey(root, "codex_compaction_cache");
+            state.Flags["codex_thread_titles"] = ReadTruthyConfigKey(root, "codex_thread_titles");
+            state.Flags["inkling_budget_cap_off"] = ReadExplicitFalseConfigKey(root, "inkling_budget_cap");
+
+            return model;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? DetectVersionNote(StrataModelFamily family, JsonObject root, List<string> args)
+    {
+        if (family == StrataModelFamily.Inkling2Mini)
+        {
+            var nativePath = GetFlagValue(args, "--native") ?? "";
+            if (nativePath.EndsWith("Inkling-2-Mini-SQ-20.strata", StringComparison.OrdinalIgnoreCase))
+                return "v1 pack (legacy)";
+        }
+        if (family == StrataModelFamily.Qwen4Strata)
+        {
+            var modelPath = GetFlagValue(args, "--model") ?? GetFlagValue(args, "--native") ?? "";
+            if (!string.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
+            {
+                try
+                {
+                    long len = new FileInfo(modelPath).Length;
+                    // Qwen4 v3 Compact is ~15.3 GB, Balanced is ~24.9 GB; older v2 Compact was ~11.6 GB, Balanced ~19.7 GB
+                    if (modelPath.Contains("Compact", StringComparison.OrdinalIgnoreCase) && len < 13_500_000_000L)
+                        return "v2 tier (older)";
+                    if (modelPath.Contains("Balanced", StringComparison.OrdinalIgnoreCase) && len < 22_000_000_000L)
+                        return "v2 tier (older)";
+                }
+                catch { /* Ignore */ }
+            }
+        }
+        return null;
+    }
+
+    private static StrataModelFamily DetectFamily(
+        string modelName,
+        string arch,
+        string exe,
+        string baseFamily,
+        string fileName,
+        List<string> args)
+    {
+        var archL = arch.ToLowerInvariant();
+        var exeL = exe.ToLowerInvariant();
+        var nameL = modelName.ToLowerInvariant();
+        var fileL = fileName.ToLowerInvariant();
+        var baseL = baseFamily.ToLowerInvariant();
+
+        if (archL == "qwen4exp_q4_lite" || exeL.Contains("strata-q4-lite") || nameL.StartsWith("qwen4-35b-a3b") || baseL == "qwen4-35b-a3b")
+        {
+            bool explicitStandaloneExe = exeL.EndsWith("/strata-q4-lite") || exeL.EndsWith("strata-q4-lite.exe") || exeL.EndsWith("/strata-q4-lite.exe");
+            bool hasGgufModelArg = args.Any(a => a.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) &&
+                                                 !a.Contains("PLE", StringComparison.OrdinalIgnoreCase) &&
+                                                 !a.Contains("mmproj", StringComparison.OrdinalIgnoreCase) &&
+                                                 !a.Contains("cvec", StringComparison.OrdinalIgnoreCase));
+            bool hasStrataModelArg = args.Any(a => a.EndsWith(".strata", StringComparison.OrdinalIgnoreCase));
+            bool nameIsGguf = nameL.Contains("-ud-") || nameL.Contains("-gsq-");
+
+            if (nameIsGguf || (hasGgufModelArg && !explicitStandaloneExe && !hasStrataModelArg))
+                return StrataModelFamily.Qwen4Gguf;
+            return StrataModelFamily.Qwen4Strata;
+        }
+
+        if (archL == "inkling2_loop" || archL == "inkling2" || exeL.Contains("strata-inkling") || nameL.StartsWith("inkling-2-mini") || baseL == "inkling-2-mini")
+            return StrataModelFamily.Inkling2Mini;
+
+        if (archL == "ling32" || exeL.Contains("strata-ling32") || nameL.StartsWith("ling-3.2-air") || baseL == "ling-3.2-air")
+            return StrataModelFamily.Ling32Air;
+
+        if (archL is "hy4flash" or "hy4-flash" || exeL.Contains("strata-hy4") || nameL.StartsWith("hy4-flash") || baseL == "hy4-flash")
+            return StrataModelFamily.Hy4Flash;
+
+        if (archL == "qwen35moe" || nameL.StartsWith("qwen3.6") || nameL.StartsWith("ornith-") || fileL.StartsWith("strata-qwen36-") || fileL.StartsWith("strata-ornith-") || baseL is "qwen36" or "ornith")
+            return StrataModelFamily.Qwen36OrOrnith;
+
+        if (nameL.Contains("swift") || fileL.StartsWith("strata-swift-") || baseL == "swift")
+            return StrataModelFamily.Qwen38Swift;
+
+        if (nameL.Contains("qwen3.8") || nameL.Contains("flash-next") || string.IsNullOrEmpty(archL))
+            return StrataModelFamily.Qwen38FlashNext;
+
+        return StrataModelFamily.Other;
+    }
+
+    private static (string DisplayName, string QuantTag, string FamilyBadge) FormatModelIdentity(
+        StrataModelFamily family,
+        string modelName,
+        string fileName,
+        bool isCustom,
+        string? customDisplayName,
+        string baseModel)
+    {
+        string badge = family switch
+        {
+            StrataModelFamily.Qwen38FlashNext => "Qwen3.8",
+            StrataModelFamily.Qwen38Swift => "Swift 1.5",
+            StrataModelFamily.Qwen4Strata => "Qwen4 .strata",
+            StrataModelFamily.Qwen4Gguf => "Qwen4 GGUF",
+            StrataModelFamily.Qwen36OrOrnith => modelName.StartsWith("ornith", StringComparison.OrdinalIgnoreCase) ? "Ornith 1.5" : "Qwen3.6",
+            StrataModelFamily.Hy4Flash => "HY-4 Flash",
+            StrataModelFamily.Inkling2Mini => "Inkling-2",
+            StrataModelFamily.Ling32Air => "Ling-3.2",
+            _ => "Strata",
+        };
+
+        if (isCustom && !string.IsNullOrWhiteSpace(customDisplayName))
+        {
+            var tag = string.IsNullOrWhiteSpace(baseModel) ? "Custom" : $"Custom • {baseModel}";
+            return (customDisplayName.Trim(), tag, badge);
+        }
+
+        if (modelName.StartsWith("qwen3.8-flash-next-", StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = modelName["qwen3.8-flash-next-".Length..];
+            if (rest.StartsWith("coder-", StringComparison.OrdinalIgnoreCase))
+                return ("Qwen3.8-Flash-Next Coder", rest["coder-".Length..].ToUpperInvariant(), badge);
+            if (rest.StartsWith("unsloth-", StringComparison.OrdinalIgnoreCase))
+                return ("Qwen3.8-Flash-Next (Unsloth)", rest["unsloth-".Length..].ToUpperInvariant(), badge);
+            if (rest.StartsWith("gyro-", StringComparison.OrdinalIgnoreCase))
+                return ("Qwen3.8-Flash-Next (Gyro)", rest["gyro-".Length..].ToUpperInvariant(), badge);
+            if (rest.StartsWith("nvfp4-", StringComparison.OrdinalIgnoreCase))
+                return ("Qwen3.8-Flash-Next (NVFP4)", rest["nvfp4-".Length..].ToUpperInvariant(), badge);
+            return ("Qwen3.8-Flash-Next", rest.ToUpperInvariant(), badge);
+        }
+
+        if (modelName.StartsWith("qwen4-35b-a3b-", StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = modelName["qwen4-35b-a3b-".Length..];
+            string pretty = rest.ToLowerInvariant() switch
+            {
+                "compact" => "Compact",
+                "balanced" => "Balanced",
+                "ultra" => "Ultra",
+                _ => rest.ToUpperInvariant(),
+            };
+            return ("Qwen4-35B-A3B", pretty, badge);
+        }
+
+        if (modelName.StartsWith("qwen3.6-35b-a3b-", StringComparison.OrdinalIgnoreCase))
+            return ("Qwen3.6-35B-A3B", modelName["qwen3.6-35b-a3b-".Length..].ToUpperInvariant(), badge);
+
+        if (modelName.StartsWith("ornith-1.5-35b-a3b-", StringComparison.OrdinalIgnoreCase))
+            return ("Ornith-1.5-35B-A3B", modelName["ornith-1.5-35b-a3b-".Length..].ToUpperInvariant(), badge);
+
+        if (modelName.StartsWith("hy4-flash-", StringComparison.OrdinalIgnoreCase))
+            return ("HY-4 Flash", modelName["hy4-flash-".Length..].ToUpperInvariant(), badge);
+
+        if (modelName.StartsWith("inkling-2-mini-", StringComparison.OrdinalIgnoreCase))
+            return ("Inkling-2-Mini", modelName["inkling-2-mini-".Length..].ToUpperInvariant(), badge);
+
+        if (modelName.StartsWith("ling-3.2-air-", StringComparison.OrdinalIgnoreCase))
+            return ("Ling-3.2-Air", modelName["ling-3.2-air-".Length..].ToUpperInvariant(), badge);
+
+        if (modelName.StartsWith("swift-1.5-", StringComparison.OrdinalIgnoreCase))
+            return ("Swift 1.5", modelName["swift-1.5-".Length..].ToUpperInvariant(), badge);
+
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        if (stem.StartsWith("strata-", StringComparison.OrdinalIgnoreCase))
+            stem = stem["strata-".Length..];
+
+        return (modelName, stem.ToUpperInvariant(), badge);
+    }
+
+    private static (bool Enabled, string? VecPath, string? Scale, string? Mode, string? Start, string? End) InspectCvecState(List<string> args)
+    {
+        bool enabled = false;
+        string? vecPath = null;
+        string? scale = null;
+        string? mode = null;
+        string? start = null;
+        string? end = null;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            var tok = args[i];
+            if (tok.Equals("--control-vector-scaled", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                enabled = true;
+                var val = args[i + 1];
+                int lastColon = val.LastIndexOf(':');
+                if (lastColon > 2)
+                {
+                    vecPath = val[..lastColon];
+                    scale = val[(lastColon + 1)..];
+                }
+                else
+                {
+                    vecPath = val;
+                    scale = DefaultScale;
+                }
+            }
+            else if (tok.Equals("--control-vector", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                enabled = true;
+                vecPath = args[i + 1];
+                scale = DefaultScale;
+            }
+            else if (tok.Equals("--control-vector-layer-range", StringComparison.OrdinalIgnoreCase) && i + 2 < args.Count)
+            {
+                start = args[i + 1];
+                end = args[i + 2];
+            }
+            else if (tok.Equals("--cvec-mode", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                mode = args[i + 1];
+            }
+        }
+
+        return (enabled, vecPath, scale, mode, start, end);
+    }
+
+    private static (bool Enabled, string? AdapterPath, string? Passes, string? Coda, string? CdOmega, bool CdThinking) InspectLoopState(
+        JsonObject root, List<string> args, StrataModelFamily family)
+    {
+        bool isQwen4 = family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
+        string? q4KeyPath = root["qwen4_loop"]?.GetValue<string>();
+        string? argAdapter = GetFlagValue(args, "--loop-adapter") ?? GetFlagValue(args, "--loop-file");
+        string? passes = GetFlagValue(args, "--loop-passes") ?? GetFlagValue(args, "--loop");
+        string? coda = GetFlagValue(args, "--loop-coda");
+        string? omega = GetFlagValue(args, "--loop-cd-omega");
+        bool cdThinking = HasAnyFlag(args, "--loop-cd-thinking");
+
+        bool enabled = isQwen4
+            ? !string.IsNullOrWhiteSpace(q4KeyPath)
+            : !string.IsNullOrWhiteSpace(argAdapter);
+
+        string? adapterPath = !string.IsNullOrWhiteSpace(q4KeyPath) ? q4KeyPath : argAdapter;
+        return (enabled, adapterPath, passes, coda, omega, cdThinking);
+    }
+
+    private static string? GetFlagValue(List<string> args, string flag)
+    {
+        for (int i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i].Equals(flag, StringComparison.OrdinalIgnoreCase) && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                return args[i + 1];
+        }
+        return null;
+    }
+
+    private static Dictionary<string, string> ReadStringMap(JsonNode? node)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (node is JsonObject obj)
+        {
+            foreach (var kv in obj)
+            {
+                if (kv.Value is JsonValue v && v.TryGetValue<string>(out var s))
+                    map[kv.Key] = s;
+            }
+        }
+        return map;
+    }
+
+    private static bool ReadTruthyConfigKey(JsonObject root, string key)
+    {
+        if (!root.TryGetPropertyValue(key, out var node) || node is null)
+            return false;
+        if (node is JsonValue val)
+        {
+            if (val.TryGetValue<bool>(out bool b)) return b;
+            if (val.TryGetValue<string>(out string? s))
+                return !string.IsNullOrWhiteSpace(s) && !s.Equals("false", StringComparison.OrdinalIgnoreCase) && !s.Equals("off", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
+    private static bool ReadExplicitFalseConfigKey(JsonObject root, string key)
+    {
+        if (!root.TryGetPropertyValue(key, out var node) || node is null)
+            return false;
+        return node is JsonValue val && val.TryGetValue<bool>(out bool b) && !b;
+    }
+
+    private static bool HasAnyFlag(List<string> args, params string[] flags) =>
+        args.Any(a => flags.Any(f => a.Equals(f, StringComparison.OrdinalIgnoreCase)));
+
+    private static bool HasFlagWithValue(List<string> args, string flag, string expectedValue)
+    {
+        for (int i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i].Equals(flag, StringComparison.OrdinalIgnoreCase) &&
+                args[i + 1].Equals(expectedValue, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static List<string> ReadStringList(JsonNode? node)
+    {
+        var list = new List<string>();
+        if (node is JsonArray arr)
+        {
+            foreach (var item in arr)
+            {
+                if (item is not null)
+                    list.Add(item.GetValue<string>());
+            }
+        }
+        return list;
+    }
+
+    private static List<string> StripFlags(List<string> args, IReadOnlySet<string> flagsToStrip)
+    {
+        var groups = new List<List<string>>();
+        foreach (var raw in args)
+        {
+            if (raw.StartsWith("--", StringComparison.Ordinal) || groups.Count == 0)
+                groups.Add([raw]);
+            else
+                groups[^1].Add(raw);
+        }
+
+        var result = new List<string>(args.Count);
+        foreach (var g in groups)
+        {
+            if (g.Count > 0 && flagsToStrip.Contains(g[0]))
+                continue;
+            result.AddRange(g);
+        }
+        return result;
+    }
+
+    private static List<string> BuildControlVectorArgs(string vectorPath, string scale, string mode, string layerStart, string layerEnd)
+    {
+        string cleanScale = double.TryParse(scale, NumberStyles.Float, CultureInfo.InvariantCulture, out double sc) && sc > 0 && sc <= 5.0
+            ? sc.ToString("0.0##", CultureInfo.InvariantCulture)
+            : DefaultScale;
+        string cleanMode = mode.Equals("add", StringComparison.OrdinalIgnoreCase) ? "add" : DefaultMode;
+
+        return
+        [
+            "--control-vector-scaled",
+            $"{vectorPath}:{cleanScale}",
+            "--control-vector-layer-range",
+            layerStart,
+            layerEnd,
+            "--cvec-mode",
+            cleanMode,
+            "--cvec-dir",
+            DefaultDir,
+        ];
+    }
+
+    /// <summary>
+    /// Atomically applies the full ModelTweakState (Speed switches, ESP, Looping, Hidden Server tweaks)
+    /// to a real Strata config JSON, stamping user_args + args_written + env per Strata v0.2.30's contract.
+    /// </summary>
+    public OperationResult ApplyTweakState(
+        StrataModelConfig model,
+        ModelTweakState desired,
+        StrataEnvironmentSnapshot snap)
+    {
+        if (model.IsVirtualCatalogProfile)
+            return new OperationResult(true, $"Saved catalog preset for {model.DisplayName}.");
+
+        try
+        {
+            string? effectiveVec = ResolveEffectiveVectorPath(model, snap, desired.CustomVectorPath);
+            ControlVectorInfo? vecInfo = null;
+
+            bool wantEsp = desired.GetFlag("esp");
+            if (wantEsp)
+            {
+                if (!model.SupportsControlVector)
+                    return new OperationResult(false, $"{model.FamilyBadge} engine does not accept --control-vector-scaled.");
+                if (string.IsNullOrWhiteSpace(effectiveVec) || !File.Exists(effectiveVec))
+                    return new OperationResult(false, "Pick a valid .gguf control vector file first.");
+
+                vecInfo = InspectControlVectorGguf(effectiveVec);
+                if (!vecInfo.IsValidControlVector)
+                    return new OperationResult(false, vecInfo.ErrorMessage ?? "Selected file is not a valid GGUF control vector.");
+                if (model.ExpectedVectorDim is int expectedDim && vecInfo.EmbeddingDim != expectedDim)
+                    return new OperationResult(false, $"Vector mismatch: {Path.GetFileName(effectiveVec)} is {vecInfo.EmbeddingDim}-dim, but {model.FamilyBadge} needs {expectedDim}-dim.");
+            }
+
+            bool wantLoop = desired.GetFlag("loop_enabled");
+            string? effectiveLoop = ResolveEffectiveLoopAdapterPath(model, snap, desired.CustomLoopAdapterPath);
+            if (wantLoop)
+            {
+                if (!model.SupportsLoop)
+                    return new OperationResult(false, $"{model.FamilyBadge} does not support recurrent loop adapters.");
+                if (string.IsNullOrWhiteSpace(effectiveLoop) || !File.Exists(effectiveLoop))
+                    return new OperationResult(false, "Pick a valid .safetensors Loop adapter file first.");
+            }
+
+            var originalText = File.ReadAllText(model.FilePath, Encoding.UTF8);
+            var root = JsonNode.Parse(originalText)?.AsObject()
+                       ?? throw new InvalidOperationException("Config file is not a valid JSON object.");
+
+            var nextArgs = ReadStringList(root["args"]);
+            var nextUserArgs = ReadStringList(root["user_args"]);
+            var nextEnv = ReadStringMap(root["env"]);
+            bool hadEnv = root.ContainsKey("env");
+            bool hasArgsWritten = root.ContainsKey("args_written");
+            bool modifiedCliArgs = false;
+            bool modifiedEnv = false;
+
+            void SetCliFeature(HashSet<string> flagsToClear, List<string>? tokensWhenOn, bool enabled)
+            {
+                modifiedCliArgs = true;
+                nextArgs = StripFlags(nextArgs, flagsToClear);
+                nextUserArgs = StripFlags(nextUserArgs, flagsToClear);
+                if (enabled && tokensWhenOn is { Count: > 0 })
+                {
+                    nextArgs.AddRange(tokensWhenOn);
+                    nextUserArgs.AddRange(tokensWhenOn);
+                }
+            }
+
+            void SetEnvKey(string key, string? value)
+            {
+                modifiedEnv = true;
+                if (string.IsNullOrEmpty(value)) nextEnv.Remove(key);
+                else nextEnv[key] = value;
+            }
+
+            void SetBoolKey(string key, bool enabled)
+            {
+                if (enabled) root[key] = true;
+                else root.Remove(key);
+            }
+
+            // === 1. SPEED SWITCHES (ENV & CLI) ===
+            if (model.Family == StrataModelFamily.Qwen4Strata)
+            {
+                SetEnvKey("STRATA_QWEN4_ON_MAIN", desired.GetFlag("speed_qwen4_on_main") ? "1" : null);
+            }
+
+            if (model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift)
+            {
+                SetEnvKey("STRATA_KVA", desired.GetFlag("speed_kva") ? "1" : null);
+                SetEnvKey("STRATA_ROUTE_PRIOR", desired.GetFlag("speed_route_prior") ? "1.5" : null);
+            }
+
+            if (model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift or StrataModelFamily.Qwen36OrOrnith)
+            {
+                if (desired.GetFlag("speed_tail_skip"))
+                {
+                    string rank = int.TryParse(desired.TailSkipRank, out int r) && r >= 1 && r <= 9 ? r.ToString() : "7";
+                    SetEnvKey("STRATA_ROUTE_TAIL_SKIP", rank);
+                }
+                else
+                {
+                    SetEnvKey("STRATA_ROUTE_TAIL_SKIP", null);
+                }
+            }
+
+            if (model.SupportsStrataExeFlags)
+            {
+                SetEnvKey("STRATA_ADAPT_ASYNC", desired.GetFlag("speed_adapt_async") ? "1" : null);
+                SetEnvKey("STRATA_ADAPT_FETCH", desired.GetFlag("speed_adapt_fetch") ? "2" : null);
+
+                SetCliFeature(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--kv-grow" }, ["--kv-grow"], desired.GetFlag("kv_grow"));
+                SetCliFeature(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--coupled-draft", "--no-coupled-draft" }, ["--coupled-draft"], desired.GetFlag("coupled_draft"));
+                SetCliFeature(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--mtp-q4" }, ["--mtp-q4", "proj"], desired.GetFlag("mtp_q4_proj"));
+                SetCliFeature(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--prompt-cache-tail" }, ["--prompt-cache-tail"], desired.GetFlag("prompt_cache_tail"));
+            }
+
+            if (model.SupportsPleIoRam)
+            {
+                SetCliFeature(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--ple-io" }, ["--ple-io", "ram"], desired.GetFlag("ple_io_ram"));
+            }
+
+            if (model.Family == StrataModelFamily.Inkling2Mini)
+            {
+                string turboVal = desired.InklingTurboMode.Equals("turbo-max", StringComparison.OrdinalIgnoreCase) ? "turbo-max" : "turbo";
+                SetEnvKey("STRATA_INK_TAIL_SKIP", desired.GetFlag("inkling_turbo") ? turboVal : null);
+                SetEnvKey("STRATA_INK_KV_PREALLOC", desired.GetFlag("inkling_kv_prealloc") ? "1" : null);
+                SetEnvKey("STRATA_INK_FAST_KERNELS", desired.GetFlag("inkling_fast_kernels") ? "1" : null);
+
+                if (desired.GetFlag("inkling_dflash2"))
+                    root["drafting"] = "dflash2";
+                else if (string.Equals(root["drafting"]?.GetValue<string>(), "dflash2", StringComparison.OrdinalIgnoreCase))
+                    root["drafting"] = "auto";
+            }
+
+            if (model.Family == StrataModelFamily.Ling32Air)
+            {
+                SetCliFeature(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--skip-tau" }, ["--skip-tau", "0.05"], desired.GetFlag("ling_skip_medium"));
+            }
+
+            if (model.Family == StrataModelFamily.Hy4Flash)
+            {
+                root["drafting"] = desired.GetFlag("hy4_dfly2") ? "dfly2" : "off";
+            }
+
+            // === 2. ESP / CONTROL VECTOR ===
+            if (model.SupportsControlVector)
+            {
+                var (defStart, defEnd) = model.DefaultControlVectorLayerRange;
+                string startL = int.TryParse(desired.EspLayerStart, out int sVal) && sVal >= 1 ? sVal.ToString() : defStart;
+                string endL = int.TryParse(desired.EspLayerEnd, out int eVal) && eVal >= 1 ? eVal.ToString() : defEnd;
+
+                // Clamp against vector header bounds when non-shipped
+                bool isShippedQwen38 = !string.IsNullOrEmpty(effectiveVec) &&
+                    Path.GetFileName(effectiveVec).Equals(DefaultVectorFileName, StringComparison.OrdinalIgnoreCase);
+                if (wantEsp && !isShippedQwen38 && vecInfo is { IsValidControlVector: true, MinLayer: >= 1, MaxLayer: >= 1 })
+                {
+                    if (string.IsNullOrWhiteSpace(desired.EspLayerStart)) startL = vecInfo.MinLayer.ToString();
+                    if (string.IsNullOrWhiteSpace(desired.EspLayerEnd)) endL = vecInfo.MaxLayer.ToString();
+                }
+
+                SetCliFeature(
+                    CvecFlags,
+                    wantEsp ? BuildControlVectorArgs(effectiveVec!, desired.EspScale, desired.EspMode, startL, endL) : null,
+                    wantEsp);
+            }
+
+            // === 3. RECURRENT LOOPING SETTINGS ===
+            if (model.SupportsLoop)
+            {
+                bool isQwen4 = model.Family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
+                int maxPass = isQwen4 ? 3 : 8;
+                string passes = int.TryParse(desired.LoopPasses, out int lp) && lp >= 2 && lp <= maxPass ? lp.ToString() : "2";
+
+                if (wantLoop)
+                {
+                    var loopTokens = new List<string>
+                    {
+                        "--loop-adapter", effectiveLoop!,
+                        "--loop-passes", passes,
+                    };
+
+                    if (isQwen4)
+                    {
+                        root["qwen4_loop"] = effectiveLoop!;
+                        bool standaloneQ4 = model.Family == StrataModelFamily.Qwen4Strata && !model.UsesMainEngineRoute;
+                        if (!standaloneQ4)
+                        {
+                            string coda = desired.LoopCoda.ToLowerInvariant() switch
+                            {
+                                "compact" => "compact",
+                                "universal" => "universal",
+                                _ => model.IsCompactQwen4Strata ? "compact" : "universal",
+                            };
+                            loopTokens.Add("--loop-coda");
+                            loopTokens.Add(coda);
+                        }
+                    }
+
+                    SetCliFeature(AllLoopFlags, loopTokens, enabled: true);
+                }
+                else
+                {
+                    if (isQwen4)
+                        root.Remove("qwen4_loop");
+                    SetCliFeature(AllLoopFlags, null, enabled: false);
+                }
+
+                if (isQwen4)
+                    SetBoolKey("loop_direct_t1", desired.GetFlag("loop_direct_t1"));
+
+                if (model.SupportsLoopCd)
+                {
+                    bool hasOmega = wantLoop &&
+                                    double.TryParse(desired.LoopCdOmega, NumberStyles.Float, CultureInfo.InvariantCulture, out double om) &&
+                                    om > 0.001 && om <= 2.0;
+                    var cdTokens = new List<string>();
+                    if (hasOmega)
+                    {
+                        cdTokens.Add("--loop-cd-omega");
+                        cdTokens.Add(double.Parse(desired.LoopCdOmega, CultureInfo.InvariantCulture).ToString("0.0#", CultureInfo.InvariantCulture));
+                    }
+                    if (wantLoop && desired.GetFlag("loop_cd_thinking"))
+                    {
+                        cdTokens.Add("--loop-cd-thinking");
+                    }
+                    SetCliFeature(LoopCdFlags, cdTokens.Count > 0 ? cdTokens : null, cdTokens.Count > 0);
+                }
+            }
+
+            // === 4. UNIVERSAL HIDDEN SERVER TWEAKS ===
+            SetBoolKey("reasoning_loop_recovery", desired.GetFlag("reasoning_loop_recovery"));
+            SetBoolKey("reasoning_close_retry", desired.GetFlag("reasoning_close_retry"));
+            SetBoolKey("prevent_sleep", desired.GetFlag("prevent_sleep"));
+            SetBoolKey("codex_compaction_cache", desired.GetFlag("codex_compaction_cache"));
+            SetBoolKey("codex_thread_titles", desired.GetFlag("codex_thread_titles"));
+
+            if (model.Family == StrataModelFamily.Inkling2Mini)
+            {
+                if (desired.GetFlag("inkling_budget_cap_off")) root["inkling_budget_cap"] = false;
+                else root.Remove("inkling_budget_cap");
+            }
+
+            // Persist args, user_args, args_written
+            if (modifiedCliArgs)
+            {
+                root["args"] = ToJsonArray(nextArgs);
+                if (nextUserArgs.Count > 0) root["user_args"] = ToJsonArray(nextUserArgs);
+                else root.Remove("user_args");
+
+                if (hasArgsWritten)
+                    root["args_written"] = ToJsonArray(nextArgs);
+            }
+
+            // Persist env cleanly
+            if (modifiedEnv)
+            {
+                if (nextEnv.Count > 0)
+                {
+                    var envObj = new JsonObject();
+                    foreach (var kv in nextEnv.OrderBy(k => k.Key, StringComparer.Ordinal))
+                        envObj[kv.Key] = kv.Value;
+                    root["env"] = envObj;
+                }
+                else if (hadEnv)
+                {
+                    root["env"] = new JsonObject();
+                }
+            }
+
+            var newJson = root.ToJsonString(WriteOptions) + Environment.NewLine;
+            _ = JsonNode.Parse(newJson) ?? throw new InvalidOperationException("Validation failed on generated JSON.");
+
+            File.Copy(model.FilePath, model.FilePath + ".bak", overwrite: true);
+
+            var tmpPath = model.FilePath + ".tweaks-tmp";
+            File.WriteAllText(tmpPath, newJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tmpPath, model.FilePath, overwrite: true);
+
+            int activeCount = CountActiveSupportedFeatures(model, desired);
+            return new OperationResult(true, $"Saved to {model.FileName} ({activeCount} active).");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Failed to save {model.FileName}: {ex.Message}");
+        }
+    }
+
+    public int CountActiveSupportedFeatures(StrataModelConfig model, ModelTweakState state) =>
+        AllFeatures.Count(f => IsFeatureSupported(f, model) && state.GetFlag(f.Id));
+
+    /// <summary>
+    /// Applies hardware-matched optimal Strata settings (speed flags, hidden reliability tweaks, VRAM reserve,
+    /// CPU pool workers, KV cache &amp; context sizing, and resource profile) to a real Strata config JSON.
+    /// </summary>
+    public OperationResult ApplyHardwareOptimalSettings(
+        StrataModelConfig model,
+        HardwareProfile hw,
+        StrataEnvironmentSnapshot snap)
+    {
+        var optimalState = HardwareAdvisorService.BuildOptimalTweakState(this, model, hw, model.CurrentState);
+        if (model.IsVirtualCatalogProfile)
+            return new OperationResult(true, $"Computed optimal catalog preset for {model.DisplayName}.");
+
+        // Step 1: Apply all hardware-matched speed + agent reliability tweaks (creates .bak backup)
+        var tweakRes = ApplyTweakState(model, optimalState, snap);
+        if (!tweakRes.Success)
+            return tweakRes;
+
+        // Step 2: Tune hardware-dependent engine args (--vram-reserve-mib, --pool-workers, --kv-resident, --kv int8, ui_resource_profile)
+        try
+        {
+            var text = File.ReadAllText(model.FilePath, Encoding.UTF8);
+            var root = JsonNode.Parse(text)?.AsObject();
+            if (root is null) return tweakRes;
+
+            var args = ReadStringList(root["args"]);
+            var userArgs = ReadStringList(root["user_args"]);
+            bool hasArgsWritten = root.ContainsKey("args_written");
+
+            void UpsertFlag(string flag, string value, bool alsoInUserArgs)
+            {
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { flag };
+                args = StripFlags(args, set);
+                args.Add(flag);
+                args.Add(value);
+
+                if (alsoInUserArgs)
+                {
+                    userArgs = StripFlags(userArgs, set);
+                    userArgs.Add(flag);
+                    userArgs.Add(value);
+                }
+            }
+
+            // Apply VRAM reserve & int8 KV + KV resident window for strata.exe / q4_lite models
+            bool runsMainOrQ4 = model.RunsOnMainStrataExe || model.Family == StrataModelFamily.Qwen4Strata || optimalState.GetFlag("speed_qwen4_on_main");
+            if (runsMainOrQ4)
+            {
+                UpsertFlag("--vram-reserve-mib", hw.RecommendedVramReserveMib.ToString(), alsoInUserArgs: true);
+                root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
+                root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
+
+                if (HasAnyFlag(args, "--pool-workers") || hw.IsLowVramProfile || model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift)
+                    UpsertFlag("--pool-workers", hw.RecommendedPoolWorkers.ToString(), alsoInUserArgs: hw.IsLowVramProfile);
+
+                if (HasAnyFlag(args, "--kv") || hw.IsLowVramProfile)
+                    UpsertFlag("--kv", "int8", alsoInUserArgs: hw.IsLowVramProfile);
+
+                if (HasAnyFlag(args, "--kv-resident") || hw.IsLowVramProfile)
+                    UpsertFlag("--kv-resident", hw.RecommendedKvResident.ToString(), alsoInUserArgs: hw.IsLowVramProfile);
+
+                if (HasAnyFlag(args, "--max-context") || hw.IsLowVramProfile)
+                {
+                    // Cap context to hardware-recommended ceiling (keep lower if model config explicitly uses smaller)
+                    var existingCtxStr = GetFlagValue(args, "--max-context");
+                    int targetCtx = hw.RecommendedMaxContext;
+                    if (int.TryParse(existingCtxStr, out int curCtx) && curCtx > 0 && curCtx < targetCtx)
+                        targetCtx = curCtx;
+                    UpsertFlag("--max-context", targetCtx.ToString(), alsoInUserArgs: false);
+                }
+            }
+            else if (model.Family == StrataModelFamily.Inkling2Mini)
+            {
+                root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
+                root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
+            }
+
+            root["ui_resource_profile"] = hw.RecommendedResourceProfile;
+            root["args"] = ToJsonArray(args);
+            if (userArgs.Count > 0) root["user_args"] = ToJsonArray(userArgs);
+            if (hasArgsWritten) root["args_written"] = ToJsonArray(args);
+
+            var newJson = root.ToJsonString(WriteOptions) + Environment.NewLine;
+            _ = JsonNode.Parse(newJson) ?? throw new InvalidOperationException("Validation failed on optimized JSON.");
+
+            var tmpPath = model.FilePath + ".hwopt-tmp";
+            File.WriteAllText(tmpPath, newJson, new UTF8Encoding(false));
+            File.Move(tmpPath, model.FilePath, overwrite: true);
+
+            int activeCount = CountActiveSupportedFeatures(model, optimalState);
+            return new OperationResult(true, $"Auto-optimized {model.DisplayName} for {hw.PrimaryGpu.Name} ({activeCount} tweaks, {hw.RecommendedVramReserveMib} MiB reserve).");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Applied tweaks, but hardware tuning hit an error: {ex.Message}");
+        }
+    }
+
+    public OperationResult RestoreBackup(StrataModelConfig model)
+    {
+        var bakPath = model.FilePath + ".bak";
+        if (!File.Exists(bakPath))
+            return new OperationResult(false, $"No backup found ({model.FileName}.bak).");
+
+        try
+        {
+            var text = File.ReadAllText(bakPath, Encoding.UTF8);
+            var parsed = JsonNode.Parse(text)?.AsObject();
+            if (parsed is null)
+                return new OperationResult(false, $"{Path.GetFileName(bakPath)} is not valid JSON.");
+
+            var tmpPath = model.FilePath + ".restore-tmp";
+            File.WriteAllText(tmpPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tmpPath, model.FilePath, overwrite: true);
+            return new OperationResult(true, $"Restored backup for {model.FileName}.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Could not restore backup: {ex.Message}");
+        }
+    }
+
+    public async Task<OperationResult> RestartStrataDesktopAsync(StrataEnvironmentSnapshot snap)
+    {
+        var exePath = snap.StrataDesktopExePath;
+        if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+            return new OperationResult(false, "strata-desktop.exe was not found automatically.");
+
+        return await Task.Run(async () =>
+        {
+            try
+            {
+                var running = Process.GetProcessesByName("strata-desktop");
+                bool wasRunning = running.Length > 0;
+
+                if (wasRunning)
+                {
+                    foreach (var proc in running)
+                    {
+                        try
+                        {
+                            if (!proc.HasExited)
+                                proc.CloseMainWindow();
+                        }
+                        catch { /* Ignore */ }
+                    }
+
+                    var deadline = DateTime.UtcNow.AddSeconds(5);
+                    while (DateTime.UtcNow < deadline && running.Any(p => !SafeHasExited(p)))
+                        await Task.Delay(150);
+
+                    foreach (var proc in running)
+                    {
+                        try
+                        {
+                            if (!proc.HasExited)
+                                proc.Kill(entireProcessTree: true);
+                        }
+                        catch { /* Ignore */ }
+                        finally { proc.Dispose(); }
+                    }
+
+                    await CleanupOrphanedRuntimeAsync(snap.ControlDir);
+                    await Task.Delay(600);
+                }
+                else
+                {
+                    foreach (var p in running) p.Dispose();
+                }
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
+                    UseShellExecute = true,
+                });
+
+                return new OperationResult(true, wasRunning ? "Strata Desktop restarted cleanly." : "Launched Strata Desktop.");
+            }
+            catch (Exception ex)
+            {
+                return new OperationResult(false, $"Could not restart Strata Desktop: {ex.Message}");
+            }
+        });
+    }
+
+    private static async Task CleanupOrphanedRuntimeAsync(string? controlDir)
+    {
+        if (string.IsNullOrWhiteSpace(controlDir)) return;
+        var py = Path.Combine(controlDir, "python", "python.exe");
+        var cli = Path.Combine(controlDir, "strata.py");
+        if (!File.Exists(py) || !File.Exists(cli)) return;
+
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = py,
+                Arguments = $"\"{cli}\" runtime cleanup",
+                WorkingDirectory = controlDir,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+            if (p is not null)
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                await p.WaitForExitAsync(cts.Token);
+            }
+        }
+        catch { /* Best-effort */ }
+    }
+
+    private static bool SafeHasExited(Process p)
+    {
+        try { return p.HasExited; }
+        catch { return true; }
+    }
+
+    private static JsonArray ToJsonArray(IEnumerable<string> values)
+    {
+        var arr = new JsonArray();
+        foreach (var v in values) arr.Add(v);
+        return arr;
+    }
+}

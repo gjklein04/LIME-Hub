@@ -1,0 +1,225 @@
+using System.Drawing.Text;
+using LocalAIStarterPack.Controls;
+using LocalAIStarterPack.Services;
+using LocalAIStarterPack.Theme;
+
+namespace LocalAIStarterPack;
+
+public sealed partial class MainForm
+{
+    // ==================== TAB 5: HARDWARE PROFILE, 8GB GPU TURBO GUIDE & ACTIVITY LOGS ====================
+    private void BuildHardwareAndLogsTab()
+    {
+        var scroll = CreateScrollHost(_contentHost.Height);
+        int rationaleH = Math.Max(90, _hardware.Rationale.Count * 22 + 18);
+        int lowVramH = Math.Max(148, _hardware.LowVramTips.Count * 32 + 24);
+        int estH = 20 + 134 + 12 + 20 + rationaleH + 12 + 24 + lowVramH + 12 + 24 + 190 + 12;
+        int w = InnerWidthFor(scroll, estH);
+        int y = 0;
+
+        // 1. Hardware Specs Card
+        var lblSpecs = CreateSectionLabel($"DETECTED SYSTEM HARDWARE — {_hardware.TierLabel.ToUpperInvariant()}", 620);
+        lblSpecs.Location = new Point(6, y);
+        scroll.Controls.Add(lblSpecs);
+        y += 20;
+
+        var specsCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 134),
+            DrawRowDividers = false,
+        };
+        specsCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            using var kf = AppleTheme.MakeFont(8.2f, FontStyle.Bold);
+            using var vf = AppleTheme.MakeFont(8.4f, FontStyle.Regular);
+
+            var rows = new (string Label, string Value)[]
+            {
+                ("Primary GPU", $"{_hardware.PrimaryGpu.Name}  •  {_hardware.PrimaryGpu.VramGb:0.#} GB VRAM  ({(_hardware.PrimaryGpu.Vendor == GpuVendor.Unknown ? "Generic" : _hardware.PrimaryGpu.Vendor.ToString())}{(string.IsNullOrEmpty(_hardware.PrimaryGpu.DriverVersion) ? "" : $" Driver {_hardware.PrimaryGpu.DriverVersion}")})"),
+                ("Processor", $"{_hardware.CpuName}  •  {_hardware.EstimatedPhysicalCores} Physical Cores / {_hardware.LogicalThreads} Logical Threads"),
+                ("System RAM", $"{_hardware.TotalRamGb:0.#} GB Total  •  {_hardware.AvailableRamGb:0.#} GB Available Now"),
+                ("Storage", $"Drive {_hardware.DataDrive}  •  {_hardware.FreeDiskGb:0.#} GB Free Space"),
+                ("Strata Targets", $"Reserve {_hardware.RecommendedVramReserveMib} MiB  •  Workers {_hardware.RecommendedPoolWorkers}  •  KV Resident {_hardware.RecommendedKvResident:N0} (int8)  •  Max Context {_hardware.RecommendedMaxContext:N0}"),
+            };
+
+            int ry = 10;
+            foreach (var (k, v) in rows)
+            {
+                TextRenderer.DrawText(g, k, kf, new Rectangle(14, ry, 106, 22), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, v, vf, new Rectangle(124, ry, w - 138, 22), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                ry += 23;
+            }
+        };
+        scroll.Controls.Add(specsCard);
+        y = specsCard.Bottom + 12;
+
+        // 2. Why These Strata Settings Were Chosen
+        var lblWhy = CreateSectionLabel("AUTO-OPTIMIZER RATIONALE FOR THIS PC", 480);
+        lblWhy.Location = new Point(6, y);
+        scroll.Controls.Add(lblWhy);
+        y += 20;
+
+        var whyCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, rationaleH),
+            DrawRowDividers = false,
+        };
+        whyCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            using var bf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+
+            int ry = 9;
+            foreach (var line in _hardware.Rationale)
+            {
+                TextRenderer.DrawText(g, "• " + line, bf, new Rectangle(14, ry, w - 28, 20), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                ry += 22;
+            }
+        };
+        scroll.Controls.Add(whyCard);
+        y = whyCard.Bottom + 12;
+
+        // 3. Dedicated 8 GB VRAM + 32 GB RAM (RTX 5060 / 4060 / 3070 8GB) Speed-Up Guide!
+        var lbl8Gb = CreateSectionLabel("8 GB VRAM + 32 GB RAM SPEED-UP GUIDE (RTX 5060 / 4060 / 3070 8GB)", 560);
+        lbl8Gb.Location = new Point(6, y + 3);
+        scroll.Controls.Add(lbl8Gb);
+
+        var btnApply8Gb = new AppleButton
+        {
+            Text = "🚀 Apply 8GB Turbo",
+            Variant = AppleButtonVariant.Success,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(134, 23),
+            Location = new Point(w - 134, y),
+            Enabled = !_isBusy,
+        };
+        btnApply8Gb.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
+        scroll.Controls.Add(btnApply8Gb);
+        y += 26;
+
+        var card8Gb = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, lowVramH),
+            DrawRowDividers = false,
+        };
+        card8Gb.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            using var bf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
+
+            int ry = 10;
+            foreach (var tip in _hardware.LowVramTips)
+            {
+                TextRenderer.DrawText(g, tip, bf, new Rectangle(14, ry, w - 28, 30), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                ry += 32;
+            }
+        };
+        scroll.Controls.Add(card8Gb);
+        y = card8Gb.Bottom + 12;
+
+        // 4. Live Activity & Installer Log Console
+        var lblLog = CreateSectionLabel("LIVE INSTALLER & ACTIVITY LOG", 340);
+        lblLog.Location = new Point(6, y + 3);
+        scroll.Controls.Add(lblLog);
+
+        var btnCopy = new AppleButton
+        {
+            Text = "Copy Log",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 6f,
+            FontSizePt = 7.8f,
+            Size = new Size(72, 22),
+            Location = new Point(w - 130, y),
+        };
+        btnCopy.Click += (_, _) => CopyLogToClipboard();
+        scroll.Controls.Add(btnCopy);
+
+        var btnClear = new AppleButton
+        {
+            Text = "Clear",
+            Variant = AppleButtonVariant.Subtle,
+            CornerRadius = 6f,
+            FontSizePt = 7.8f,
+            Size = new Size(52, 22),
+            Location = new Point(w - 52, y),
+        };
+        btnClear.Click += (_, _) =>
+        {
+            lock (_activityLog) _activityLog.Clear();
+            if (_activeLogTextBox is { IsDisposed: false }) _activeLogTextBox.Clear();
+        };
+        scroll.Controls.Add(btnClear);
+        y += 24;
+
+        var logCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 186),
+            DrawRowDividers = false,
+        };
+
+        var p = AppleTheme.Current;
+        string existingLog;
+        lock (_activityLog) existingLog = _activityLog.ToString();
+
+        _activeLogTextBox = new TextBox
+        {
+            Location = new Point(10, 10),
+            Size = new Size(w - 20, 166),
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            BorderStyle = BorderStyle.None,
+            BackColor = p.CardBackground,
+            ForeColor = p.TextSecondary,
+            Font = AppleTheme.MakeMonoFont(8.1f),
+            Text = existingLog,
+            WordWrap = true,
+        };
+        _activeLogTextBox.HandleCreated += (_, _) =>
+            DwmHelper.ApplyDarkScrollBar(_activeLogTextBox.Handle, AppleTheme.Current.IsDark);
+        _activeLogTextBox.SelectionStart = _activeLogTextBox.TextLength;
+        logCard.Controls.Add(_activeLogTextBox);
+        scroll.Controls.Add(logCard);
+
+        _contentHost.Controls.Add(scroll);
+    }
+
+    private void CopyLogToClipboard()
+    {
+        try
+        {
+            string txt;
+            lock (_activityLog) txt = _activityLog.ToString();
+            if (!string.IsNullOrEmpty(txt))
+            {
+                Clipboard.SetText(txt);
+                _statusBanner.ShowMessage("Copied full activity log to clipboard.", AppleBadgeTone.Green);
+            }
+            else
+            {
+                _statusBanner.ShowMessage("Activity log is currently empty.", AppleBadgeTone.Blue);
+            }
+        }
+        catch (Exception ex)
+        {
+            _statusBanner.ShowMessage($"Could not copy log: {ex.Message}", AppleBadgeTone.Red);
+        }
+    }
+}

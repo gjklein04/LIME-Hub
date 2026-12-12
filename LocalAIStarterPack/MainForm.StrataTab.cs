@@ -1,0 +1,1519 @@
+using System.Diagnostics;
+using System.Drawing.Text;
+using LocalAIStarterPack.Controls;
+using LocalAIStarterPack.Services;
+using LocalAIStarterPack.Theme;
+
+namespace LocalAIStarterPack;
+
+public sealed partial class MainForm
+{
+    private ScrollableContentPanel? _strataTabScroll;
+    private Panel? _strataInspectorBox;
+    private StrataFeatureDefinition? _inspectedStrataFeature;
+
+    // ==================== TAB 4: COMPLETE STRATA DESKTOP TWEAKS v3.0 ====================
+    private void BuildStrataTweakerTab()
+    {
+        int y = 0;
+
+        // 1. Model Header Card (identical style to Strata Desktop Tweaks v3.0)
+        var modelHeaderCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(CardWidth, 70),
+            DrawRowDividers = false,
+        };
+
+        var model = _activeModel;
+        string headerTitle, headerSub;
+        if (model is null)
+        {
+            headerTitle = "No Strata Model Found";
+            headerSub = "Open All Models sub-tab to pre-configure any Strata model";
+        }
+        else if (model.IsVirtualCatalogProfile)
+        {
+            headerTitle = $"{model.DisplayName}  (Not Installed)";
+            headerSub = $"Catalog Preset  •  {model.FamilyBadge}  •  Saves for when you install it";
+        }
+        else
+        {
+            headerTitle = $"{model.DisplayName}  ({model.QuantTag})";
+            string verSuffix = !string.IsNullOrEmpty(model.VersionNote) ? $"  •  {model.VersionNote}" : "";
+            string liveSuffix = model.IsCurrentlyLoaded ? "  •  Active in Strata" : "";
+            headerSub = $"{model.FileName}  •  {model.FamilyBadge}{verSuffix}{liveSuffix}";
+        }
+
+        string badgeText;
+        AppleBadgeTone badgeTone;
+        if (model is { IsVirtualCatalogProfile: true })
+        {
+            badgeText = "Catalog Preset";
+            badgeTone = AppleBadgeTone.Orange;
+        }
+        else if (model is { IsCurrentlyLoaded: true })
+        {
+            badgeText = string.Equals(model.LoadedState, "loading", StringComparison.OrdinalIgnoreCase) ? "Loading…" : "Loaded Live";
+            badgeTone = AppleBadgeTone.Green;
+        }
+        else if (_strataSnap.LoadedModel is not null)
+        {
+            badgeText = "Other Loaded";
+            badgeTone = AppleBadgeTone.Blue;
+        }
+        else if (_strataSnap.IsDesktopRunning)
+        {
+            badgeText = "Strata Open";
+            badgeTone = AppleBadgeTone.Green;
+        }
+        else
+        {
+            badgeText = "Strata Closed";
+            badgeTone = AppleBadgeTone.Neutral;
+        }
+
+        var badge = new AppleBadge
+        {
+            Text = badgeText,
+            Tone = badgeTone,
+            ShowDot = true,
+        };
+        badge.Location = new Point(CardWidth - 14 - badge.Width, (70 - badge.Height) / 2);
+        modelHeaderCard.Controls.Add(badge);
+
+        var btnSwitch = new AppleButton
+        {
+            Text = $"Models ({_strataSnap.Models.Count}) ▾",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7f,
+            FontSizePt = 7.9f,
+            Size = new Size(94, 24),
+            Enabled = !_isBusy,
+        };
+        btnSwitch.Location = new Point(badge.Left - btnSwitch.Width - 8, (70 - btnSwitch.Height) / 2);
+        btnSwitch.Click += (_, _) => ShowStrataModelSwitcherMenu(btnSwitch);
+        modelHeaderCard.Controls.Add(btnSwitch);
+
+        var glyph = new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) };
+        modelHeaderCard.Controls.Add(glyph);
+
+        modelHeaderCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            int tx = 68;
+            int maxW = Math.Max(80, btnSwitch.Left - 10 - tx);
+
+            using var hf = AppleTheme.MakeFont(10.3f, FontStyle.Bold);
+            TextRenderer.DrawText(g, headerTitle, hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+            TextRenderer.DrawText(g, headerSub, sf, new Rectangle(tx, 37, maxW, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+
+        _contentHost.Controls.Add(modelHeaderCard);
+        y = modelHeaderCard.Bottom + 8;
+
+        // 2. Strata Sub-Tab Apple Segmented Control
+        var subTabs = new AppleSegmentedControl
+        {
+            Location = new Point(0, y),
+            Size = new Size(CardWidth, 30),
+            Items = ["⚡ Speed", "✦ ESP & Loop", "⚙ Hidden", "❖ All Models"],
+            SelectedIndex = _strataSubTabIndex,
+        };
+        subTabs.SelectedIndexChanged += (_, _) =>
+        {
+            _strataSubTabIndex = subTabs.SelectedIndex;
+            RebuildActiveMainTab();
+        };
+        _contentHost.Controls.Add(subTabs);
+        y = subTabs.Bottom + 8;
+
+        // 3. Scrollable Strata Sub-Tab Host + Live Feature Details Inspector (for Speed / ESP / Hidden)
+        bool showInspector = _strataSubTabIndex is 0 or 1 or 2;
+        const int inspectorH = 98;
+        int scrollH = showInspector ? (_contentHost.Height - y - inspectorH - 8) : (_contentHost.Height - y);
+
+        _strataTabScroll = new ScrollableContentPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(CardWidth, Math.Max(140, scrollH)),
+            AutoScroll = true,
+            BackColor = AppleTheme.Current.WindowBackground,
+        };
+        _contentHost.Controls.Add(_strataTabScroll);
+
+        if (showInspector)
+        {
+            var inspector = new AppleCardPanel
+            {
+                Location = new Point(0, _strataTabScroll.Bottom + 8),
+                Size = new Size(CardWidth, inspectorH),
+                DrawRowDividers = false,
+            };
+            inspector.Paint += StrataInspector_Paint;
+            _strataInspectorBox = inspector;
+            _contentHost.Controls.Add(inspector);
+        }
+        else
+        {
+            _strataInspectorBox = null;
+        }
+
+        RebuildStrataSubTabContent();
+    }
+
+    private void SetInspectedFeature(StrataFeatureDefinition? feat)
+    {
+        if (ReferenceEquals(_inspectedStrataFeature, feat)) return;
+        _inspectedStrataFeature = feat;
+        _strataInspectorBox?.Invalidate();
+    }
+
+    private void WireFeatureInspector(AppleCheckBox cb, StrataFeatureDefinition feat)
+    {
+        cb.MouseEnter += (_, _) => SetInspectedFeature(feat);
+        cb.GotFocus += (_, _) => SetInspectedFeature(feat);
+        if (!string.IsNullOrWhiteSpace(feat.DetailedInfo))
+        {
+            string tip = $"{feat.Title}\n{feat.DetailedInfo}\n• Speed: {feat.SpeedImpact}\n• VRAM: {feat.VramImpact}\n• Best for: {feat.BestFor}";
+            _toolTip.SetToolTip(cb, tip);
+        }
+    }
+
+    private void StrataInspector_Paint(object? sender, PaintEventArgs e)
+    {
+        if (sender is not Control box) return;
+        var g = e.Graphics;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        var p = AppleTheme.Current;
+
+        var feat = _inspectedStrataFeature;
+        int w = box.Width - 28;
+        using var hf = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
+        using var bf = AppleTheme.MakeFont(7.9f, FontStyle.Regular);
+        using var mf = AppleTheme.MakeFont(7.6f, FontStyle.Bold);
+
+        if (feat is null)
+        {
+            TextRenderer.DrawText(g, "ⓘ  STRATA FEATURE GUIDE — Hover over any Strata setting above for speed, VRAM & hardware details",
+                hf, new Rectangle(14, 10, w, 20), p.AccentBlue,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, "Tip for 8 GB VRAM + 32 GB RAM GPUs (e.g. RTX 5060): Click '🚀 8GB Turbo' to enable tight 640 MiB reserve, Dynamic KV Grow, 4-bit MTP, Route Prior 1.5, Tail Skip Rank 5 & PLE in RAM.",
+                bf, new Rectangle(14, 34, w, 42), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            return;
+        }
+
+        string title = $"ⓘ  {feat.Title}   [{feat.CategoryTag}]";
+        TextRenderer.DrawText(g, title, hf, new Rectangle(14, 6, w, 18), p.AccentBlue,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        string detail = !string.IsNullOrWhiteSpace(feat.DetailedInfo) ? feat.DetailedInfo : feat.Subtitle;
+        TextRenderer.DrawText(g, detail, bf, new Rectangle(14, 24, w, 32), p.TextPrimary,
+            TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        string perfLine = $"⚡ Speed: {feat.SpeedImpact}   •   ◈ VRAM: {feat.VramImpact}";
+        TextRenderer.DrawText(g, perfLine, mf, new Rectangle(14, 58, w, 17), p.Green,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        string bestLine = $"✦ Best For: {feat.BestFor}";
+        TextRenderer.DrawText(g, bestLine, mf, new Rectangle(14, 76, w, 17), p.TextSecondary,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    private void RebuildStrataSubTabContent()
+    {
+        if (_strataTabScroll is null || _strataTabScroll.IsDisposed) return;
+
+        _suppressEvents = true;
+        _strataTabScroll.SuspendLayout();
+        try
+        {
+            _strataTabScroll.AutoScrollPosition = Point.Empty;
+            foreach (Control c in _strataTabScroll.Controls)
+                c.Dispose();
+            _strataTabScroll.Controls.Clear();
+            _visibleStrataCheckBoxes.Clear();
+
+            var model = _activeModel;
+            if (model is null) return;
+
+            switch (_strataSubTabIndex)
+            {
+                case 0: BuildStrataSpeedSubTab(_strataTabScroll, model); break;
+                case 1: BuildStrataEspAndLoopSubTab(_strataTabScroll, model); break;
+                case 2: BuildStrataHiddenAndAutoSubTab(_strataTabScroll, model); break;
+                default: BuildStrataAllModelsSubTab(_strataTabScroll, model); break;
+            }
+        }
+        finally
+        {
+            _strataTabScroll.ResumeLayout(true);
+            _suppressEvents = false;
+        }
+    }
+
+    // --- STRATA SUB-TAB 0: SPEED ---
+    private void BuildStrataSpeedSubTab(ScrollableContentPanel host, StrataModelConfig model)
+    {
+        var speedFeatures = StrataService.AllFeatures
+            .Where(f => f.Tab == FeatureTab.Speed && _strataService.IsFeatureVisibleForModel(f, model))
+            .ToList();
+
+        const int rowH = 44;
+        int estH = 30 + (speedFeatures.Count * rowH + 12) + 8;
+        int w = InnerWidthFor(host, estH);
+        int y = 0;
+
+        int activeSpeed = speedFeatures.Count(f => _strataService.IsFeatureSupported(f, model) && _workingState.GetFlag(f.Id));
+        var lblHeader = CreateSectionLabel($"SPEED & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON)", 350);
+        lblHeader.Location = new Point(6, y + 4);
+        host.Controls.Add(lblHeader);
+
+        var btnStock = new AppleButton
+        {
+            Text = "Stock",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(56, 23),
+            Location = new Point(w - 56, y),
+            Enabled = !_isBusy,
+        };
+        btnStock.Click += async (_, _) => await ApplySpeedPresetAsync(maxSpeed: false);
+        host.Controls.Add(btnStock);
+
+        var btnMax = new AppleButton
+        {
+            Text = "⚡ Max Speed",
+            Variant = AppleButtonVariant.Success,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(96, 23),
+            Location = new Point(btnStock.Left - 102, y),
+            Enabled = !_isBusy,
+        };
+        btnMax.Click += async (_, _) => await ApplySpeedPresetAsync(maxSpeed: true);
+        host.Controls.Add(btnMax);
+
+        var btnAutoBest = new AppleButton
+        {
+            Text = "✦ Best for My PC",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(112, 23),
+            Location = new Point(btnMax.Left - 118, y),
+            Enabled = !_isBusy,
+        };
+        btnAutoBest.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false);
+        _toolTip.SetToolTip(btnAutoBest, $"Auto-pick best Strata settings for {_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM, {_hardware.TotalRamGb:0.#} GB RAM)");
+        host.Controls.Add(btnAutoBest);
+
+        var btn8GbTurbo = new AppleButton
+        {
+            Text = "🚀 8GB Turbo",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(92, 23),
+            Location = new Point(btnAutoBest.Left - 98, y),
+            Enabled = !_isBusy,
+        };
+        btn8GbTurbo.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true);
+        _toolTip.SetToolTip(btn8GbTurbo, "8 GB VRAM + 32 GB RAM Turbo (RTX 5060/4060/3070 8GB): 640 MiB reserve, int8 KV 8192, KV Grow, Route Prior 1.5, Tail Skip 5, PLE RAM, Main Engine Qwen4");
+        host.Controls.Add(btn8GbTurbo);
+
+        y += 28;
+
+        var card = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, Math.Max(60, speedFeatures.Count * rowH + 8)),
+            DrawRowDividers = true,
+            DividerLeftInset = 44,
+        };
+
+        int fy = 4;
+        foreach (var feat in speedFeatures)
+        {
+            bool supported = _strataService.IsFeatureSupported(feat, model);
+            bool isOn = _workingState.GetFlag(feat.Id);
+            int extraRight = feat.Id == "speed_tail_skip" ? 84 : (feat.Id == "inkling_turbo" ? 106 : 0);
+
+            var cb = new AppleCheckBox
+            {
+                Location = new Point(0, fy),
+                Size = new Size(w, rowH),
+                Title = feat.Title,
+                Subtitle = feat.Subtitle,
+                BadgeText = supported ? (isOn ? "ON" : "OFF") : "N/A",
+                BadgeTone = !supported ? AppleBadgeTone.Orange : (isOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral),
+                RightExtraPadding = extraRight,
+                Enabled = supported && !_isBusy,
+            };
+            cb.SetCheckedSilent(isOn);
+
+            var captured = feat;
+            cb.CheckedChanged += (_, _) => OnStrataFeatureToggled(captured, cb);
+            WireFeatureInspector(cb, captured);
+            card.Controls.Add(cb);
+            _visibleStrataCheckBoxes[feat.Id] = cb;
+
+            if (feat.Id == "speed_tail_skip" && supported)
+            {
+                var rankPill = new AppleOptionPill
+                {
+                    LabelPrefix = "Rank",
+                    SelectedValue = _workingState.TailSkipRank,
+                    Options = [("7", "7 (Rec)"), ("6", "6 (Fast)"), ("5", "5 (Faster)"), ("4", "4"), ("3", "3"), ("8", "8 (Safer)"), ("9", "9 (Safest)")],
+                    Enabled = !_isBusy,
+                };
+                rankPill.Location = new Point(w - 14 - 50 - rankPill.Width, fy + (rowH - rankPill.Height) / 2);
+                cb.RightExtraPadding = rankPill.Width + 14;
+                rankPill.ValueSelected += async (_, val) =>
+                {
+                    _workingState.TailSkipRank = val;
+                    _workingState.Flags["speed_tail_skip"] = true;
+                    await CommitStrataWorkingStateAsync($"Tail Skip Rank {val}");
+                };
+                card.Controls.Add(rankPill);
+                rankPill.BringToFront();
+            }
+            else if (feat.Id == "inkling_turbo" && supported)
+            {
+                var modePill = new AppleOptionPill
+                {
+                    SelectedValue = _workingState.InklingTurboMode,
+                    Options = [("turbo", "Turbo (3%)"), ("turbo-max", "Max (16%)")],
+                    Enabled = !_isBusy,
+                };
+                modePill.Location = new Point(w - 14 - 50 - modePill.Width, fy + (rowH - modePill.Height) / 2);
+                cb.RightExtraPadding = modePill.Width + 14;
+                modePill.ValueSelected += async (_, val) =>
+                {
+                    _workingState.InklingTurboMode = val;
+                    _workingState.Flags["inkling_turbo"] = true;
+                    await CommitStrataWorkingStateAsync($"Inkling {val}");
+                };
+                card.Controls.Add(modePill);
+                modePill.BringToFront();
+            }
+
+            fy += rowH;
+        }
+
+        host.Controls.Add(card);
+        if (speedFeatures.Count > 0) SetInspectedFeature(speedFeatures[0]);
+    }
+
+    // --- STRATA SUB-TAB 1: ESP & LOOP ---
+    private void BuildStrataEspAndLoopSubTab(ScrollableContentPanel host, StrataModelConfig model)
+    {
+        const int rowH = 44;
+        const int stripH = 40;
+        int w = InnerWidthFor(host, 400);
+        int y = 0;
+
+        var lblEsp = CreateSectionLabel("CONTROL VECTOR & SPEED PROJECTION (ESP)", 420);
+        lblEsp.Location = new Point(6, y);
+        host.Controls.Add(lblEsp);
+        y += 20;
+
+        var espFeat = StrataService.AllFeatures.First(f => f.Id == "esp");
+        bool espSupported = model.SupportsControlVector;
+        bool espOn = _workingState.GetFlag("esp");
+        string? effectiveVec = _strataService.ResolveEffectiveVectorPath(model, _strataSnap, _workingState.CustomVectorPath);
+        ControlVectorInfo? vecInfo = !string.IsNullOrEmpty(effectiveVec) ? StrataService.InspectControlVectorGguf(effectiveVec) : null;
+
+        string espTitle = model.UsesShippedEspVector ? "Experimental Speed Projection (ESP)" : "Control Vector / Speed Projection (ESP)";
+        string espSub = !espSupported
+            ? (model.Family == StrataModelFamily.Qwen4Strata
+                ? "Enable 'Use Main Strata Engine' in Speed tab (or use Qwen4 GGUF) to unlock ESP"
+                : $"Not supported by {model.FamilyBadge}'s native shape engine")
+            : (!string.IsNullOrEmpty(effectiveVec)
+                ? $"{Path.GetFileName(effectiveVec)}{(vecInfo is { IsValidControlVector: true } ? $" • {vecInfo.EmbeddingDim}-dim" : "")}"
+                : $"Click Pick .gguf to choose a {(model.ExpectedVectorDim is int d ? $"{d}-dim " : "")}{model.FamilyBadge} control vector");
+
+        var espCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, espSupported ? (rowH + stripH + 8) : (rowH + 8)),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        var cbEsp = new AppleCheckBox
+        {
+            Location = new Point(0, 4),
+            Size = new Size(w, rowH),
+            Title = espTitle,
+            Subtitle = espSub,
+            BadgeText = espSupported ? (espOn ? "ON" : "OFF") : "N/A",
+            BadgeTone = !espSupported ? AppleBadgeTone.Orange : (espOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral),
+            RightExtraPadding = espSupported ? 76 : 0,
+            Enabled = espSupported && !_isBusy,
+        };
+        cbEsp.SetCheckedSilent(espOn);
+        cbEsp.CheckedChanged += (_, _) => OnStrataFeatureToggled(espFeat, cbEsp);
+        WireFeatureInspector(cbEsp, espFeat);
+        espCard.Controls.Add(cbEsp);
+        _visibleStrataCheckBoxes["esp"] = cbEsp;
+
+        if (espSupported)
+        {
+            var btnPickVec = new AppleButton
+            {
+                Text = "Pick .gguf",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 6f,
+                FontSizePt = 7.7f,
+                Size = new Size(64, 22),
+                Location = new Point(w - 14 - 52 - 64, 4 + (rowH - 22) / 2),
+                Enabled = !_isBusy,
+            };
+            btnPickVec.Click += async (_, _) => await PickVectorForActiveModelAsync();
+            btnPickVec.MouseUp += async (_, me) =>
+            {
+                if (me.Button == MouseButtons.Right && model.UsesShippedEspVector && _strataSnap.ShippedEspVectorExists)
+                {
+                    _workingState.CustomVectorPath = _strataSnap.ShippedEspVectorPath;
+                    await CommitStrataWorkingStateAsync("Reset ESP vector to default");
+                }
+            };
+            espCard.Controls.Add(btnPickVec);
+            btnPickVec.BringToFront();
+
+            var strip = new Panel { Location = new Point(0, 4 + rowH), Size = new Size(w, stripH), BackColor = Color.Transparent };
+            int sx = 14;
+            int sy = (stripH - 24) / 2;
+
+            var pillScale = new AppleOptionPill
+            {
+                LabelPrefix = "Scale",
+                SelectedValue = _workingState.EspScale,
+                Options = [("0.5", "0.5"), ("0.8", "0.8"), ("1.0", "1.0 (Default)"), ("1.2", "1.2"), ("1.5", "1.5")],
+                Location = new Point(sx, sy),
+                Enabled = !_isBusy,
+            };
+            pillScale.ValueSelected += async (_, val) => { _workingState.EspScale = val; await CommitStrataWorkingStateAsync($"ESP Scale {val}"); };
+            strip.Controls.Add(pillScale);
+            sx += pillScale.Width + 8;
+
+            var pillMode = new AppleOptionPill
+            {
+                LabelPrefix = "Mode",
+                SelectedValue = _workingState.EspMode,
+                Options = [("project", "project"), ("add", "add")],
+                Location = new Point(sx, sy),
+                Enabled = !_isBusy,
+            };
+            pillMode.ValueSelected += async (_, val) => { _workingState.EspMode = val; await CommitStrataWorkingStateAsync($"ESP Mode {val}"); };
+            strip.Controls.Add(pillMode);
+            sx += pillMode.Width + 8;
+
+            var (defS, defE) = model.DefaultControlVectorLayerRange;
+            string curRange = $"{(string.IsNullOrWhiteSpace(_workingState.EspLayerStart) ? defS : _workingState.EspLayerStart)}-{(string.IsNullOrWhiteSpace(_workingState.EspLayerEnd) ? defE : _workingState.EspLayerEnd)}";
+            (string, string)[] layerOpts = model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift
+                ? [("4-44", "4–44 (ESP)"), ("1-47", "1–47 (Full)"), ("8-40", "8–40 (Mid)"), ("12-36", "12–36 (Tight)")]
+                : [("1-39", "1–39 (Full)"), ("4-36", "4–36 (Mid)"), ("8-32", "8–32 (Tight)"), ("1-38", "1–38")];
+
+            var pillLayers = new AppleOptionPill
+            {
+                LabelPrefix = "Layers",
+                SelectedValue = curRange,
+                Options = layerOpts,
+                Location = new Point(sx, sy),
+                Enabled = !_isBusy,
+            };
+            pillLayers.ValueSelected += async (_, val) =>
+            {
+                var parts = val.Split('-');
+                if (parts.Length == 2)
+                {
+                    _workingState.EspLayerStart = parts[0];
+                    _workingState.EspLayerEnd = parts[1];
+                    await CommitStrataWorkingStateAsync($"ESP Layers {parts[0]}–{parts[1]}");
+                }
+            };
+            strip.Controls.Add(pillLayers);
+            espCard.Controls.Add(strip);
+        }
+
+        host.Controls.Add(espCard);
+        y = espCard.Bottom + 14;
+
+        // Recurrent Looping Section
+        var lblLoop = CreateSectionLabel("RECURRENT LOOPING SETTINGS", 420);
+        lblLoop.Location = new Point(6, y);
+        host.Controls.Add(lblLoop);
+        y += 20;
+
+        var loopFeat = StrataService.AllFeatures.First(f => f.Id == "loop_enabled");
+        bool loopSupported = model.SupportsLoop;
+        bool loopOn = _workingState.GetFlag("loop_enabled");
+        string? effectiveLoop = _strataService.ResolveEffectiveLoopAdapterPath(model, _strataSnap, _workingState.CustomLoopAdapterPath);
+
+        string loopSub = !loopSupported
+            ? $"Not supported by {model.FamilyBadge} (Loop adapters apply to Qwen4 & Qwen3.8)"
+            : (!string.IsNullOrEmpty(effectiveLoop)
+                ? $"Adapter: {Path.GetFileName(effectiveLoop)}  •  Passes: {_workingState.LoopPasses}"
+                : "Click Pick Adapter to select a .safetensors loop adapter");
+
+        var extraLoopChecks = StrataService.AllFeatures
+            .Where(f => f.Tab == FeatureTab.EspLoop && f.Id is not "esp" and not "loop_enabled" && _strataService.IsFeatureVisibleForModel(f, model))
+            .ToList();
+
+        var loopCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 8 + rowH + (loopSupported ? stripH : 0) + extraLoopChecks.Count * rowH),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        int ly = 4;
+        var cbLoop = new AppleCheckBox
+        {
+            Location = new Point(0, ly),
+            Size = new Size(w, rowH),
+            Title = loopFeat.Title,
+            Subtitle = loopSub,
+            BadgeText = loopSupported ? (loopOn ? "ON" : "OFF") : "N/A",
+            BadgeTone = !loopSupported ? AppleBadgeTone.Orange : (loopOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral),
+            RightExtraPadding = loopSupported ? 88 : 0,
+            Enabled = loopSupported && !_isBusy,
+        };
+        cbLoop.SetCheckedSilent(loopOn);
+        cbLoop.CheckedChanged += (_, _) => OnStrataFeatureToggled(loopFeat, cbLoop);
+        WireFeatureInspector(cbLoop, loopFeat);
+        loopCard.Controls.Add(cbLoop);
+        _visibleStrataCheckBoxes["loop_enabled"] = cbLoop;
+
+        if (loopSupported)
+        {
+            var btnPickLoop = new AppleButton
+            {
+                Text = "Pick Adapter",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 6f,
+                FontSizePt = 7.7f,
+                Size = new Size(76, 22),
+                Location = new Point(w - 14 - 52 - 76, ly + (rowH - 22) / 2),
+                Enabled = !_isBusy,
+            };
+            btnPickLoop.Click += async (_, _) => await PickLoopAdapterForActiveModelAsync();
+            loopCard.Controls.Add(btnPickLoop);
+            btnPickLoop.BringToFront();
+        }
+        ly += rowH;
+
+        if (loopSupported)
+        {
+            var loopStrip = new Panel { Location = new Point(0, ly), Size = new Size(w, stripH), BackColor = Color.Transparent };
+            int lx = 14;
+            int lsy = (stripH - 24) / 2;
+            bool isQwen4 = model.Family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
+
+            var pillPasses = new AppleOptionPill
+            {
+                LabelPrefix = "Passes",
+                SelectedValue = _workingState.LoopPasses,
+                Options = isQwen4 ? [("2", "2 (Default)"), ("3", "3 (Deep)")] : [("2", "2"), ("3", "3"), ("4", "4")],
+                Location = new Point(lx, lsy),
+                Enabled = !_isBusy,
+            };
+            pillPasses.ValueSelected += async (_, val) => { _workingState.LoopPasses = val; await CommitStrataWorkingStateAsync($"Loop Passes {val}"); };
+            loopStrip.Controls.Add(pillPasses);
+            lx += pillPasses.Width + 8;
+
+            if (isQwen4)
+            {
+                var pillCoda = new AppleOptionPill
+                {
+                    LabelPrefix = "Coda",
+                    SelectedValue = _workingState.LoopCoda,
+                    Options = [("auto", "auto"), ("universal", "universal"), ("compact", "compact")],
+                    Location = new Point(lx, lsy),
+                    Enabled = !_isBusy,
+                };
+                pillCoda.ValueSelected += async (_, val) => { _workingState.LoopCoda = val; await CommitStrataWorkingStateAsync($"Loop Coda {val}"); };
+                loopStrip.Controls.Add(pillCoda);
+                lx += pillCoda.Width + 8;
+            }
+
+            if (model.SupportsLoopCd)
+            {
+                var pillOmega = new AppleOptionPill
+                {
+                    LabelPrefix = "LoopCD ω",
+                    SelectedValue = _workingState.LoopCdOmega,
+                    Options = [("0.0", "Off"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75")],
+                    Location = new Point(lx, lsy),
+                    Enabled = !_isBusy,
+                };
+                pillOmega.ValueSelected += async (_, val) => { _workingState.LoopCdOmega = val; await CommitStrataWorkingStateAsync($"LoopCD Omega {val}"); };
+                loopStrip.Controls.Add(pillOmega);
+            }
+
+            loopCard.Controls.Add(loopStrip);
+            ly += stripH;
+        }
+
+        foreach (var extra in extraLoopChecks)
+        {
+            bool sup = _strataService.IsFeatureSupported(extra, model);
+            bool on = _workingState.GetFlag(extra.Id);
+            var cb = new AppleCheckBox
+            {
+                Location = new Point(0, ly),
+                Size = new Size(w, rowH),
+                Title = extra.Title,
+                Subtitle = extra.Subtitle,
+                BadgeText = sup ? (on ? "ON" : "OFF") : "N/A",
+                BadgeTone = !sup ? AppleBadgeTone.Orange : (on ? AppleBadgeTone.Green : AppleBadgeTone.Neutral),
+                Enabled = sup && !_isBusy,
+            };
+            cb.SetCheckedSilent(on);
+            var captured = extra;
+            cb.CheckedChanged += (_, _) => OnStrataFeatureToggled(captured, cb);
+            WireFeatureInspector(cb, captured);
+            loopCard.Controls.Add(cb);
+            _visibleStrataCheckBoxes[extra.Id] = cb;
+            ly += rowH;
+        }
+
+        host.Controls.Add(loopCard);
+        SetInspectedFeature(espFeat);
+    }
+
+    // --- STRATA SUB-TAB 2: HIDDEN & AUTOMATION ---
+    private void BuildStrataHiddenAndAutoSubTab(ScrollableContentPanel host, StrataModelConfig model)
+    {
+        var hiddenFeatures = StrataService.AllFeatures
+            .Where(f => f.Tab == FeatureTab.Hidden && _strataService.IsFeatureVisibleForModel(f, model))
+            .ToList();
+
+        const int rowH = 42;
+        const int autoRowH = 38;
+        int estH = 20 + (hiddenFeatures.Count * rowH + 8) + 14 + 20 + (3 * autoRowH + 8) + 6;
+        int w = InnerWidthFor(host, estH);
+        int y = 0;
+
+        int activeCount = hiddenFeatures.Count(f => _workingState.GetFlag(f.Id));
+        var lblHidden = CreateSectionLabel($"HIDDEN SERVER & AGENT TWEAKS ({activeCount} OF {hiddenFeatures.Count} ON)", 440);
+        lblHidden.Location = new Point(6, y);
+        host.Controls.Add(lblHidden);
+        y += 20;
+
+        var hiddenCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, hiddenFeatures.Count * rowH + 8),
+            DrawRowDividers = true,
+            DividerLeftInset = 44,
+        };
+
+        int hy = 4;
+        foreach (var feat in hiddenFeatures)
+        {
+            bool isOn = _workingState.GetFlag(feat.Id);
+            var cb = new AppleCheckBox
+            {
+                Location = new Point(0, hy),
+                Size = new Size(w, rowH),
+                Title = feat.Title,
+                Subtitle = feat.Subtitle,
+                BadgeText = isOn ? "ON" : "OFF",
+                BadgeTone = isOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+                Enabled = !_isBusy,
+            };
+            cb.SetCheckedSilent(isOn);
+            var captured = feat;
+            cb.CheckedChanged += (_, _) => OnStrataFeatureToggled(captured, cb);
+            WireFeatureInspector(cb, captured);
+            hiddenCard.Controls.Add(cb);
+            _visibleStrataCheckBoxes[feat.Id] = cb;
+            hy += rowH;
+        }
+        host.Controls.Add(hiddenCard);
+        if (hiddenFeatures.Count > 0) SetInspectedFeature(hiddenFeatures[0]);
+        y = hiddenCard.Bottom + 14;
+
+        var lblAuto = CreateSectionLabel("AUTOMATION & LIVE SYNC", 320);
+        lblAuto.Location = new Point(6, y);
+        host.Controls.Add(lblAuto);
+        y += 20;
+
+        var autoCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, autoRowH * 3 + 8),
+            DrawRowDividers = true,
+            DividerLeftInset = 44,
+        };
+
+        var cbFollow = new AppleCheckBox
+        {
+            Location = new Point(0, 4),
+            Size = new Size(w, autoRowH),
+            Title = "Auto-follow currently loaded model in Strata Desktop",
+            Subtitle = "Automatically detects & selects whichever model Strata loads live",
+            Enabled = !_isBusy,
+        };
+        cbFollow.SetCheckedSilent(_prefs.AutoFollowLoadedModel);
+        cbFollow.CheckedChanged += (_, _) =>
+        {
+            if (_suppressEvents) return;
+            _prefs.AutoFollowLoadedModel = cbFollow.Checked;
+            UserPrefsService.Save(_prefs);
+            if (_prefs.AutoFollowLoadedModel)
+            {
+                _lastAutoFollowedLoadedId = null;
+                RefreshAllState(showToast: false, allowAutoSelect: true);
+            }
+        };
+
+        var cbAutoSave = new AppleCheckBox
+        {
+            Location = new Point(0, 4 + autoRowH),
+            Size = new Size(w, autoRowH),
+            Title = "Auto-save & lock changes immediately",
+            Subtitle = "Writes validated JSON + .bak backup & locks flags in user_args",
+            Enabled = !_isBusy,
+        };
+        cbAutoSave.SetCheckedSilent(_prefs.AutoSave);
+        cbAutoSave.CheckedChanged += (_, _) =>
+        {
+            if (_suppressEvents) return;
+            _prefs.AutoSave = cbAutoSave.Checked;
+            UserPrefsService.Save(_prefs);
+            UpdateBottomBar();
+        };
+
+        var cbAutoRestart = new AppleCheckBox
+        {
+            Location = new Point(0, 4 + autoRowH * 2),
+            Size = new Size(w, autoRowH),
+            Title = "Auto-restart Strata Desktop after every toggle",
+            Subtitle = "Restarts strata-desktop.exe immediately (off = toggle several first)",
+            Enabled = !_isBusy,
+        };
+        cbAutoRestart.SetCheckedSilent(_prefs.AutoRestart);
+        cbAutoRestart.CheckedChanged += (_, _) =>
+        {
+            if (_suppressEvents) return;
+            _prefs.AutoRestart = cbAutoRestart.Checked;
+            UserPrefsService.Save(_prefs);
+            UpdateBottomBar();
+        };
+
+        autoCard.Controls.Add(cbFollow);
+        autoCard.Controls.Add(cbAutoSave);
+        autoCard.Controls.Add(cbAutoRestart);
+        host.Controls.Add(autoCard);
+    }
+
+    // --- STRATA SUB-TAB 3: ALL MODELS ---
+    private void BuildStrataAllModelsSubTab(ScrollableContentPanel host, StrataModelConfig activeModel)
+    {
+        const int rowH = 52;
+        int installedCount = _strataSnap.Models.Count;
+        int catalogCount = StrataService.AllStrataModelCatalog.Count;
+        int estH = 20 + Math.Max(1, installedCount) * rowH + 14 + 20 + catalogCount * rowH + 24;
+        int w = InnerWidthFor(host, estH);
+        int y = 0;
+
+        var lblInst = CreateSectionLabel($"INSTALLED ON THIS PC ({installedCount})", 380);
+        lblInst.Location = new Point(6, y);
+        host.Controls.Add(lblInst);
+        y += 20;
+
+        var instCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, installedCount > 0 ? installedCount * rowH + 8 : 54),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        if (installedCount == 0)
+        {
+            instCard.Controls.Add(new Label
+            {
+                Text = "No local strata-*.json configs detected yet. Pick any catalog model below to pre-configure its preset!",
+                Location = new Point(14, 10),
+                Size = new Size(w - 28, 34),
+                Font = AppleTheme.MakeFont(8.3f),
+                ForeColor = AppleTheme.Current.TextSecondary,
+                BackColor = Color.Transparent,
+            });
+        }
+        else
+        {
+            int iy = 4;
+            foreach (var m in _strataSnap.Models)
+            {
+                var captured = m;
+                int activeTweaks = _strataService.CountActiveSupportedFeatures(m, m.CurrentState);
+                string badge = m.IsCurrentlyLoaded
+                    ? (string.Equals(m.LoadedState, "loading", StringComparison.OrdinalIgnoreCase) ? "Loading" : "LOADED")
+                    : (!string.IsNullOrEmpty(m.VersionNote) ? m.VersionNote : $"{activeTweaks} active");
+                AppleBadgeTone tone = m.IsCurrentlyLoaded
+                    ? AppleBadgeTone.Green
+                    : (!string.IsNullOrEmpty(m.VersionNote) ? AppleBadgeTone.Orange : (activeTweaks > 0 ? AppleBadgeTone.Blue : AppleBadgeTone.Neutral));
+
+                var row = new AppleCatalogRow
+                {
+                    Location = new Point(0, iy),
+                    Size = new Size(w, rowH),
+                    Title = $"{m.DisplayName}  ({m.QuantTag})",
+                    Subtitle = $"{m.FileName}  •  {m.FamilyBadge}  •  {activeTweaks} tweak{(activeTweaks == 1 ? "" : "s")} enabled",
+                    BadgeText = badge,
+                    BadgeTone = tone,
+                    ShowBadgeDot = m.IsCurrentlyLoaded,
+                    IsSelectedRow = !activeModel.IsVirtualCatalogProfile && activeModel.FilePath.Equals(m.FilePath, StringComparison.OrdinalIgnoreCase),
+                };
+                row.Click += (_, _) =>
+                {
+                    SelectStrataModel(captured);
+                    _strataSubTabIndex = 0;
+                    RebuildActiveMainTab();
+                };
+                instCard.Controls.Add(row);
+                iy += rowH;
+            }
+        }
+
+        host.Controls.Add(instCard);
+        y = instCard.Bottom + 14;
+
+        var lblCat = CreateSectionLabel("ALL AVAILABLE STRATA MODELS (PRE-CONFIGURE ANY FAMILY)", 480);
+        lblCat.Location = new Point(6, y);
+        host.Controls.Add(lblCat);
+        y += 20;
+
+        var catCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, catalogCount * rowH + 8),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        int cy = 4;
+        foreach (var entry in StrataService.AllStrataModelCatalog)
+        {
+            var capturedEntry = entry;
+            var installedMatch = _strataSnap.Models.FirstOrDefault(m =>
+                StrataService.CatalogKeyForFamily(m).Equals(entry.CatalogKey, StringComparison.OrdinalIgnoreCase));
+            bool hasPreset = _prefs.SavedCatalogPresets.TryGetValue(entry.CatalogKey, out var savedPreset);
+            int presetActive = hasPreset && savedPreset is not null ? savedPreset.Flags.Values.Count(v => v) : 0;
+
+            string badgeText;
+            AppleBadgeTone badgeTone;
+            bool showDot = false;
+            if (installedMatch is { IsCurrentlyLoaded: true }) { badgeText = "LOADED"; badgeTone = AppleBadgeTone.Green; showDot = true; }
+            else if (installedMatch is not null) { badgeText = "Installed"; badgeTone = AppleBadgeTone.Blue; }
+            else if (presetActive > 0) { badgeText = $"Preset ({presetActive})"; badgeTone = AppleBadgeTone.Orange; }
+            else { badgeText = "Configure"; badgeTone = AppleBadgeTone.Neutral; }
+
+            var row = new AppleCatalogRow
+            {
+                Location = new Point(0, cy),
+                Size = new Size(w, rowH),
+                Title = $"{entry.DisplayName}  —  {entry.FamilyBadge}",
+                Subtitle = entry.CapabilitiesSummary,
+                BadgeText = badgeText,
+                BadgeTone = badgeTone,
+                ShowBadgeDot = showDot,
+                IsSelectedRow = activeModel.IsVirtualCatalogProfile && activeModel.CatalogKey.Equals(entry.CatalogKey, StringComparison.OrdinalIgnoreCase),
+            };
+            row.Click += (_, _) =>
+            {
+                if (installedMatch is not null) SelectStrataModel(installedMatch);
+                else
+                {
+                    _prefs.SavedCatalogPresets.TryGetValue(capturedEntry.CatalogKey, out var existingPreset);
+                    SelectStrataModel(_strataService.CreateVirtualCatalogModel(capturedEntry, existingPreset));
+                }
+                _strataSubTabIndex = 0;
+                RebuildActiveMainTab();
+            };
+            catCard.Controls.Add(row);
+            cy += rowH;
+        }
+
+        host.Controls.Add(catCard);
+    }
+
+    // ==================== STRATA INTERACTION HELPERS ====================
+    private void SyncActiveStrataModel(bool allowAutoSelect)
+    {
+        string? prevFilePath = _activeModel is { IsVirtualCatalogProfile: false } ? _activeModel.FilePath : null;
+        string? prevCatalogKey = _activeModel is { IsVirtualCatalogProfile: true } ? _activeModel.CatalogKey : null;
+
+        StrataModelConfig? chosen = null;
+
+        if (_prefs.AutoFollowLoadedModel && allowAutoSelect && !string.IsNullOrEmpty(_strataSnap.LoadedModelConfigPath))
+        {
+            var loadedModel = _strataSnap.Models.FirstOrDefault(m =>
+                m.FilePath.Equals(_strataSnap.LoadedModelConfigPath, StringComparison.OrdinalIgnoreCase));
+            if (loadedModel is not null)
+            {
+                string loadedId = _strataSnap.LoadedModel?.ModelId ?? loadedModel.ModelName;
+                if ((string.IsNullOrEmpty(prevFilePath) && string.IsNullOrEmpty(prevCatalogKey)) ||
+                    !string.Equals(_lastAutoFollowedLoadedId, loadedId, StringComparison.OrdinalIgnoreCase))
+                {
+                    chosen = loadedModel;
+                    _lastAutoFollowedLoadedId = loadedId;
+                }
+            }
+        }
+
+        if (chosen is null && !string.IsNullOrEmpty(prevCatalogKey))
+        {
+            var cat = StrataService.AllStrataModelCatalog.FirstOrDefault(c =>
+                c.CatalogKey.Equals(prevCatalogKey, StringComparison.OrdinalIgnoreCase));
+            if (cat is not null)
+            {
+                _prefs.SavedCatalogPresets.TryGetValue(cat.CatalogKey, out var saved);
+                chosen = _strataService.CreateVirtualCatalogModel(cat, saved);
+            }
+        }
+
+        if (chosen is null && !string.IsNullOrEmpty(prevFilePath))
+            chosen = _strataSnap.Models.FirstOrDefault(m => m.FilePath.Equals(prevFilePath, StringComparison.OrdinalIgnoreCase));
+
+        if (chosen is null)
+        {
+            if (_strataSnap.Models.Count > 0)
+            {
+                chosen = _strataSnap.Models[0];
+                if (chosen.IsCurrentlyLoaded)
+                    _lastAutoFollowedLoadedId = _strataSnap.LoadedModel?.ModelId ?? chosen.ModelName;
+            }
+            else
+            {
+                var firstCat = StrataService.AllStrataModelCatalog[0];
+                _prefs.SavedCatalogPresets.TryGetValue(firstCat.CatalogKey, out var saved);
+                chosen = _strataService.CreateVirtualCatalogModel(firstCat, saved);
+            }
+        }
+
+        _activeModel = chosen;
+        _workingState = chosen.CurrentState.Clone();
+    }
+
+    private void SelectStrataModel(StrataModelConfig model, bool resetRestartFlag = true)
+    {
+        _activeModel = model;
+        _workingState = model.CurrentState.Clone();
+        if (resetRestartFlag) _strataNeedsRestart = false;
+        if (_mainTabs.SelectedIndex == 2)
+        {
+            RebuildActiveMainTab();
+            UpdateBottomBar();
+            ShowStrataDefaultBanner();
+        }
+    }
+
+    private bool HasUnsavedStrataChanges()
+    {
+        var model = _activeModel;
+        if (model is null || model.IsVirtualCatalogProfile) return false;
+        return !_workingState.ValueEquals(model.CurrentState);
+    }
+
+    private void UpdateStrataBottomBar()
+    {
+        var model = _activeModel;
+        bool unsaved = HasUnsavedStrataChanges();
+        bool isVirtual = model is { IsVirtualCatalogProfile: true };
+
+        _btnBottomLeft1.Visible = true;
+        _btnBottomLeft1.Text = "Open Configs";
+        _btnBottomLeft1.Variant = AppleButtonVariant.Secondary;
+        _btnBottomLeft1.Enabled = !_isBusy && _strataSnap.InstallDirectories.Count > 0;
+
+        _btnBottomLeft2.Visible = true;
+        _btnBottomLeft2.Text = "Restore .bak";
+        _btnBottomLeft2.Variant = AppleButtonVariant.Danger;
+        _btnBottomLeft2.Enabled = !_isBusy && model is { HasBackup: true };
+
+        _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+        if (_isBusy)
+        {
+            _btnBottomPrimary.Enabled = false;
+            return;
+        }
+
+        if (isVirtual)
+        {
+            _btnBottomPrimary.Text = _strataSnap.IsDesktopRunning ? "Open Strata App" : "Launch Strata";
+            _btnBottomPrimary.Enabled = !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
+        }
+        else if (unsaved)
+        {
+            _btnBottomPrimary.Text = _prefs.AutoRestart ? "Apply & Restart" : "Apply Changes";
+            _btnBottomPrimary.Enabled = model is not null;
+        }
+        else if (_strataNeedsRestart && _strataSnap.IsDesktopRunning)
+        {
+            _btnBottomPrimary.Text = "Restart to Apply";
+            _btnBottomPrimary.Enabled = !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
+        }
+        else
+        {
+            _btnBottomPrimary.Text = _strataSnap.IsDesktopRunning ? "Restart Strata" : "Launch Strata";
+            _btnBottomPrimary.Enabled = !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
+        }
+    }
+
+    private void ShowStrataDefaultBanner()
+    {
+        var model = _activeModel;
+        if (model is null)
+        {
+            _statusBanner.ShowMessage("No Strata models found yet. Open All Models to configure presets.", AppleBadgeTone.Orange);
+            return;
+        }
+
+        if (model.IsVirtualCatalogProfile)
+        {
+            int presetCount = _strataService.CountActiveSupportedFeatures(model, _workingState);
+            _statusBanner.ShowMessage($"Catalog Preset for {model.DisplayName} — {presetCount} option{(presetCount == 1 ? "" : "s")} saved for when installed.", AppleBadgeTone.Orange);
+            return;
+        }
+
+        int activeCount = _strataService.CountActiveSupportedFeatures(model, _workingState);
+        string liveSuffix = model.IsCurrentlyLoaded ? "  •  Live in Strata" : "";
+        _statusBanner.ShowMessage(
+            activeCount == 0
+                ? $"Ready — stock settings in {model.FileName}{liveSuffix}."
+                : $"Ready — {activeCount} tweak{(activeCount == 1 ? "" : "s")} active in {model.FileName}{liveSuffix}.",
+            activeCount > 0 ? AppleBadgeTone.Green : AppleBadgeTone.Blue);
+    }
+
+    private async void OnStrataFeatureToggled(StrataFeatureDefinition feature, AppleCheckBox cb)
+    {
+        var model = _activeModel;
+        if (_suppressEvents || _isBusy || model is null) return;
+
+        bool isOn = cb.Checked;
+
+        if (feature.Id == "esp" && isOn && !model.IsVirtualCatalogProfile)
+        {
+            string? effectiveVec = _strataService.ResolveEffectiveVectorPath(model, _strataSnap, _workingState.CustomVectorPath);
+            if (string.IsNullOrEmpty(effectiveVec))
+            {
+                string? picked = PromptForVectorFile(model);
+                if (string.IsNullOrEmpty(picked))
+                {
+                    _suppressEvents = true;
+                    cb.SetCheckedSilent(false);
+                    cb.BadgeText = "OFF";
+                    cb.BadgeTone = AppleBadgeTone.Neutral;
+                    _suppressEvents = false;
+                    _statusBanner.ShowMessage("Canceled — pick a .gguf control vector file to enable.", AppleBadgeTone.Blue);
+                    return;
+                }
+                _workingState.CustomVectorPath = picked;
+            }
+        }
+
+        if (feature.Id == "loop_enabled" && isOn && !model.IsVirtualCatalogProfile)
+        {
+            string? effectiveLoop = _strataService.ResolveEffectiveLoopAdapterPath(model, _strataSnap, _workingState.CustomLoopAdapterPath);
+            if (string.IsNullOrEmpty(effectiveLoop))
+            {
+                string? picked = PromptForLoopFile(model);
+                if (string.IsNullOrEmpty(picked))
+                {
+                    _suppressEvents = true;
+                    cb.SetCheckedSilent(false);
+                    cb.BadgeText = "OFF";
+                    cb.BadgeTone = AppleBadgeTone.Neutral;
+                    _suppressEvents = false;
+                    _statusBanner.ShowMessage("Canceled — pick a .safetensors Loop adapter file to enable.", AppleBadgeTone.Blue);
+                    return;
+                }
+                _workingState.CustomLoopAdapterPath = picked;
+            }
+        }
+
+        _workingState.Flags[feature.Id] = isOn;
+        if (feature.Id == "speed_qwen4_on_main" && model.IsVirtualCatalogProfile && model.Family == StrataModelFamily.Qwen4Strata)
+            model.UsesMainEngineRoute = isOn;
+
+        cb.BadgeText = isOn ? "ON" : "OFF";
+        cb.BadgeTone = isOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral;
+
+        await CommitStrataWorkingStateAsync($"{feature.Title}: {(isOn ? "ON" : "OFF")}");
+    }
+
+    private async Task ApplySpeedPresetAsync(bool maxSpeed)
+    {
+        var model = _activeModel;
+        if (_isBusy || model is null) return;
+
+        _workingState = maxSpeed
+            ? _strataService.BuildMaxSpeedState(model, _workingState)
+            : _strataService.BuildStockSpeedState(model, _workingState);
+
+        if (model.IsVirtualCatalogProfile && model.Family == StrataModelFamily.Qwen4Strata)
+            model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
+
+        await CommitStrataWorkingStateAsync(maxSpeed ? "⚡ Max Speed preset applied" : "Stock speed defaults restored");
+    }
+
+    private async Task ApplyHardwareBestToActiveModelAsync(bool use8GbTurbo = false)
+    {
+        var model = _activeModel;
+        if (_isBusy || model is null) return;
+
+        var profile = use8GbTurbo ? HardwareAdvisorService.BuildLowVram8GbProfile(_hardware) : _hardware;
+        string profileLabel = use8GbTurbo ? "8 GB VRAM + 32 GB RAM Turbo" : profile.PrimaryGpu.Name;
+
+        if (model.IsVirtualCatalogProfile)
+        {
+            _workingState = HardwareAdvisorService.BuildOptimalTweakState(_strataService, model, profile, _workingState);
+            await CommitStrataWorkingStateAsync($"{profileLabel} settings");
+            return;
+        }
+
+        SetBusy(true, $"Applying {profileLabel} settings to {model.DisplayName}…", indeterminate: true);
+        try
+        {
+            var res = _strataService.ApplyHardwareOptimalSettings(model, profile, _strataSnap);
+            AppendLog($"[Strata Optimizer] {res.Message}");
+            if (res.Success && _strataSnap.IsDesktopRunning) _strataNeedsRestart = true;
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task CommitStrataWorkingStateAsync(string changeSummary)
+    {
+        var model = _activeModel;
+        if (model is null) return;
+
+        if (model.IsVirtualCatalogProfile)
+        {
+            _prefs.SavedCatalogPresets[model.CatalogKey] = _workingState.Clone();
+            model.CurrentState = _workingState.Clone();
+            UserPrefsService.Save(_prefs);
+            RebuildStrataSubTabContent();
+            UpdateBottomBar();
+            _statusBanner.ShowMessage($"Saved preset for {model.DisplayName} ({changeSummary}).", AppleBadgeTone.Green);
+            return;
+        }
+
+        if (!_prefs.AutoSave)
+        {
+            RebuildStrataSubTabContent();
+            UpdateBottomBar();
+            _statusBanner.ShowMessage($"Pending: {changeSummary} — click Apply Changes to save.", AppleBadgeTone.Blue);
+            return;
+        }
+
+        await ExecuteStrataSaveAsync(changeSummary);
+    }
+
+    private async Task ExecuteStrataSaveAsync(string? changeSummary)
+    {
+        var model = _activeModel;
+        if (model is null || model.IsVirtualCatalogProfile) return;
+
+        SetBusy(true, $"Saving validated {model.FileName}…", indeterminate: true);
+        try
+        {
+            var result = _strataService.ApplyTweakState(model, _workingState, _strataSnap);
+            AppendLog($"[Strata Tweaks] {result.Message}");
+            if (!result.Success)
+            {
+                RefreshAllState(showToast: false, allowAutoSelect: false);
+                _statusBanner.ShowMessage(result.Message, AppleBadgeTone.Red);
+                return;
+            }
+
+            string summary = !string.IsNullOrWhiteSpace(changeSummary) ? $"{changeSummary} saved." : result.Message;
+            if (_prefs.AutoRestart && !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath))
+            {
+                var restart = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                _strataNeedsRestart = false;
+                RefreshAllState(showToast: false, allowAutoSelect: false);
+                _statusBanner.ShowMessage(restart.Success ? $"{summary} {restart.Message}" : $"{summary} ({restart.Message})",
+                    restart.Success ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+            }
+            else
+            {
+                _strataNeedsRestart = _strataSnap.IsDesktopRunning;
+                RefreshAllState(showToast: false, allowAutoSelect: false);
+                _statusBanner.ShowMessage(_strataSnap.IsDesktopRunning ? $"{summary} Click Restart to Apply." : summary, AppleBadgeTone.Green);
+            }
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task HandleStrataPrimaryActionAsync()
+    {
+        if (_activeModel is { IsVirtualCatalogProfile: true })
+        {
+            if (!string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath) && File.Exists(_strataSnap.StrataDesktopExePath))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = _strataSnap.StrataDesktopExePath,
+                        WorkingDirectory = Path.GetDirectoryName(_strataSnap.StrataDesktopExePath) ?? "",
+                        UseShellExecute = true,
+                    });
+                    _statusBanner.ShowMessage("Opened Strata Desktop to install or switch models.", AppleBadgeTone.Blue);
+                }
+                catch (Exception ex) { _statusBanner.ShowMessage($"Could not open Strata Desktop: {ex.Message}", AppleBadgeTone.Red); }
+            }
+            return;
+        }
+
+        if (HasUnsavedStrataChanges())
+            await ExecuteStrataSaveAsync(null);
+        else
+            await ExecuteRestartOnlyAsync();
+    }
+
+    private async Task ExecuteRestartOnlyAsync()
+    {
+        if (_isBusy) return;
+        SetBusy(true, _strataSnap.IsDesktopRunning ? "Restarting Strata Desktop…" : "Launching Strata Desktop…", indeterminate: true);
+        try
+        {
+            var res = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+            if (res.Success) _strataNeedsRestart = false;
+            RefreshAllState(showToast: false, allowAutoSelect: true);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task RestoreStrataBackupAsync()
+    {
+        var model = _activeModel;
+        if (_isBusy || model is null || model.IsVirtualCatalogProfile) return;
+
+        var answer = MessageBox.Show(this, $"Restore {model.FileName} from {model.FileName}.bak?", "Restore Backup", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer != DialogResult.Yes) return;
+
+        SetBusy(true, "Restoring backup…", indeterminate: true);
+        try
+        {
+            var res = _strataService.RestoreBackup(model);
+            AppendLog($"[Strata Tweaks] {res.Message}");
+            if (!res.Success) { _statusBanner.ShowMessage(res.Message, AppleBadgeTone.Red); return; }
+
+            _strataNeedsRestart = _strataSnap.IsDesktopRunning;
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(_strataSnap.IsDesktopRunning ? $"{res.Message} Click Restart to Apply." : res.Message, AppleBadgeTone.Green);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private void OpenActiveStrataConfigFolder()
+    {
+        var dir = _activeModel is { IsVirtualCatalogProfile: false } && !string.IsNullOrEmpty(_activeModel.FilePath)
+            ? Path.GetDirectoryName(_activeModel.FilePath)
+            : _strataSnap.InstallDirectories.FirstOrDefault();
+        OpenFolderSafe(dir);
+    }
+
+    private void ShowStrataModelSwitcherMenu(Control anchor)
+    {
+        if (_isBusy) return;
+        var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false, Font = AppleTheme.MakeFont(8.8f) };
+
+        if (_strataSnap.Models.Count > 0)
+        {
+            foreach (var m in _strataSnap.Models)
+            {
+                var captured = m;
+                bool selected = _activeModel is { IsVirtualCatalogProfile: false } && _activeModel.FilePath.Equals(m.FilePath, StringComparison.OrdinalIgnoreCase);
+                int active = _strataService.CountActiveSupportedFeatures(m, m.CurrentState);
+                var item = new ToolStripMenuItem($"{(selected ? "✓  " : "     ")}{m.DisplayName} ({m.QuantTag})  —  {active} on{(m.IsCurrentlyLoaded ? "  ● LOADED" : "")}");
+                item.Click += (_, _) => SelectStrataModel(captured);
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new ToolStripSeparator());
+        }
+
+        foreach (var entry in StrataService.AllStrataModelCatalog.Where(c => !_strataSnap.Models.Any(m => StrataService.CatalogKeyForFamily(m).Equals(c.CatalogKey, StringComparison.OrdinalIgnoreCase))))
+        {
+            var capturedEntry = entry;
+            bool selected = _activeModel is { IsVirtualCatalogProfile: true } && _activeModel.CatalogKey.Equals(entry.CatalogKey, StringComparison.OrdinalIgnoreCase);
+            var item = new ToolStripMenuItem($"{(selected ? "✓  " : "     ")}{entry.DisplayName}  (Catalog Preset)");
+            item.Click += (_, _) =>
+            {
+                _prefs.SavedCatalogPresets.TryGetValue(capturedEntry.CatalogKey, out var saved);
+                SelectStrataModel(_strataService.CreateVirtualCatalogModel(capturedEntry, saved));
+            };
+            menu.Items.Add(item);
+        }
+
+        menu.Show(anchor, new Point(0, anchor.Height + 4));
+    }
+
+    private async Task PickVectorForActiveModelAsync()
+    {
+        var model = _activeModel;
+        if (_isBusy || model is null || !model.SupportsControlVector) return;
+        string? picked = PromptForVectorFile(model);
+        if (string.IsNullOrEmpty(picked)) return;
+
+        _workingState.CustomVectorPath = picked;
+        _workingState.Flags["esp"] = true;
+        var vi = StrataService.InspectControlVectorGguf(picked);
+        if (vi is { IsValidControlVector: true, MinLayer: >= 1, MaxLayer: >= 1 } &&
+            !Path.GetFileName(picked).Equals(StrataService.DefaultVectorFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            _workingState.EspLayerStart = vi.MinLayer.ToString();
+            _workingState.EspLayerEnd = vi.MaxLayer.ToString();
+        }
+        await CommitStrataWorkingStateAsync($"ESP vector: {Path.GetFileName(picked)}");
+    }
+
+    private async Task PickLoopAdapterForActiveModelAsync()
+    {
+        var model = _activeModel;
+        if (_isBusy || model is null || !model.SupportsLoop) return;
+        string? picked = PromptForLoopFile(model);
+        if (string.IsNullOrEmpty(picked)) return;
+
+        _workingState.CustomLoopAdapterPath = picked;
+        _workingState.Flags["loop_enabled"] = true;
+        await CommitStrataWorkingStateAsync($"Loop adapter: {Path.GetFileName(picked)}");
+    }
+
+    private string? PromptForVectorFile(StrataModelConfig model)
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = $"Select Control Vector (.gguf) for {model.DisplayName}",
+            Filter = "GGUF Control Vectors (*.gguf)|*.gguf|All Files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+
+        var info = StrataService.InspectControlVectorGguf(dlg.FileName);
+        if (!info.IsValidControlVector)
+        {
+            _statusBanner.ShowMessage(info.ErrorMessage ?? "Selected file is not a valid GGUF control vector.", AppleBadgeTone.Red);
+            return null;
+        }
+        if (model.ExpectedVectorDim is int expectedDim && info.EmbeddingDim != expectedDim)
+        {
+            _statusBanner.ShowMessage($"Dimension mismatch: {Path.GetFileName(dlg.FileName)} is {info.EmbeddingDim}-dim, but {model.FamilyBadge} needs {expectedDim}-dim.", AppleBadgeTone.Red);
+            return null;
+        }
+        return dlg.FileName;
+    }
+
+    private string? PromptForLoopFile(StrataModelConfig model)
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = $"Select Recurrent Loop Adapter (.safetensors) for {model.DisplayName}",
+            Filter = "Loop Adapter (*.safetensors)|*.safetensors|All Files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
+    }
+
+    private void PollLiveStrataState()
+    {
+        int currentConfigFiles = 0;
+        foreach (var dir in _strataSnap.InstallDirectories)
+        {
+            try
+            {
+                currentConfigFiles += Directory.GetFiles(dir, "strata-*.json", SearchOption.TopDirectoryOnly)
+                    .Count(f => !Path.GetFileName(f).EndsWith(".shared-settings.json", StringComparison.OrdinalIgnoreCase));
+            }
+            catch { /* Ignore */ }
+        }
+
+        if (currentConfigFiles != _strataSnap.Models.Count)
+        {
+            RefreshAllState(showToast: false, allowAutoSelect: true);
+            return;
+        }
+
+        if (_activeModel is { IsVirtualCatalogProfile: false } activeReal && !HasUnsavedStrataChanges() && File.Exists(activeReal.FilePath))
+        {
+            if (File.GetLastWriteTimeUtc(activeReal.FilePath) > activeReal.LastWriteUtc.AddMilliseconds(250))
+            {
+                RefreshAllState(showToast: false, allowAutoSelect: false);
+                return;
+            }
+        }
+
+        bool nowRunning = AppInstallerService.IsProcessRunning("strata-desktop");
+        var nowLoadedInfo = _strataService.DetectLoadedModel();
+        bool loadedChanged = !string.Equals(_strataSnap.LoadedModel?.ModelId, nowLoadedInfo?.ModelId, StringComparison.OrdinalIgnoreCase) ||
+                             !string.Equals(_strataSnap.LoadedModel?.State, nowLoadedInfo?.State, StringComparison.OrdinalIgnoreCase);
+
+        if (loadedChanged || nowRunning != _strataSnap.IsDesktopRunning)
+        {
+            _strataSnap.IsDesktopRunning = nowRunning;
+            _appsSnap.StrataRunning = nowRunning;
+            _strataSnap.LoadedModel = nowLoadedInfo;
+
+            foreach (var m in _strataSnap.Models) { m.IsCurrentlyLoaded = false; m.LoadedState = null; }
+            _strataSnap.LoadedModelConfigPath = null;
+
+            var matched = nowLoadedInfo is not null ? StrataService.MatchLoadedModel(_strataSnap.Models, nowLoadedInfo) : null;
+            if (matched is not null)
+            {
+                matched.IsCurrentlyLoaded = true;
+                matched.LoadedState = nowLoadedInfo!.State;
+                _strataSnap.LoadedModelConfigPath = matched.FilePath;
+
+                if (_prefs.AutoFollowLoadedModel && !string.Equals(_lastAutoFollowedLoadedId, nowLoadedInfo.ModelId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastAutoFollowedLoadedId = nowLoadedInfo.ModelId;
+                    SelectStrataModel(matched, resetRestartFlag: true);
+                    if (_mainTabs.SelectedIndex == 4)
+                        _statusBanner.ShowMessage($"Auto-selected loaded model: {matched.DisplayName} ({matched.QuantTag}).", AppleBadgeTone.Green);
+                    return;
+                }
+            }
+            else if (nowLoadedInfo is null)
+            {
+                _lastAutoFollowedLoadedId = null;
+            }
+
+            if (_mainTabs.SelectedIndex is 0 or 4)
+                RebuildActiveMainTab();
+            UpdateBottomBar();
+        }
+    }
+}

@@ -1,0 +1,79 @@
+<p align="center">
+  <img src="LocalAIStarterPack/Assets/LimeHub.png" width="112" alt="LIME Hub Logo" />
+</p>
+
+<h1 align="center">LIME Hub — Local AI Model Environment</h1>
+
+<p align="center">
+  An Apple-styled Windows all-in-one companion suite for <strong>Strata Desktop</strong> &amp; <strong>DeepSeek Harness</strong> — featuring 1-click installation, live <strong>DSH Plugin Hub</strong> (7,900+ plugins), <strong>Skills Hub</strong> (install &amp; create skills), <strong>MCP Server Manager</strong>, and hardware-smart <strong>8 GB – 24 GB+ VRAM Strata Optimization</strong>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/gjklein04/LIME-Hub/releases/latest"><strong>⬇ Download Latest Release (Windows x64)</strong></a>
+  &nbsp;•&nbsp;
+  <a href="https://github.com/gjklein04/LIME-Hub/archive/refs/heads/main.zip"><strong>📦 Download Source Code (.zip)</strong></a>
+</p>
+
+---
+
+## ✨ What's Inside LIME Hub
+
+| Tab | What It Does |
+| --- | --- |
+| **✦ Setup** | Auto-installs or updates **Strata Desktop** & **DeepSeek Harness Desktop**, wires the local Strata OpenAI API bridge (`127.0.0.1:47831`), installs all 14 Starter Pack plugins (including **Glaude Green Splat**), and auto-tunes Strata for your exact GPU/CPU/RAM in 1 click. |
+| **❖ Plugins & Hub** | Manage your 14 curated Starter Pack plugins with live enable/disable toggles, drag-and-drop `.zip`/`.tgz` custom addon injection, **and browse/search/1-click install 7,900+ live community plugins** directly from the **DSH Plugin Hub** (`api.dsh-plugin.org`). |
+| **◈ Skills Hub** | Manage local `~/.agents/skills` & `~/.dsh/skills`, browse and 1-click install community skills from **skills.sh**, and build or edit your own custom `SKILL.md` skills right inside LIME Hub. |
+| **⬡ MCP Servers** | 1-click toggle & configure MCP servers in DeepSeek Harness (`cordis.patch.yml` with automatic `.bak` backups): **Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal Engine, Fastsh**, plus **`+ Custom MCP`** (`stdio` / `streamable-http`) and **`↓ Import from PC`** (from Antigravity / Claude Code / Cursor). |
+| **⚡ Strata Tweaks** | Full Strata Desktop Tweaks v3.0 control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs, **live Feature Guide Inspector** (plain-English explanation, Speed impact, VRAM impact & Best For on hover for every single tweak), plus **`🚀 8GB Turbo`**, **`✦ Best for My PC`**, **`⚡ Max Speed`**, and **`Stock`** presets. |
+| **◉ Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide (RTX 5060 / 4060 / 3070 8GB)**, and live installer/activity logs. |
+
+---
+
+## 📸 Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/setup.png" width="49%" alt="LIME Hub Setup Tab" />
+  <img src="docs/screenshots/plugin-hub.png" width="49%" alt="LIME Hub Live DSH Plugin Hub" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mcp-servers.png" width="49%" alt="LIME Hub MCP Servers Tab" />
+  <img src="docs/screenshots/strata-tweaks.png" width="49%" alt="LIME Hub Strata Tweaks and Feature Inspector" />
+</p>
+
+---
+
+## 🚀 Quick Start for Friends (Windows 10 / 11 x64)
+
+1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
+2. Download **`LIME-Hub-v1.0.0-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom Glaude Green Splat theme)* — or **`LIME-Hub-v1.0.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+3. Extract the folder and run **`LIME Hub.exe`**.
+4. Click **`✦ Auto-Setup All`** on the Setup tab.
+
+### ⚡ Tip for 8 GB VRAM + 32 GB RAM PCs (RTX 5060 / 4060 / 3070 8GB)
+If Strata feels slow on an 8 GB GPU:
+1. Click **`🚀 8GB Turbo`** (on Setup, Strata Tweaks, or Hardware tab) — this sets a tight `640 MiB` VRAM reserve, `--kv int8`, `--kv-resident 8192`, `--kv-grow`, `--mtp-q4 proj`, `STRATA_QWEN4_ON_MAIN=1` (2–3× faster spill), `STRATA_ROUTE_PRIOR=1.5`, `STRATA_ROUTE_TAIL_SKIP=5`, async prefetch, and `--ple-io ram` (locks PLE tables in your 32 GB RAM to stop SSD stalls), while keeping Inkling Full KV Pre-Alloc **OFF** so active experts aren't evicted.
+2. Use an 8 GB-friendly model quant in Strata: **Qwen4-35B-A3B Compact (`.strata`)**, **Inkling-2-Mini SQ-10 (`turbo-max`)**, or **Qwen3.8-Flash-Next Q2_0 / IQ2_XS** — avoid 20+ GB quants (`Ultra` / `UD-Q4_K_XL` / `IQ3_S`) that thrash PCIe.
+
+---
+
+## 🛠 Build From Source
+
+Requires **.NET 10 SDK** on Windows x64:
+
+```powershell
+# Download source ZIP or clone, then inside LocalAIStarterPack/:
+dotnet publish LocalAIStarterPack/LocalAIStarterPack.csproj -c Release -o publish
+
+# Or build a fully self-contained single-file executable (no runtime needed):
+dotnet publish LocalAIStarterPack/LocalAIStarterPack.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish-selfcontained
+```
+
+---
+
+## 📜 License & Usage Notice
+
+LIME Hub is **Source-Available (All Rights Reserved — No Forking)**.
+- ✅ **Allowed:** Download the source code, build locally for personal use, download official releases, and share links to this repo.
+- ❌ **Not Allowed:** Forking, mirroring, or redistributing modified or unmodified builds/source code without explicit permission from **gjklein04**.
+
+See [LICENSE](LICENSE) for full terms.

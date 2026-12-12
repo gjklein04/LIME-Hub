@@ -1,0 +1,21 @@
+# Build artifacts
+**/bin/
+**/obj/
+**/publish/
+**/publish-selfcontained/
+*.pdb
+*.user
+*.suo
+.vs/
+
+# Compiled binaries & bundled third-party plugin archives (distributed via GitHub Releases)
+/*.exe
+/*.zip
+/*.tgz
+/*.tar.gz
+*.bak
+
+# OS / editor clutter
+Thumbs.db
+Desktop.ini
+.DS_Store

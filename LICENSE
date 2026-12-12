@@ -1,0 +1,36 @@
+LIME Hub Source-Available License (All Rights Reserved — No Forking)
+Copyright (c) 2026 gjklein04. All rights reserved.
+
+1. Permitted Uses
+You are granted a limited, non-exclusive, non-transferable, revocable license to:
+  (a) View and download the source code from the official repository
+      (https://github.com/gjklein04/LIME-Hub).
+  (b) Download and run official pre-built releases for personal, non-commercial use.
+  (c) Compile the source code locally on your own machine for personal,
+      non-commercial use and personal customization.
+  (d) Share links directly to the official repository or Releases page so others
+      can download LIME Hub from the original source.
+
+2. Prohibited Uses (No Forking & No Redistribution)
+Without prior explicit written permission from the copyright holder (gjklein04),
+you may NOT:
+  (a) Fork, mirror, clone-and-reupload, or host copies of this repository or its
+      source code on GitHub or any other public or private hosting platform.
+  (b) Redistribute, repackage, publish, or share modified or unmodified builds,
+      source code, or derivative works of LIME Hub.
+  (c) Use LIME Hub or its source code for commercial distribution, resale, or
+      paid products/services.
+
+3. Third-Party Software Notice
+LIME Hub acts as a Windows companion manager for third-party local AI software
+(including Strata Desktop, DeepSeek Harness, community plugins on DSH Plugin Hub,
+skills on skills.sh, and third-party MCP servers). All third-party tools, plugins,
+models, and trademarks remain the property of their respective authors and are
+governed by their own licenses.
+
+4. Disclaimer of Warranty
+THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
+FROM THE USE OF THIS SOFTWARE.

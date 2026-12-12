@@ -1,0 +1,149 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace LocalAIStarterPack.Services;
+
+/// <summary>
+/// Persisted user preferences &amp; saved tweak presets for Strata Desktop &amp; DeepSeek Harness.
+/// Reads/writes %LOCALAPPDATA%\StrataDesktopTweaks\prefs.json so all existing Strata Tweaks settings carry over seamlessly.
+/// </summary>
+public sealed class UserPreferences
+{
+    public string DevWatermarkName { get; set; } = "";
+    public bool? PreferDarkTheme { get; set; }
+    public bool AutoFollowLoadedModel { get; set; } = true;
+    public bool AutoSave { get; set; } = true;
+    public bool AutoRestart { get; set; } = false;
+    public string PreferredDshProfile { get; set; } = "desktop";
+    public string PluginInstallSource { get; set; } = "smart"; // "smart" | "local" | "npm"
+    public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, McpServerConfig> SavedMcpServers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class ModelTweakState
+{
+    public Dictionary<string, bool> Flags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public string EspScale { get; set; } = "1.0";
+    public string EspMode { get; set; } = "project";
+    public string EspLayerStart { get; set; } = "";
+    public string EspLayerEnd { get; set; } = "";
+    public string? CustomVectorPath { get; set; }
+    public string TailSkipRank { get; set; } = "7";
+    public string InklingTurboMode { get; set; } = "turbo";
+    public string LoopPasses { get; set; } = "2";
+    public string LoopCoda { get; set; } = "auto";
+    public string LoopCdOmega { get; set; } = "0.0";
+    public string? CustomLoopAdapterPath { get; set; }
+
+    public ModelTweakState Clone()
+    {
+        var copy = new ModelTweakState
+        {
+            EspScale = EspScale,
+            EspMode = EspMode,
+            EspLayerStart = EspLayerStart,
+            EspLayerEnd = EspLayerEnd,
+            CustomVectorPath = CustomVectorPath,
+            TailSkipRank = TailSkipRank,
+            InklingTurboMode = InklingTurboMode,
+            LoopPasses = LoopPasses,
+            LoopCoda = LoopCoda,
+            LoopCdOmega = LoopCdOmega,
+            CustomLoopAdapterPath = CustomLoopAdapterPath,
+        };
+        foreach (var kv in Flags)
+            copy.Flags[kv.Key] = kv.Value;
+        return copy;
+    }
+
+    public bool GetFlag(string id) => Flags.TryGetValue(id, out bool v) && v;
+
+    public bool ValueEquals(ModelTweakState other)
+    {
+        if (!string.Equals(EspScale, other.EspScale, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(EspMode, other.EspMode, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(EspLayerStart, other.EspLayerStart, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(EspLayerEnd, other.EspLayerEnd, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(CustomVectorPath ?? "", other.CustomVectorPath ?? "", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(TailSkipRank, other.TailSkipRank, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(InklingTurboMode, other.InklingTurboMode, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(LoopPasses, other.LoopPasses, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(LoopCoda, other.LoopCoda, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(LoopCdOmega, other.LoopCdOmega, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(CustomLoopAdapterPath ?? "", other.CustomLoopAdapterPath ?? "", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var keys = new HashSet<string>(Flags.Keys, StringComparer.OrdinalIgnoreCase);
+        keys.UnionWith(other.Flags.Keys);
+        foreach (var k in keys)
+        {
+            if (GetFlag(k) != other.GetFlag(k))
+                return false;
+        }
+        return true;
+    }
+}
+
+public static class UserPrefsService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public static string PrefsFilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "StrataDesktopTweaks",
+        "prefs.json");
+
+    public static UserPreferences Load()
+    {
+        try
+        {
+            var path = PrefsFilePath;
+            if (!File.Exists(path))
+                return new UserPreferences();
+
+            var text = File.ReadAllText(path, Encoding.UTF8);
+            var loaded = JsonSerializer.Deserialize<UserPreferences>(text, JsonOptions);
+            if (loaded is null)
+                return new UserPreferences();
+
+            loaded.SavedCatalogPresets ??= new Dictionary<string, ModelTweakState>(StringComparer.OrdinalIgnoreCase);
+            loaded.SavedMcpServers ??= new Dictionary<string, McpServerConfig>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(loaded.PreferredDshProfile))
+                loaded.PreferredDshProfile = "desktop";
+            if (string.IsNullOrWhiteSpace(loaded.PluginInstallSource))
+                loaded.PluginInstallSource = "smart";
+            return loaded;
+        }
+        catch
+        {
+            return new UserPreferences();
+        }
+    }
+
+    public static void Save(UserPreferences prefs)
+    {
+        try
+        {
+            var path = PrefsFilePath;
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            var json = JsonSerializer.Serialize(prefs, JsonOptions) + Environment.NewLine;
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            // Best-effort persistence
+        }
+    }
+}

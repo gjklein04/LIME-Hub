@@ -1,0 +1,77 @@
+using LocalAIStarterPack.Services;
+using LocalAIStarterPack.Theme;
+
+namespace LocalAIStarterPack;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+
+        var prefs = UserPrefsService.Load();
+        if (args.Any(a => a.Equals("--light", StringComparison.OrdinalIgnoreCase)))
+            AppleTheme.SetDarkMode(false);
+        else if (args.Any(a => a.Equals("--dark", StringComparison.OrdinalIgnoreCase)))
+            AppleTheme.SetDarkMode(true);
+        else if (prefs.PreferDarkTheme.HasValue)
+            AppleTheme.SetDarkMode(prefs.PreferDarkTheme.Value);
+
+        int mainTabIndex = 0;
+        int subTabIndex = 0;
+
+        var tabArg = args.FirstOrDefault(a => a.StartsWith("--tab=", StringComparison.OrdinalIgnoreCase));
+        if (tabArg is not null)
+        {
+            var t = tabArg["--tab=".Length..].Trim().ToLowerInvariant();
+            switch (t)
+            {
+                case "setup" or "install" or "0":
+                    mainTabIndex = 0;
+                    break;
+                case "plugins" or "dsh" or "addons" or "1":
+                    mainTabIndex = 1;
+                    subTabIndex = 0;
+                    break;
+                case "hub" or "pluginhub" or "market":
+                    mainTabIndex = 1;
+                    subTabIndex = 1;
+                    break;
+                case "skills" or "skillshub" or "2":
+                    mainTabIndex = 2;
+                    subTabIndex = 0;
+                    break;
+                case "skills-discover" or "skillssh":
+                    mainTabIndex = 2;
+                    subTabIndex = 1;
+                    break;
+                case "mcp" or "mcps" or "servers" or "3":
+                    mainTabIndex = 3;
+                    break;
+                case "strata" or "tweaks" or "speed" or "4":
+                    mainTabIndex = 4;
+                    subTabIndex = 0;
+                    break;
+                case "esp" or "loop":
+                    mainTabIndex = 4;
+                    subTabIndex = 1;
+                    break;
+                case "hidden":
+                    mainTabIndex = 4;
+                    subTabIndex = 2;
+                    break;
+                case "models" or "all":
+                    mainTabIndex = 4;
+                    subTabIndex = 3;
+                    break;
+                case "hardware" or "logs" or "5":
+                    mainTabIndex = 5;
+                    break;
+            }
+        }
+
+        Application.Run(new MainForm(mainTabIndex, subTabIndex));
+    }
+}
