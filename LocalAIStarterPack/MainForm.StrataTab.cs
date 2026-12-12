@@ -9,8 +9,6 @@ namespace LocalAIStarterPack;
 public sealed partial class MainForm
 {
     private ScrollableContentPanel? _strataTabScroll;
-    private Panel? _strataInspectorBox;
-    private StrataFeatureDefinition? _inspectedStrataFeature;
 
     // ==================== TAB 4: COMPLETE STRATA DESKTOP TWEAKS v3.0 ====================
     private void BuildStrataTweakerTab()
@@ -135,97 +133,27 @@ public sealed partial class MainForm
         _contentHost.Controls.Add(subTabs);
         y = subTabs.Bottom + 8;
 
-        // 3. Scrollable Strata Sub-Tab Host + Live Feature Details Inspector (for Speed / ESP / Hidden)
-        bool showInspector = _strataSubTabIndex is 0 or 1 or 2;
-        const int inspectorH = 98;
-        int scrollH = showInspector ? (_contentHost.Height - y - inspectorH - 8) : (_contentHost.Height - y);
-
+        // 3. Full-height Scrollable Strata Sub-Tab Host (click '?' beside any feature name for full speed/VRAM details)
         _strataTabScroll = new ScrollableContentPanel
         {
             Location = new Point(0, y),
-            Size = new Size(CardWidth, Math.Max(140, scrollH)),
+            Size = new Size(CardWidth, _contentHost.Height - y),
             AutoScroll = true,
             BackColor = AppleTheme.Current.WindowBackground,
         };
         _contentHost.Controls.Add(_strataTabScroll);
 
-        if (showInspector)
-        {
-            var inspector = new AppleCardPanel
-            {
-                Location = new Point(0, _strataTabScroll.Bottom + 8),
-                Size = new Size(CardWidth, inspectorH),
-                DrawRowDividers = false,
-            };
-            inspector.Paint += StrataInspector_Paint;
-            _strataInspectorBox = inspector;
-            _contentHost.Controls.Add(inspector);
-        }
-        else
-        {
-            _strataInspectorBox = null;
-        }
-
         RebuildStrataSubTabContent();
     }
 
-    private void SetInspectedFeature(StrataFeatureDefinition? feat)
+    private void WireFeatureInfoButton(AppleCheckBox cb, StrataFeatureDefinition feat)
     {
-        if (ReferenceEquals(_inspectedStrataFeature, feat)) return;
-        _inspectedStrataFeature = feat;
-        _strataInspectorBox?.Invalidate();
-    }
-
-    private void WireFeatureInspector(AppleCheckBox cb, StrataFeatureDefinition feat)
-    {
-        cb.MouseEnter += (_, _) => SetInspectedFeature(feat);
-        cb.GotFocus += (_, _) => SetInspectedFeature(feat);
-        if (!string.IsNullOrWhiteSpace(feat.DetailedInfo))
+        cb.ShowInfoButton = true;
+        cb.InfoClicked += (_, _) =>
         {
-            string tip = $"{feat.Title}\n{feat.DetailedInfo}\n• Speed: {feat.SpeedImpact}\n• VRAM: {feat.VramImpact}\n• Best for: {feat.BestFor}";
-            _toolTip.SetToolTip(cb, tip);
-        }
-    }
-
-    private void StrataInspector_Paint(object? sender, PaintEventArgs e)
-    {
-        if (sender is not Control box) return;
-        var g = e.Graphics;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        var p = AppleTheme.Current;
-
-        var feat = _inspectedStrataFeature;
-        int w = box.Width - 28;
-        using var hf = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
-        using var bf = AppleTheme.MakeFont(7.9f, FontStyle.Regular);
-        using var mf = AppleTheme.MakeFont(7.6f, FontStyle.Bold);
-
-        if (feat is null)
-        {
-            TextRenderer.DrawText(g, "ⓘ  STRATA FEATURE GUIDE — Hover over any Strata setting above for speed, VRAM & hardware details",
-                hf, new Rectangle(14, 10, w, 20), p.AccentBlue,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, "Tip for 8 GB VRAM + 32 GB RAM GPUs (e.g. RTX 5060): Click '🚀 8GB Turbo' to enable tight 640 MiB reserve, Dynamic KV Grow, 4-bit MTP, Route Prior 1.5, Tail Skip Rank 5 & PLE in RAM.",
-                bf, new Rectangle(14, 34, w, 42), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            return;
-        }
-
-        string title = $"ⓘ  {feat.Title}   [{feat.CategoryTag}]";
-        TextRenderer.DrawText(g, title, hf, new Rectangle(14, 6, w, 18), p.AccentBlue,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-        string detail = !string.IsNullOrWhiteSpace(feat.DetailedInfo) ? feat.DetailedInfo : feat.Subtitle;
-        TextRenderer.DrawText(g, detail, bf, new Rectangle(14, 24, w, 32), p.TextPrimary,
-            TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-        string perfLine = $"⚡ Speed: {feat.SpeedImpact}   •   ◈ VRAM: {feat.VramImpact}";
-        TextRenderer.DrawText(g, perfLine, mf, new Rectangle(14, 58, w, 17), p.Green,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-        string bestLine = $"✦ Best For: {feat.BestFor}";
-        TextRenderer.DrawText(g, bestLine, mf, new Rectangle(14, 76, w, 17), p.TextSecondary,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            using var dlg = new StrataFeatureInfoDialog(feat);
+            dlg.ShowDialog(this);
+        };
     }
 
     private void RebuildStrataSubTabContent()
@@ -315,7 +243,6 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btnAutoBest.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false);
-        _toolTip.SetToolTip(btnAutoBest, $"Stage best Strata settings for {_hardware.PrimaryGpu.Name} — switch presets freely, nothing writes until Apply & Save");
         host.Controls.Add(btnAutoBest);
 
         var btn8GbTurbo = new AppleButton
@@ -329,7 +256,6 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btn8GbTurbo.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true);
-        _toolTip.SetToolTip(btn8GbTurbo, "Stage 8 GB VRAM + 32 GB RAM Turbo (RTX 5060/4060/3070 8GB) — switch freely until you press Apply & Save");
         host.Controls.Add(btn8GbTurbo);
 
         y += 28;
@@ -364,7 +290,7 @@ public sealed partial class MainForm
 
             var captured = feat;
             cb.CheckedChanged += (_, _) => OnStrataFeatureToggled(captured, cb);
-            WireFeatureInspector(cb, captured);
+            WireFeatureInfoButton(cb, captured);
             card.Controls.Add(cb);
             _visibleStrataCheckBoxes[feat.Id] = cb;
 
@@ -412,7 +338,6 @@ public sealed partial class MainForm
         }
 
         host.Controls.Add(card);
-        if (speedFeatures.Count > 0) SetInspectedFeature(speedFeatures[0]);
     }
 
     // --- STRATA SUB-TAB 1: ESP & LOOP ---
@@ -464,7 +389,7 @@ public sealed partial class MainForm
         };
         cbEsp.SetCheckedSilent(espOn);
         cbEsp.CheckedChanged += (_, _) => OnStrataFeatureToggled(espFeat, cbEsp);
-        WireFeatureInspector(cbEsp, espFeat);
+        WireFeatureInfoButton(cbEsp, espFeat);
         espCard.Controls.Add(cbEsp);
         _visibleStrataCheckBoxes["esp"] = cbEsp;
 
@@ -594,7 +519,7 @@ public sealed partial class MainForm
         };
         cbLoop.SetCheckedSilent(loopOn);
         cbLoop.CheckedChanged += (_, _) => OnStrataFeatureToggled(loopFeat, cbLoop);
-        WireFeatureInspector(cbLoop, loopFeat);
+        WireFeatureInfoButton(cbLoop, loopFeat);
         loopCard.Controls.Add(cbLoop);
         _visibleStrataCheckBoxes["loop_enabled"] = cbLoop;
 
@@ -685,14 +610,13 @@ public sealed partial class MainForm
             cb.SetCheckedSilent(on);
             var captured = extra;
             cb.CheckedChanged += (_, _) => OnStrataFeatureToggled(captured, cb);
-            WireFeatureInspector(cb, captured);
+            WireFeatureInfoButton(cb, captured);
             loopCard.Controls.Add(cb);
             _visibleStrataCheckBoxes[extra.Id] = cb;
             ly += rowH;
         }
 
         host.Controls.Add(loopCard);
-        SetInspectedFeature(espFeat);
     }
 
     // --- STRATA SUB-TAB 2: HIDDEN & AUTOMATION ---
@@ -739,13 +663,12 @@ public sealed partial class MainForm
             cb.SetCheckedSilent(isOn);
             var captured = feat;
             cb.CheckedChanged += (_, _) => OnStrataFeatureToggled(captured, cb);
-            WireFeatureInspector(cb, captured);
+            WireFeatureInfoButton(cb, captured);
             hiddenCard.Controls.Add(cb);
             _visibleStrataCheckBoxes[feat.Id] = cb;
             hy += rowH;
         }
         host.Controls.Add(hiddenCard);
-        if (hiddenFeatures.Count > 0) SetInspectedFeature(hiddenFeatures[0]);
         y = hiddenCard.Bottom + 14;
 
         var lblAuto = CreateSectionLabel("AUTOMATION & LIVE SYNC", 320);

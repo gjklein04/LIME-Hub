@@ -8,7 +8,7 @@ using LocalAIStarterPack.Theme;
 namespace LocalAIStarterPack.Controls;
 
 /// <summary>
-/// Apple-styled row for an MCP Server (Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal, Fastsh, Custom)
+/// Modern card row for an MCP Server (Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal, Fastsh, Custom)
 /// with colored glyph squircle, status badge, live Enable/Disable toggle switch, Edit button, and optional Remove button.
 /// </summary>
 public sealed class AppleMcpRow : Control
@@ -180,7 +180,7 @@ public sealed class AppleMcpRow : Control
 }
 
 /// <summary>
-/// Versatile Apple-styled catalog row for DSH Plugin Hub entries and Skills Hub items (installed &amp; remote).
+/// Versatile catalog row for DSH Plugin Hub entries and Skills Hub items (installed &amp; remote).
 /// </summary>
 public sealed class AppleHubItemRow : Control
 {
@@ -362,7 +362,7 @@ public sealed class AppleHubItemRow : Control
 }
 
 /// <summary>
-/// Sleek Apple-styled modal dialog to add or edit any DeepSeek Harness MCP Server (stdio or streamable-http).
+/// Modern modal dialog to add or edit any DeepSeek Harness MCP Server (stdio or streamable-http).
 /// </summary>
 public sealed class McpServerEditorDialog : Form
 {
@@ -635,7 +635,7 @@ public sealed class McpServerEditorDialog : Form
 }
 
 /// <summary>
-/// Sleek Apple-styled Skill Creator / Editor modal for writing SKILL.md directly into ~/.agents/skills/ or ~/.dsh/skills/.
+/// Modern Skill Creator / Editor modal for writing SKILL.md directly into ~/.agents/skills/ or ~/.dsh/skills/.
 /// </summary>
 public sealed class SkillEditorDialog : Form
 {
@@ -760,7 +760,7 @@ Explain the exact goal and workflow this skill guides the AI through.
 }
 
 /// <summary>
-/// Apple-styled confirmation dialog warning the user that applying staged plugins, MCP servers,
+/// Confirmation dialog warning the user that applying staged plugins, MCP servers,
 /// or Strata settings will save changes and restart Strata Desktop and/or DeepSeek Harness.
 /// </summary>
 public sealed class ApplyRestartWarningDialog : Form
@@ -873,6 +873,145 @@ public sealed class ApplyRestartWarningDialog : Form
         };
         btnOk.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
         Controls.Add(btnOk);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DwmHelper.ApplyModernBorderWindow(Handle, AppleTheme.Current.IsDark, AppleTheme.Current.WindowBorder);
+    }
+}
+
+/// <summary>
+/// Clean detail popup opened only when the user clicks the small circled '?' next to a Strata feature name.
+/// Clearly highlights whether the setting makes the model faster, slower, or improves reliability, plus VRAM/quality notes.
+/// </summary>
+public sealed class StrataFeatureInfoDialog : Form
+{
+    public StrataFeatureInfoDialog(StrataFeatureDefinition feature)
+    {
+        var p = AppleTheme.Current;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false;
+        Size = new Size(516, 392);
+        BackColor = p.WindowBackground;
+        DoubleBuffered = true;
+        KeyPreview = true;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape || e.KeyCode == Keys.Enter) Close(); };
+
+        var titleBar = new Panel { Location = new Point(0, 0), Size = new Size(Width, 40), BackColor = p.TitleBarBackground };
+        titleBar.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) DwmHelper.BeginWindowDrag(Handle); };
+        titleBar.Paint += (_, e) =>
+        {
+            using var f = AppleTheme.MakeFont(9.3f, FontStyle.Bold);
+            TextRenderer.DrawText(e.Graphics, feature.Title, f, new Rectangle(16, 0, Width - 66, 40),
+                p.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            using var sep = new Pen(p.TitleBarSeparator, 1f);
+            e.Graphics.DrawLine(sep, 0, 39, Width, 39);
+        };
+        var btnX = new AppleButton { Text = "✕", Variant = AppleButtonVariant.Subtle, CornerRadius = 0f, FontSizePt = 9.0f, Size = new Size(42, 39), Location = new Point(Width - 42, 0) };
+        btnX.Click += (_, _) => Close();
+        titleBar.Controls.Add(btnX);
+        Controls.Add(titleBar);
+
+        int w = Width - 36;
+        int y = 52;
+
+        // Speed Verdict Pill + Category Pill
+        var (verdictText, verdictTone) = feature.SpeedVerdict switch
+        {
+            FeatureSpeedVerdict.Faster => ("⚡ Makes Model Faster", AppleBadgeTone.Green),
+            FeatureSpeedVerdict.SlowerHigherQuality => ("🐢 Slower per Token (Higher Quality / Depth)", AppleBadgeTone.Orange),
+            FeatureSpeedVerdict.DependsOnVram => ("⚖ Faster on 12 GB+ GPUs (Keep OFF on 8 GB)", AppleBadgeTone.Orange),
+            _ => ("🛡 Stability / Reliability (No Speed Cost)", AppleBadgeTone.Blue),
+        };
+
+        var verdictBadge = new AppleBadge
+        {
+            Text = verdictText,
+            Tone = verdictTone,
+            ShowDot = true,
+            Location = new Point(18, y),
+        };
+        Controls.Add(verdictBadge);
+
+        var tagBadge = new AppleBadge
+        {
+            Text = feature.CategoryTag,
+            Tone = AppleBadgeTone.Neutral,
+            ShowDot = false,
+            Location = new Point(verdictBadge.Right + 8, y),
+        };
+        Controls.Add(tagBadge);
+        y += 32;
+
+        // Description Card
+        var descCard = new AppleCardPanel
+        {
+            Location = new Point(18, y),
+            Size = new Size(w, 88),
+            DrawRowDividers = false,
+        };
+        descCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            using var lf = AppleTheme.MakeFont(7.6f, FontStyle.Bold);
+            using var bf = AppleTheme.MakeFont(8.4f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "WHAT IT DOES", lf, new Rectangle(14, 9, w - 28, 16), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            string body = !string.IsNullOrWhiteSpace(feature.DetailedInfo) ? feature.DetailedInfo : feature.Subtitle;
+            TextRenderer.DrawText(g, body, bf, new Rectangle(14, 27, w - 28, 54), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        };
+        Controls.Add(descCard);
+        y = descCard.Bottom + 10;
+
+        // Impact Breakdown Card (Speed, VRAM/RAM, Quality/Tradeoff, Best For)
+        var statsCard = new AppleCardPanel
+        {
+            Location = new Point(18, y),
+            Size = new Size(w, 152),
+            DrawRowDividers = false,
+        };
+        statsCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            using var kf = AppleTheme.MakeFont(8.0f, FontStyle.Bold);
+            using var vf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+
+            var rows = new (string Key, string Val, Color ValColor)[]
+            {
+                ("⚡ Speed", feature.SpeedImpact, verdictTone == AppleBadgeTone.Green ? p.Green : (verdictTone == AppleBadgeTone.Orange ? p.Orange : p.TextPrimary)),
+                ("◈ VRAM / RAM", feature.VramImpact, p.TextPrimary),
+                ("✦ Quality", string.IsNullOrWhiteSpace(feature.QualityImpact) ? "No negative impact on response quality" : feature.QualityImpact, p.TextPrimary),
+                ("✓ Best For", feature.BestFor, p.TextSecondary),
+            };
+
+            int ry = 10;
+            foreach (var (k, v, vc) in rows)
+            {
+                TextRenderer.DrawText(g, k, kf, new Rectangle(14, ry, 92, 30), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, v, vf, new Rectangle(108, ry, w - 122, 32), vc,
+                    TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                ry += 34;
+            }
+        };
+        Controls.Add(statsCard);
+
+        // Close button
+        var btnClose = new AppleButton
+        {
+            Text = "Got It",
+            Variant = AppleButtonVariant.Primary,
+            Size = new Size(96, 30),
+            Location = new Point(Width - 18 - 96, Height - 44),
+        };
+        btnClose.Click += (_, _) => Close();
+        Controls.Add(btnClose);
     }
 
     protected override void OnHandleCreated(EventArgs e)

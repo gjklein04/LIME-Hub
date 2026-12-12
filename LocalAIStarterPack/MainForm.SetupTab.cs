@@ -54,7 +54,6 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btnAutoSetup.Click += async (_, _) => await RunUltimateAutoSetupAsync();
-        _toolTip.SetToolTip(btnAutoSetup, "Auto-installs missing Strata & DeepSeek Harness, wires Strata API, installs all 14 plugins & auto-optimizes Strata for your PC");
         heroCard.Controls.Add(btnAutoSetup);
 
         scroll.Controls.Add(heroCard);
@@ -254,7 +253,6 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btn8GbTurbo.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
-        _toolTip.SetToolTip(btn8GbTurbo, "Applies aggressive 8 GB VRAM + 32 GB RAM speed tuning (RTX 5060 / 4060 / 3070 8GB: 640 MiB reserve, Route Prior 1.5, Tail Skip 5, KV Grow, PLE RAM)");
         scroll.Controls.Add(btn8GbTurbo);
         y += 24;
 

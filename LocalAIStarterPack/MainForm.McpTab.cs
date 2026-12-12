@@ -66,7 +66,6 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btnImport.Click += (_, _) => ImportMcpsFromOtherClients();
-        _toolTip.SetToolTip(btnImport, "Stage MCP servers from Antigravity, Claude Code, or Cursor (saves when you click Apply & Save)");
         headerCard.Controls.Add(btnImport);
 
         var pillProfile = new AppleOptionPill
@@ -325,7 +324,7 @@ public sealed partial class MainForm
         var found = _mcpService.ScanOtherAiClientMcps();
         if (found.Count == 0)
         {
-            _statusBanner.ShowMessage("No MCP servers found in Antigravity, Claude Code, or Cursor configs on this PC.", AppleBadgeTone.Orange);
+            _statusBanner.ShowMessage("No MCP servers found in other local AI client configs on this PC.", AppleBadgeTone.Orange);
             return;
         }
 

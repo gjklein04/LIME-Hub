@@ -90,8 +90,8 @@ public sealed partial class MainForm
         scroll.Controls.Add(whyCard);
         y = whyCard.Bottom + 12;
 
-        // 3. Dedicated 8 GB VRAM + 32 GB RAM (RTX 5060 / 4060 / 3070 8GB) Speed-Up Guide!
-        var lbl8Gb = CreateSectionLabel("8 GB VRAM + 32 GB RAM SPEED-UP GUIDE (RTX 5060 / 4060 / 3070 8GB)", 560);
+        // 3. Dedicated 8 GB VRAM + 32 GB RAM Speed-Up Guide!
+        var lbl8Gb = CreateSectionLabel("8 GB VRAM + 32 GB RAM SPEED-UP GUIDE (8 GB GPUS)", 560);
         lbl8Gb.Location = new Point(6, y + 3);
         scroll.Controls.Add(lbl8Gb);
 

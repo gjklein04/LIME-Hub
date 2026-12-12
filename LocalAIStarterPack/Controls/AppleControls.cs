@@ -26,7 +26,7 @@ public enum AppleBadgeTone
 }
 
 /// <summary>
-/// Authentic animated macOS / iOS pill toggle switch (60 fps cubic ease-out).
+/// Smooth animated pill toggle switch (60 fps cubic ease-out).
 /// </summary>
 public sealed class AppleToggleSwitch : Control
 {
@@ -187,19 +187,23 @@ public sealed class AppleToggleSwitch : Control
 }
 
 /// <summary>
-/// Authentic Apple macOS System Settings rounded-square checkbox row with optional subtitle &amp; status pill.
+/// Modern rounded-square checkbox row with optional subtitle, status pill, and clickable circled '?' info button.
 /// </summary>
 public sealed class AppleCheckBox : Control
 {
     private bool _checked;
     private bool _hovered;
     private bool _pressed;
+    private bool _infoHovered;
+    private bool _infoPressed;
+    private Rectangle _infoHitRect = Rectangle.Empty;
     private string _title = "";
     private string _subtitle = "";
     private string _badgeText = "";
     private AppleBadgeTone _badgeTone = AppleBadgeTone.Neutral;
 
     public event EventHandler? CheckedChanged;
+    public event EventHandler? InfoClicked;
 
     public AppleCheckBox()
     {
@@ -267,12 +271,46 @@ public sealed class AppleCheckBox : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int RightExtraPadding { get; set; }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool ShowInfoButton { get; set; }
+
     protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hovered = false;
+        _pressed = false;
+        _infoHovered = false;
+        _infoPressed = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (ShowInfoButton && !_infoHitRect.IsEmpty)
+        {
+            bool overInfo = _infoHitRect.Contains(e.Location);
+            if (overInfo != _infoHovered)
+            {
+                _infoHovered = overInfo;
+                Invalidate();
+            }
+        }
+        base.OnMouseMove(e);
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         if (e.Button == MouseButtons.Left && Enabled)
         {
+            if (ShowInfoButton && !_infoHitRect.IsEmpty && _infoHitRect.Contains(e.Location))
+            {
+                _infoPressed = true;
+                Focus();
+                Invalidate();
+                base.OnMouseDown(e);
+                return;
+            }
             _pressed = true;
             Focus();
             Invalidate();
@@ -282,6 +320,16 @@ public sealed class AppleCheckBox : Control
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        if (_infoPressed && e.Button == MouseButtons.Left)
+        {
+            _infoPressed = false;
+            Invalidate();
+            if (ShowInfoButton && !_infoHitRect.IsEmpty && _infoHitRect.Contains(e.Location) && Enabled)
+                InfoClicked?.Invoke(this, EventArgs.Empty);
+            base.OnMouseUp(e);
+            return;
+        }
+
         if (_pressed && e.Button == MouseButtons.Left)
         {
             _pressed = false;
@@ -338,13 +386,15 @@ public sealed class AppleCheckBox : Control
 
         int textLeft = (int)(boxX + boxSize + 12);
         int textWidth = Math.Max(40, Width - textLeft - rightReserve - RightExtraPadding);
+        int titleMaxW = ShowInfoButton ? Math.Max(40, textWidth - 24) : textWidth;
 
         using var titleFont = AppleTheme.MakeFont(9.5f, FontStyle.Regular);
         Color titleColor = Enabled ? p.TextPrimary : p.TextTertiary;
+        Rectangle titleRect;
 
         if (string.IsNullOrEmpty(_subtitle))
         {
-            var titleRect = new Rectangle(textLeft, 0, textWidth, Height);
+            titleRect = new Rectangle(textLeft, 0, titleMaxW, Height);
             TextRenderer.DrawText(g, _title, titleFont, titleRect, titleColor,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
@@ -352,12 +402,43 @@ public sealed class AppleCheckBox : Control
         {
             using var subFont = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
             int mid = Height / 2;
-            var titleRect = new Rectangle(textLeft, mid - 18, textWidth, 19);
+            titleRect = new Rectangle(textLeft, mid - 18, titleMaxW, 19);
             var subRect = new Rectangle(textLeft, mid + 1, textWidth, 16);
             TextRenderer.DrawText(g, _title, titleFont, titleRect, titleColor,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(g, _subtitle, subFont, subRect, Enabled ? p.TextSecondary : p.TextTertiary,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        if (ShowInfoButton)
+        {
+            var measured = TextRenderer.MeasureText(g, _title, titleFont, Size.Empty, TextFormatFlags.NoPadding);
+            int drawnW = Math.Min(measured.Width, titleMaxW);
+            const int d = 15;
+            int ix = textLeft + drawnW + 6;
+            int iy = titleRect.Top + (titleRect.Height - d) / 2;
+            var circleRect = new RectangleF(ix, iy, d, d);
+            _infoHitRect = Rectangle.Inflate(new Rectangle(ix, iy, d, d), 4, 4);
+
+            Color fillCol = _infoPressed
+                ? AppleTheme.WithAlpha(p.AccentBlue, 75)
+                : (_infoHovered ? AppleTheme.WithAlpha(p.AccentBlue, 42) : AppleTheme.WithAlpha(p.TextSecondary, p.IsDark ? 22 : 16));
+            Color ringCol = _infoHovered || _infoPressed ? p.AccentBlue : AppleTheme.WithAlpha(p.TextSecondary, p.IsDark ? 125 : 110);
+            Color qCol = _infoHovered || _infoPressed ? p.AccentBlue : p.TextSecondary;
+
+            using (var fb = new SolidBrush(fillCol))
+                g.FillEllipse(fb, circleRect);
+            using (var rp = new Pen(ringCol, 1.1f))
+                g.DrawEllipse(rp, circleRect);
+            using (var qf = AppleTheme.MakeFont(7.2f, FontStyle.Bold))
+            {
+                TextRenderer.DrawText(g, "?", qf, new Rectangle(ix, iy, d + 1, d + 1), qCol,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+        }
+        else
+        {
+            _infoHitRect = Rectangle.Empty;
         }
     }
 
@@ -409,7 +490,7 @@ public sealed class AppleCheckBox : Control
 }
 
 /// <summary>
-/// Apple System Settings inset grouped card container with 12px rounded border and automatic row dividers.
+/// Inset grouped card container with 12px rounded border and automatic row dividers.
 /// </summary>
 public sealed class AppleCardPanel : Panel
 {
@@ -468,7 +549,7 @@ public sealed class AppleCardPanel : Panel
 }
 
 /// <summary>
-/// Crisp Apple macOS rounded button with Primary, Secondary, Subtle, Danger, and Success variants.
+/// Crisp rounded button with Primary, Secondary, Subtle, Danger, and Success variants.
 /// </summary>
 public sealed class AppleButton : Control
 {
@@ -606,7 +687,7 @@ public sealed class AppleButton : Control
 }
 
 /// <summary>
-/// Pill status indicator badge with optional Apple live dot.
+/// Pill status indicator badge with optional live dot.
 /// </summary>
 public sealed class AppleBadge : Control
 {
@@ -709,7 +790,7 @@ public sealed class AppleBadge : Control
 }
 
 /// <summary>
-/// Smooth animated Apple-style pill progress bar (determinate 0..100 or indeterminate pulse).
+/// Smooth animated pill progress bar (determinate 0..100 or indeterminate pulse).
 /// </summary>
 public sealed class AppleProgressBar : Control
 {
@@ -925,7 +1006,7 @@ public sealed class WindowsCaptionButtonsControl : Control
 }
 
 /// <summary>
-/// Authentic macOS Sonoma / Sequoia segmented pill tab bar.
+/// Modern segmented pill tab bar.
 /// </summary>
 public sealed class AppleSegmentedControl : Control
 {
@@ -1076,7 +1157,7 @@ public sealed class AppleSegmentedControl : Control
 }
 
 /// <summary>
-/// Sleek compact inline Apple selector pill with popup menu.
+/// Sleek compact inline selector pill with popup menu.
 /// </summary>
 public sealed class AppleOptionPill : Control
 {
@@ -1218,7 +1299,7 @@ public sealed class AppleOptionPill : Control
 }
 
 /// <summary>
-/// Selectable Apple System Settings row for the All Strata Models directory.
+/// Selectable settings row for the All Strata Models directory.
 /// </summary>
 public sealed class AppleCatalogRow : Control
 {
@@ -1327,8 +1408,8 @@ public sealed class AppleCatalogRow : Control
 }
 
 /// <summary>
-/// Rich Apple-styled DeepSeek Harness plugin row with left selection checkbox, title/description, status badge,
-/// live Enable/Disable Apple toggle switch (for installed DSH bundles), and Install/Remove action button.
+/// Rich DeepSeek Harness plugin row with left selection checkbox, title/description, status badge,
+/// live Enable/Disable toggle switch (for installed DSH bundles), and Install/Remove action button.
 /// </summary>
 public sealed class ApplePluginRow : Control
 {
@@ -1509,7 +1590,7 @@ public sealed class ApplePluginRow : Control
 }
 
 /// <summary>
-/// Clean Apple-styled row for Core Local AI Apps &amp; Services in the Starter Setup tab.
+/// Clean row for Core Local AI Apps &amp; Services in the Setup tab.
 /// </summary>
 public sealed class AppleSetupRow : Control
 {
@@ -1714,7 +1795,7 @@ public sealed class DevWatermarkControl : Control
 }
 
 /// <summary>
-/// Sleek Apple-themed modal dialog for editing the Dev watermark name.
+/// Modal dialog for editing custom labels.
 /// </summary>
 public sealed class DevNameDialog : Form
 {
@@ -1841,7 +1922,7 @@ public sealed class DevNameDialog : Form
 }
 
 /// <summary>
-/// Squircle macOS app icon box drawn with GDI+.
+/// Squircle app icon box drawn with GDI+.
 /// </summary>
 public sealed class AppGlyphBox : Control
 {
@@ -1867,7 +1948,7 @@ public sealed class AppGlyphBox : Control
 }
 
 /// <summary>
-/// Inline rounded Apple status notification banner.
+/// Inline rounded status notification banner.
 /// </summary>
 public sealed class AppleStatusBanner : Control
 {
@@ -1961,7 +2042,7 @@ public sealed class AppleStatusBanner : Control
 }
 
 /// <summary>
-/// Apple Dark/Light styled menu renderer for popup pickers.
+/// Dark/Light styled menu renderer for popup pickers.
 /// </summary>
 public sealed class AppleMenuRenderer : ToolStripProfessionalRenderer
 {

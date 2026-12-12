@@ -396,7 +396,7 @@ public sealed class DshMcpService
     }
 
     /// <summary>
-    /// Scans other AI clients installed on this PC (Antigravity, Claude Code, Cursor) to import existing MCP servers in 1 click.
+    /// Scans other local AI client MCP config files installed on this PC to import existing MCP servers in 1 click.
     /// </summary>
     public List<(string SourceClient, McpServerConfig Config)> ScanOtherAiClientMcps()
     {
@@ -406,10 +406,10 @@ public sealed class DshMcpService
 
         var sources = new (string Client, string Path)[]
         {
-            ("Antigravity", Path.Combine(userProfile, ".gemini", "config", "mcp_config.json")),
-            ("Antigravity IDE", Path.Combine(userProfile, ".gemini", "antigravity", "mcp_config.json")),
-            ("Claude Code", Path.Combine(userProfile, ".claude.json")),
-            ("Cursor", Path.Combine(userProfile, ".cursor", "mcp.json")),
+            ("Local AI Config", Path.Combine(userProfile, ".gemini", "config", "mcp_config.json")),
+            ("Local AI Config", Path.Combine(userProfile, ".gemini", "antigravity", "mcp_config.json")),
+            ("Local AI Config", Path.Combine(userProfile, ".claude.json")),
+            ("Local AI Config", Path.Combine(userProfile, ".cursor", "mcp.json")),
         };
 
         foreach (var (client, path) in sources)

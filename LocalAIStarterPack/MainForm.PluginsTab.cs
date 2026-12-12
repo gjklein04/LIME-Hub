@@ -93,7 +93,6 @@ public sealed partial class MainForm
             UserPrefsService.Save(_prefs);
             _statusBanner.ShowMessage($"Plugin install source set to: {val}.", AppleBadgeTone.Blue);
         };
-        _toolTip.SetToolTip(pillSource, "Smart Auto picks exact host-compatible versions & local tarballs automatically");
         headerCard.Controls.Add(pillSource);
 
         _contentHost.Controls.Add(headerCard);
@@ -252,7 +251,6 @@ public sealed partial class MainForm
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
         btnCleanLang.Click += (_, _) => RunEnglishCleanupNow();
-        _toolTip.SetToolTip(btnCleanLang, "Enforce English defaults on all DSH plugins and remove non-English locale/doc/image files to free disk space");
         _contentHost.Controls.Add(btnCleanLang);
 
         var btnSelMissing = new AppleButton
@@ -474,7 +472,6 @@ public sealed partial class MainForm
             _pluginHubEnglishOnly = !_pluginHubEnglishOnly;
             RebuildActiveMainTab();
         };
-        _toolTip.SetToolTip(btnEnglish, "English-only DSH Plugin Hub catalog filter (default ON)");
         filterCard.Controls.Add(btnEnglish);
 
         var btnGo = new AppleButton

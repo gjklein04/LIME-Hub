@@ -353,7 +353,7 @@ public static class HardwareAdvisorService
             bool has32GbRam = ram >= 30.0;
             hw.IsLowVramProfile = true;
             hw.TierLabel = has32GbRam
-                ? "8 GB VRAM + 32 GB RAM Turbo Profile (e.g. RTX 5060)"
+                ? "8 GB VRAM + 32 GB RAM Turbo Profile"
                 : "Entry GPU (8 GB VRAM)";
             hw.TierBadge = has32GbRam ? $"{vram:0.#} GB • 8GB Turbo" : $"{vram:0.#} GB • Entry";
             hw.RecommendedModelsSummary = has32GbRam
@@ -393,14 +393,14 @@ public static class HardwareAdvisorService
                 ? "VRAM ≤12 GB → Enabling STRATA_ROUTE_PRIOR=1.5 + Tail Skip Rank " + hw.RecommendedTailSkipRank + " to minimize CPU/GPU expert spills."
                 : $"VRAM ≥16 GB → Tail Skip Rank {hw.RecommendedTailSkipRank} + Async VRAM Swaps + Adaptive Fetch=2 + Dynamic KV Grow (STRATA_ROUTE_PRIOR off for max accuracy)."));
         if (vendor == GpuVendor.Nvidia && !hw.IsLowVramProfile)
-            hw.Rationale.Add("NVIDIA CUDA (≥12 GB) → Enabling Inkling Pre-Alloc KV + 4-bit MTP projections + Coupled Draft Sampling.");
+            hw.Rationale.Add("CUDA GPU (≥12 GB VRAM) → Enabling Inkling Pre-Alloc KV + 4-bit MTP projections + Coupled Draft Sampling.");
         else if (vendor == GpuVendor.Nvidia)
-            hw.Rationale.Add("NVIDIA 8 GB CUDA → Disabling Inkling Full KV Pre-Alloc (prevents VRAM starvation) and enabling Inkling turbo-max + DFlash 2 + 4-bit MTP.");
+            hw.Rationale.Add("8 GB CUDA GPU → Disabling Inkling Full KV Pre-Alloc (prevents VRAM starvation) and enabling Inkling turbo-max + DFlash 2 + 4-bit MTP.");
         else if (hw.PrimaryGpu.IsRadeonR9700)
-            hw.Rationale.Add("AMD Radeon R9700 detected → Enabling STRATA_INK_FAST_KERNELS=1 fast HIP kernel pack.");
+            hw.Rationale.Add("Supported HIP workstation GPU detected → Enabling STRATA_INK_FAST_KERNELS=1 fast HIP kernel pack.");
         hw.Rationale.Add("DeepSeek Harness Local AI Ready → Enabling Reasoning Loop Recovery, Auto-Close Stuck Thinking, Prevent Sleep, & Agent Compaction Cache.");
 
-        // Always populate actionable 8 GB VRAM + 32 GB RAM speed-up checklist (great for RTX 5060 / 4060 / 3070 8GB users!)
+        // Always populate actionable 8 GB VRAM + 32 GB RAM speed-up checklist
         hw.LowVramTips.Add("1. Pick an 8 GB-friendly quant: Qwen4-35B-A3B Compact (.strata), Inkling-2-Mini SQ-10, or Qwen3.8 Q2_0 / IQ2_XS. Oversized 20+ GB quants (Ultra / UD-Q4_K_XL / IQ3_S) spill 70%+ over PCIe and crawl.");
         hw.LowVramTips.Add("2. Keep VRAM Reserve tight (640 MiB) + Dynamic KV Grow (--kv-grow) + 4-bit MTP (--mtp-q4 proj) + int8 KV (8192 resident) so maximum MoE experts fit directly in the 8 GB GPU.");
         hw.LowVramTips.Add("3. Turn ON STRATA_QWEN4_ON_MAIN=1 (2–3× faster spill), STRATA_ROUTE_PRIOR=1.5 (prefers GPU-resident experts), Tail Skip Rank 5 (skips slow CPU-spilled tail experts), and Async Prefetch (STRATA_ADAPT_ASYNC=1 + FETCH=2).");
@@ -409,7 +409,7 @@ public static class HardwareAdvisorService
     }
 
     /// <summary>
-    /// Builds an aggressive 8 GB VRAM + 32 GB RAM Turbo HardwareProfile (tailored for RTX 5060 8 GB / RTX 4060 8 GB / 3070 8 GB).
+    /// Builds an aggressive 8 GB VRAM + 32 GB RAM Turbo HardwareProfile for 8 GB GPUs.
     /// Preserves the actual machine's CPU core count &amp; RAM while applying tight 8 GB VRAM Turbo settings.
     /// </summary>
     public static HardwareProfile BuildLowVram8GbProfile(HardwareProfile actual)

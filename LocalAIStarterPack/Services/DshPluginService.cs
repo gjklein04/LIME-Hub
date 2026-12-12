@@ -139,7 +139,7 @@ public sealed class DshPluginService
             "Theme", DshPluginKind.DshBundle, "dsh-claude-style-", "0.23.0", "0.23.0", PreferLocalArchive: true),
 
         new("free-search", "dsh-free-search", "DSH Free Web Search",
-            "Built-in zero-API-key web search (DuckDuckGo + quality page fetcher)",
+            "Built-in zero-API-key multi-engine web search + clean page fetcher (English default)",
             "Web Tools", DshPluginKind.DshBundle, "dsh-free-search-", "1.0.11", "1.1.0"),
 
         new("dsh-ops", "dsh-ops", "DSH Ops Toolkit",
