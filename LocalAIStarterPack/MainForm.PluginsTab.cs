@@ -323,19 +323,6 @@ public sealed partial class MainForm
         btnInstallSel.Click += async (_, _) => await InstallSelectedStarterPluginsAsync();
         _contentHost.Controls.Add(btnInstallSel);
 
-        var btnCleanLang = new AppleButton
-        {
-            Text = "🌐 Clean Non-EN",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.7f,
-            Size = new Size(120, 24),
-            Location = new Point(btnInstallSel.Left - 126, y),
-            Enabled = !_isBusy && _dshSnap.IsDshInstalled,
-        };
-        btnCleanLang.Click += (_, _) => RunEnglishCleanupNow();
-        _contentHost.Controls.Add(btnCleanLang);
-
         var btnSelMissing = new AppleButton
         {
             Text = "Missing",
@@ -343,7 +330,7 @@ public sealed partial class MainForm
             CornerRadius = 6.5f,
             FontSizePt = 7.8f,
             Size = new Size(56, 24),
-            Location = new Point(btnCleanLang.Left - 62, y),
+            Location = new Point(btnInstallSel.Left - 62, y),
             Enabled = !_isBusy,
         };
         btnSelMissing.Click += (_, _) =>

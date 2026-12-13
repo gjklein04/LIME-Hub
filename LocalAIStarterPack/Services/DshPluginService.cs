@@ -138,8 +138,8 @@ public sealed class DshPluginService
             "Dual workbench: file tree, Git graph, editable CodeMirror, Mermaid & task topology",
             "Workbench", DshPluginKind.DshBundle, "DSH-better-sidebar-", "0.33.0", "0.34.0"),
 
-        new("claude-style", "dsh-claude-style", "DSH Glaude Style UI (Green Splat)",
-            "Custom Glaude desktop theme with green splat logo, Glaude wordmark & refined typography",
+        new("claude-style", "dsh-claude-style", "DSH LIME Style UI (Custom Lime Logo)",
+            "Custom LIME desktop theme with glossy lime slice logo, LIME wordmark & refined typography",
             "Theme", DshPluginKind.DshBundle, "dsh-claude-style-", "0.23.0", "0.23.0", PreferLocalArchive: true),
 
         new("free-search", "dsh-free-search", "DSH Free Web Search",

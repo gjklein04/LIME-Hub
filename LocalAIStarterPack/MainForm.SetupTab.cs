@@ -286,7 +286,7 @@ public sealed partial class MainForm
             Glyph = "✦",
             GlyphColor = AppleTheme.Current.Orange,
             Title = "DSH Starter Pack (14) & Live Plugin Hub",
-            Subtitle = "Glaude Green UI, Better Sidebar, Free Search, Ops, Hub, Pocket, Qwen QoL, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
+            Subtitle = "LIME Style UI, Better Sidebar, Free Search, Ops, Hub, Pocket, Qwen QoL, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
             BadgeText = $"{_dshSnap.InstalledStarterCount} / {_dshSnap.TotalStarterCount} Active",
             BadgeTone = allPluginsInstalled ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
             ShowBadgeDot = true,
@@ -684,9 +684,13 @@ public sealed partial class MainForm
 
     private async Task ShowDshVersionMenuAsync(Control anchor)
     {
-        if (_isBusy) return;
+        if (_isBusy || anchor.IsDisposed) return;
         _statusBanner.ShowMessage("Checking available DeepSeek Harness versions (upgrade & downgrade)…", AppleBadgeTone.Blue);
         var versions = await _appInstaller.FetchAvailableDshVersionsAsync(_appsSnap.DshLatest);
+
+        // User may have switched tabs or closed the window while probing remote versions!
+        if (IsDisposed || anchor.IsDisposed || !anchor.IsHandleCreated || !anchor.Visible)
+            return;
 
         var menu = new ContextMenuStrip
         {
