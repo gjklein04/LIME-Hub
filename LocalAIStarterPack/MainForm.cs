@@ -10,7 +10,7 @@ namespace LocalAIStarterPack;
 
 public sealed partial class MainForm : Form
 {
-    public const string GitHubRepoUrl = "https://github.com/gjklein04/LIME-Hub";
+    public const string GitHubRepoUrl = "https://github.com/synklein/LIME-Hub";
 
     private const int DefaultFormWidth = 1040;
     private const int DefaultFormHeight = 768;

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gjklein04/LIME-Hub/releases/latest">
+  <a href="https://github.com/synklein/LIME-Hub/releases/latest">
     <img src="docs/icons/download.svg" width="16" height="16" align="absmiddle" alt="" />
     <strong>Download Latest Release (Windows x64)</strong>
   </a>
@@ -20,7 +20,7 @@
     <strong>Tested Results &amp; Benchmarks</strong>
   </a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="https://github.com/gjklein04/LIME-Hub/archive/refs/heads/main.zip">
+  <a href="https://github.com/synklein/LIME-Hub/archive/refs/heads/main.zip">
     <img src="docs/icons/code.svg" width="16" height="16" align="absmiddle" alt="" />
     <strong>Download Source Code (.zip)</strong>
   </a>
@@ -118,7 +118,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
-1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
+1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
 2. Download **`LIME-Hub-v2.2.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.2.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
@@ -149,6 +149,6 @@ dotnet publish LocalAIStarterPack/LocalAIStarterPack.csproj -c Release -r win-x6
 
 LIME Hub is **Source-Available — All Rights Reserved (Personal Use Only)**.
 - <img src="docs/icons/check.svg" width="15" height="15" align="absmiddle" alt="" /> **Allowed:** Download the source code, build locally for personal use, download official releases, and share links to this repository.
-- <img src="docs/icons/x.svg" width="15" height="15" align="absmiddle" alt="" /> **Not Allowed:** Redistributing, republishing, hosting modified builds/derivatives, or commercial use without written permission from **gjklein04**.
+- <img src="docs/icons/x.svg" width="15" height="15" align="absmiddle" alt="" /> **Not Allowed:** Redistributing, republishing, hosting modified builds/derivatives, or commercial use without written permission from **synklein**.
 
 See [LICENSE](LICENSE) for full terms.

@@ -1893,7 +1893,7 @@ public sealed class DevWatermarkControl : Control
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public string RepoDisplayText { get; set; } = "github.com/gjklein04/LIME-Hub";
+    public string RepoDisplayText { get; set; } = "github.com/synklein/LIME-Hub";
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string AppVersionText { get; set; } = "v1.0";

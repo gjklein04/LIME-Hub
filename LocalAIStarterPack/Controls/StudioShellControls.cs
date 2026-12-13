@@ -334,7 +334,7 @@ public sealed class StudioSidebarControl : Control
                 new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 8, (int)_githubCardRect.Width - 44, 18),
                 p.IsDark ? Color.FromArgb(236, 253, 242) : Color.FromArgb(18, 72, 38),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, "gjklein04/LIME-Hub", cardSubF,
+            TextRenderer.DrawText(g, "synklein/LIME-Hub", cardSubF,
                 new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 26, (int)_githubCardRect.Width - 44, 16),
                 p.Green, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }

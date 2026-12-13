@@ -1,11 +1,11 @@
 LIME Hub Source-Available License (All Rights Reserved — Personal Use Only)
-Copyright (c) 2026 gjklein04. All rights reserved.
+Copyright (c) 2026 synklein. All rights reserved.
 
 1. Permitted Uses
 The copyright holder grants you a limited, non-exclusive, non-transferable,
 revocable license to:
   (a) View and download the source code from the official repository
-      (https://github.com/gjklein04/LIME-Hub).
+      (https://github.com/synklein/LIME-Hub).
   (b) Download and run official pre-built releases for personal, non-commercial use.
   (c) Compile the source code locally on your own machine for personal,
       non-commercial use and personal customization.
@@ -13,7 +13,7 @@ revocable license to:
 
 2. Prohibited Uses (No Redistribution or Commercial Use)
 Except for standard platform viewing rights required by GitHub's Terms of Service
-for public repositories, you may NOT without prior written permission from gjklein04:
+for public repositories, you may NOT without prior written permission from synklein:
   (a) Redistribute, republish, mirror, or host copies of the source code,
       pre-built binaries, or modified derivative works.
   (b) Publish or distribute modified builds, rebranded packages, or derivative

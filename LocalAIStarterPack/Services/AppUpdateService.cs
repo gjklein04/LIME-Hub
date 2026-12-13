@@ -30,7 +30,7 @@ public sealed record LimeUpdateCheckResult(LimeUpdateInfo? Info, string? Error);
 /// </summary>
 public sealed class AppUpdateService
 {
-    public const string ReleasesApiUrl = "https://api.github.com/repos/gjklein04/LIME-Hub/releases/latest";
+    public const string ReleasesApiUrl = "https://api.github.com/repos/synklein/LIME-Hub/releases/latest";
 
     private static readonly HttpClient Http = CreateClient();
 
