@@ -489,4 +489,29 @@ public static class HardwareAdvisorService
 
         return next;
     }
+
+    /// <summary>
+    /// Builds a zero-quality-loss speed preset ("Lossless Fast"): keeps every lossless VRAM, scheduling,
+    /// prefetch, RAM-pinning, draft-sampling, and stability speedup ON while explicitly turning OFF all
+    /// lossy expert-skipping and routing-approximation flags (Tail Skip, Route Prior, Inkling Turbo, Ling Skip).
+    /// </summary>
+    public static ModelTweakState BuildLosslessFastTweakState(StrataService service, StrataModelConfig model, HardwareProfile hw, ModelTweakState existing)
+    {
+        var next = BuildOptimalTweakState(service, model, hw, existing);
+
+        void DisableIfSupported(string id)
+        {
+            var feat = StrataService.AllFeatures.FirstOrDefault(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (feat is not null && service.IsFeatureSupported(feat, model))
+                next.Flags[id] = false;
+        }
+
+        // Disable all lossy routing approximations — 100% exact expert routing!
+        DisableIfSupported("speed_tail_skip");
+        DisableIfSupported("speed_route_prior");
+        DisableIfSupported("inkling_turbo");
+        DisableIfSupported("ling_skip_medium");
+
+        return next;
+    }
 }

@@ -30,10 +30,12 @@
 | <img src="docs/icons/blocks.svg" width="15" height="15" align="absmiddle" alt="" /> **Plugins & Hub** | Manage your 14 Starter Pack plugins with staged enable/disable toggles, **Update All** & per-plugin updater, real SemVer DSH host compatibility warnings with 1-click **Downgrade DSH**, English-only cleanup (**Clean Non-EN**), drag-and-drop `.zip`/`.tgz` custom addon injection, and browse/search/1-click install 7,900+ community plugins from the **DSH Plugin Hub** (**EN Only** default). |
 | <img src="docs/icons/layers.svg" width="15" height="15" align="absmiddle" alt="" /> **Skills Hub** | Manage local `~/.agents/skills` & `~/.dsh/skills`, browse and 1-click install community skills from **skills.sh**, and create or edit your own custom `SKILL.md` skills directly inside LIME Hub. |
 | <img src="docs/icons/server.svg" width="15" height="15" align="absmiddle" alt="" /> **MCP Servers** | Switch between **Installed & Studio MCPs** (**Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal Engine, Fastsh**, plus **+ Custom MCP** and **Import from PC**) and **Discover & Install (MCP Hub)** to search the official Model Context Protocol registry. Auto-installs missing runtimes (**Node.js/npx**, **uv/uvx**, **fastsh**) and packages when you click **Apply & Save**. |
-| <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
+| <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **Lossless Fast** (zero quality loss), **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 
-### Highlights in v1.0.6
+### Highlights in v1.0.7
+
+- **Lossless Fast Preset** — New zero-quality-loss speed preset in **Strata Tweaks** that enables every lossless VRAM, scheduling, prefetch, RAM-pinning, draft-sampling, and stability speedup while keeping lossy routing approximations (**Tail Skip**, **Route Prior**, **Inkling Turbo**, **Ling Skip**) explicitly **OFF**.
 
 - **DSH Version Switcher & Plugin Compatibility Guard** — Reads each installed plugin's real `engines.dsh` and `peerDependencies` SemVer ranges so LIME Hub warns you whenever plugins are incompatible with your installed or target DeepSeek Harness version, and lets you upgrade or downgrade DeepSeek Harness directly from **Versions** (or browse a local `.exe` installer).
 - **Plugin Updater** — Update all installed DeepSeek Harness plugins in one click with **Update All**, or update any single plugin from its inline detail card (preserving English-only cleanup).
@@ -67,7 +69,7 @@
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v1.0.6-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom Glaude Green Splat theme)* — or **`LIME-Hub-v1.0.6-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v1.0.7-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom Glaude Green Splat theme)* — or **`LIME-Hub-v1.0.7-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

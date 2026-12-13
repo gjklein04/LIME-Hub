@@ -258,12 +258,25 @@ public sealed partial class MainForm
             Variant = _pendingStrataPresetName == "8GB Turbo" ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
-            Size = new Size(92, 23),
-            Location = new Point(btnAutoBest.Left - 98, y),
+            Size = new Size(94, 23),
+            Location = new Point(btnAutoBest.Left - 100, y),
             Enabled = !_isBusy,
         };
         btn8GbTurbo.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true);
         host.Controls.Add(btn8GbTurbo);
+
+        var btnLosslessFast = new AppleButton
+        {
+            Text = "🛡 Lossless Fast",
+            Variant = _pendingStrataPresetName == "Lossless Fast" ? AppleButtonVariant.Primary : AppleButtonVariant.Success,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(116, 23),
+            Location = new Point(btn8GbTurbo.Left - 122, y),
+            Enabled = !_isBusy,
+        };
+        btnLosslessFast.Click += async (_, _) => await ApplyLosslessFastToActiveModelAsync();
+        host.Controls.Add(btnLosslessFast);
 
         y += 30;
 
@@ -1089,9 +1102,24 @@ public sealed partial class MainForm
             model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
 
         string label = use8GbTurbo
-            ? "Staged 🚀 8GB Turbo (640 MiB reserve, int8 KV 8192, Route Prior 1.5, Tail Skip 5)"
-            : $"Staged ✦ Best for My PC ({profile.PrimaryGpu.Name}, {profile.RecommendedVramReserveMib} MiB reserve)";
+            ? "Staged 8GB Turbo (640 MiB reserve, int8 KV 8192, Route Prior 1.5, Tail Skip 5)"
+            : $"Staged Best for My PC ({profile.PrimaryGpu.Name}, {profile.RecommendedVramReserveMib} MiB reserve)";
         return CommitStrataWorkingStateAsync(label);
+    }
+
+    private Task ApplyLosslessFastToActiveModelAsync()
+    {
+        var model = _activeModel;
+        if (_isBusy || model is null) return Task.CompletedTask;
+
+        _pendingStrataHwProfile = _hardware;
+        _pendingStrataPresetName = "Lossless Fast";
+        _workingState = HardwareAdvisorService.BuildLosslessFastTweakState(_strataService, model, _hardware, _workingState);
+
+        if (model.IsVirtualCatalogProfile && model.Family == StrataModelFamily.Qwen4Strata)
+            model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
+
+        return CommitStrataWorkingStateAsync("Staged Lossless Fast (all lossless speedups ON, Tail Skip & Route Prior OFF — 100% exact quality)");
     }
 
     private Task CommitStrataWorkingStateAsync(string changeSummary)
