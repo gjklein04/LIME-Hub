@@ -24,18 +24,15 @@ public sealed partial class MainForm
 
         var pillProfile = new AppleOptionPill
         {
-            LabelPrefix = "Profile",
+            LabelPrefix = "App Profile",
             SelectedValue = _dshSnap.ActiveProfile,
-            Options = _dshSnap.AvailableProfiles.Select(pr => (pr, pr)).ToArray(),
+            Options = BuildAppProfileOptions(_dshSnap.AvailableProfiles),
             Enabled = !_isBusy,
         };
         pillProfile.Location = new Point(dshBadge.Left - pillProfile.Width - 8, 15);
         pillProfile.ValueSelected += (_, val) =>
         {
-            _prefs.PreferredDshProfile = val;
-            UserPrefsService.Save(_prefs);
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage($"Switched DeepSeek Harness target profile to '{val}'.", AppleBadgeTone.Blue);
+            _ = SelectAppProfileAsync(val);
         };
 
         var btnNewProfile = new AppleButton
@@ -1184,12 +1181,31 @@ public sealed partial class MainForm
 
     private void OpenCreateDshProfileDialog()
     {
+        if (CountTotalPendingChanges() > 0)
+        {
+            var discard = MessageBox.Show(
+                this,
+                "Creating and switching profiles will discard your staged, unapplied changes. Continue?",
+                "Discard staged changes?",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (discard != DialogResult.Yes)
+                return;
+            DiscardAllPendingChanges();
+        }
+
         using var dlg = new NewDshProfileDialog(_dshSnap.ActiveProfile);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        CaptureCurrentAppProfileSettings(_prefs.PreferredDshProfile);
+        var clonedAppSettings = GetOrCreateAppProfileSettings(_prefs.PreferredDshProfile).Clone();
         var res = ProfileBundleService.CreateOrCloneDshProfile(dlg.ProfileName, dlg.CloneFromProfile);
         if (res.Success)
         {
-            _prefs.PreferredDshProfile = dlg.ProfileName.Trim().ToLowerInvariant();
+            string newProfile = new(dlg.ProfileName.Trim().ToLowerInvariant()
+                .Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());
+            _prefs.AppProfiles[newProfile] = clonedAppSettings;
+            _prefs.PreferredDshProfile = newProfile;
             UserPrefsService.Save(_prefs);
             RefreshAllState(showToast: false, allowAutoSelect: false);
         }

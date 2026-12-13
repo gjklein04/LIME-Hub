@@ -2203,6 +2203,28 @@ public sealed class StrataService
         }
     }
 
+    public OperationResult ApplyProfileConfigSnapshot(StrataModelConfig model, string configJson)
+    {
+        if (model.IsVirtualCatalogProfile)
+            return new OperationResult(false, "Cannot apply a Strata config snapshot to a catalog preset.");
+
+        try
+        {
+            if (JsonNode.Parse(configJson)?.AsObject() is null)
+                return new OperationResult(false, $"Profile snapshot for {model.FileName} is not a JSON object.");
+
+            var tmpPath = model.FilePath + ".profile-tmp";
+            File.Copy(model.FilePath, model.FilePath + ".bak", overwrite: true);
+            File.WriteAllText(tmpPath, configJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tmpPath, model.FilePath, overwrite: true);
+            return new OperationResult(true, $"Restored profile settings for {model.FileName}.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Failed to restore profile settings for {model.FileName}: {ex.Message}");
+        }
+    }
+
     public int CountActiveSupportedFeatures(StrataModelConfig model, ModelTweakState state) =>
         AllFeatures.Count(f => IsFeatureSupported(f, model) && state.GetFlag(f.Id));
 
