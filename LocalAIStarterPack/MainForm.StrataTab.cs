@@ -195,7 +195,7 @@ public sealed partial class MainForm
             .ToList();
 
         const int rowH = 44;
-        int estH = 30 + (speedFeatures.Count * rowH + 12) + 8;
+        int estH = 28 + 64 + (speedFeatures.Count * rowH + 12) + 120;
         int w = InnerWidthFor(host, estH);
         int y = 0;
 
@@ -464,7 +464,8 @@ public sealed partial class MainForm
     {
         const int rowH = 44;
         const int stripH = 40;
-        int w = InnerWidthFor(host, 400);
+        int estH = 20 + (rowH + stripH + 8) + 14 + 20 + (rowH + stripH + 2 * rowH + 8) + 24;
+        int w = InnerWidthFor(host, estH);
         int y = 0;
 
         var lblEsp = CreateSectionLabel("CONTROL VECTOR & SPEED PROJECTION (ESP)", 420);
@@ -747,7 +748,7 @@ public sealed partial class MainForm
 
         const int rowH = 42;
         const int autoRowH = 38;
-        int estH = 20 + (hiddenFeatures.Count * rowH + 8) + 14 + 20 + (3 * autoRowH + 8) + 6;
+        int estH = 20 + (hiddenFeatures.Count * rowH + 8) + 14 + 20 + (4 * autoRowH + 8) + 40;
         int w = InnerWidthFor(host, estH);
         int y = 0;
 

@@ -2442,9 +2442,9 @@ public sealed partial class MainForm : Form
     };
 
     private int InnerWidthFor(ScrollableContentPanel host, int estContentH) =>
-        estContentH > host.Height
-            ? host.Width - SystemInformation.VerticalScrollBarWidth - 4
-            : host.Width;
+        estContentH > host.Height - 24
+            ? Math.Max(300, host.Width - SystemInformation.VerticalScrollBarWidth - 6)
+            : Math.Max(300, host.Width - 2);
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
@@ -2501,6 +2501,11 @@ public sealed partial class MainForm : Form
 
     private sealed class ScrollableContentPanel : Panel
     {
+        private const int SB_HORZ = 0;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool bShow);
+
         public ScrollableContentPanel()
         {
             SetStyle(
@@ -2515,6 +2520,32 @@ public sealed partial class MainForm : Form
         {
             base.OnHandleCreated(e);
             DwmHelper.ApplyDarkScrollBar(Handle, AppleTheme.Current.IsDark);
+            SuppressHorizontalScrollBar();
+        }
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            SuppressHorizontalScrollBar();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            SuppressHorizontalScrollBar();
+        }
+
+        private void SuppressHorizontalScrollBar()
+        {
+            if (IsDisposed) return;
+            if (HorizontalScroll.Visible || HorizontalScroll.Enabled)
+            {
+                HorizontalScroll.Maximum = 0;
+                HorizontalScroll.Visible = false;
+                HorizontalScroll.Enabled = false;
+            }
+            if (IsHandleCreated)
+                ShowScrollBar(Handle, SB_HORZ, false);
         }
     }
 }
