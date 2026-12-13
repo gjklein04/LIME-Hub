@@ -16,6 +16,7 @@ public sealed class UserPreferences
     public bool AutoSave { get; set; } = false;
     public bool AutoRestart { get; set; } = true;
     public string PreferredDshProfile { get; set; } = "desktop";
+    public string ActiveSetupProfile { get; set; } = "default"; // "default" | "max-speed"
     public string PreferredLanguage { get; set; } = LocalizationService.SystemCode;
     public string PluginInstallSource { get; set; } = "smart"; // "smart" | "local" | "npm"
     public bool OfflineMode { get; set; }
@@ -146,6 +147,8 @@ public static class UserPrefsService
             }
             // Ship with a single default profile ("desktop") and System Default language unless customized.
             loaded.PreferredDshProfile = "desktop";
+            if (!string.Equals(loaded.ActiveSetupProfile, "max-speed", StringComparison.OrdinalIgnoreCase))
+                loaded.ActiveSetupProfile = "default";
             loaded.PreferredLanguage = LocalizationService.NormalizeCode(loaded.PreferredLanguage);
             if (string.IsNullOrWhiteSpace(loaded.PluginInstallSource))
                 loaded.PluginInstallSource = "smart";

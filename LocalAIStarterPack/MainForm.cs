@@ -124,7 +124,6 @@ public sealed partial class MainForm : Form
     private readonly StudioSidebarControl _studioSidebar;
     private readonly Panel _titleBar;
     private readonly WindowsCaptionButtonsControl _winCaption;
-    private readonly AppleButton _btnTheme;
     private readonly AppleButton _btnRefresh;
     private readonly AppleButton _btnUpdate;
 
@@ -267,23 +266,6 @@ public sealed partial class MainForm : Form
         };
         _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware");
         _titleBar.Controls.Add(_btnRefresh);
-
-        _btnTheme = new AppleButton
-        {
-            Text = AppleTheme.Current.IsDark ? "☀ Light" : "☾ Dark",
-            Variant = AppleButtonVariant.Subtle,
-            CornerRadius = 6f,
-            FontSizePt = 7.9f,
-            Size = new Size(62, 24),
-            Location = new Point(_btnRefresh.Left - 66, 6),
-        };
-        _btnTheme.Click += (_, _) =>
-        {
-            AppleTheme.Toggle();
-            _prefs.PreferDarkTheme = AppleTheme.Current.IsDark;
-            UserPrefsService.Save(_prefs);
-        };
-        _titleBar.Controls.Add(_btnTheme);
 
         _btnUpdate = new AppleButton
         {
@@ -950,8 +932,7 @@ public sealed partial class MainForm : Form
         _winCaption.Location = new Point(mainW - _winCaption.Width, 0);
         _winCaption.Height = TitleBarHeight;
         _btnRefresh.Location = new Point(_winCaption.Left - 34, 6);
-        _btnTheme.Location = new Point(_btnRefresh.Left - _btnTheme.Width - 6, 6);
-        _btnUpdate.Location = new Point(_btnTheme.Left - _btnUpdate.Width - 8, 6);
+        _btnUpdate.Location = new Point(_btnRefresh.Left - _btnUpdate.Width - 8, 6);
 
         // Inset rounded canvas host
         int canvasH = Math.Max(220, midH - TitleBarHeight);
@@ -1005,9 +986,6 @@ public sealed partial class MainForm : Form
         _titleBar.BackColor = p.ShellBackground;
         _bottomBar.BackColor = p.ShellBackground;
         _contentHost.BackColor = p.CanvasBackground;
-        _btnTheme.Text = p.IsDark
-            ? LocalizationService.T("theme.light_btn", "☀ Light")
-            : LocalizationService.T("theme.dark_btn", "☾ Dark");
 
         if (IsHandleCreated)
             DwmHelper.ApplyModernBorderWindow(Handle, p.IsDark, p.WindowBorder);
@@ -2221,34 +2199,34 @@ public sealed partial class MainForm : Form
         {
             case 0:
                 _statusBanner.ShowMessage(
-                    $"LIME Hub Ready • {_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM, {_hardware.TotalRamGb:0.#} GB RAM) • {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} plugins • {_mcpSnap.ActiveCount} MCPs",
+                    $"Ready • {(_prefs.ActiveSetupProfile == "max-speed" ? "Max Speed" : "Default")} • {_hardware.PrimaryGpu.Name} • {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} plugins",
                     AppleBadgeTone.Green);
                 break;
             case 1:
                 _statusBanner.ShowMessage(
                     _pluginsSubTabIndex == 1
-                        ? $"DSH Plugin Hub • {(_pluginHubLoaded ? $"{_pluginHubEntries.Count:N0} community plugins indexed" : "Connecting to api.dsh-plugin.org…")}"
-                        : $"DeepSeek Harness {_dshSnap.DshHostVersion ?? "Not Installed"} • Toggle freely & press Apply & Save",
+                        ? $"DSH Plugin Hub • {(_pluginHubLoaded ? $"{_pluginHubEntries.Count:N0} community plugins" : "Connecting…")}"
+                        : $"DSH v{_dshSnap.DshHostVersion ?? "?"} • Toggle freely & press Apply & Save",
                     AppleBadgeTone.Blue);
                 break;
             case 2:
                 _statusBanner.ShowMessage(
-                    $"Skills Hub • {_installedSkills.Count} installed skill{(_installedSkills.Count == 1 ? "" : "s")} • Browse skills.sh or create your own SKILL.md",
+                    $"Skills Hub • {_installedSkills.Count} installed skill{(_installedSkills.Count == 1 ? "" : "s")}",
                     AppleBadgeTone.Green);
                 break;
             case 3:
                 _statusBanner.ShowMessage(
-                    $"MCP Servers • {_mcpSnap.ActiveCount} active • Toggle MCPs freely, press Apply & Save to auto-install prerequisites & restart DSH",
+                    $"MCP Servers • {_mcpSnap.ActiveCount} active • Press Apply & Save to apply changes",
                     AppleBadgeTone.Blue);
                 break;
             case 4:
                 ShowStrataDefaultBanner();
                 break;
             case 5:
-                _statusBanner.ShowMessage($"Hardware Tier: {_hardware.TierLabel} • {_hardware.RecommendedPoolWorkers} workers • {_hardware.RecommendedVramReserveMib} MiB reserve", AppleBadgeTone.Blue);
+                _statusBanner.ShowMessage($"{_hardware.TierLabel} • {_hardware.RecommendedPoolWorkers} workers • {_hardware.RecommendedVramReserveMib} MiB reserve", AppleBadgeTone.Blue);
                 break;
             default:
-                _statusBanner.ShowMessage($"LIME Hub v{AppUpdateService.CurrentVersion} • Language: {(_prefs.PreferredLanguage == LocalizationService.SystemCode ? $"System Default ({LocalizationService.SystemLanguageDisplayName()})" : _prefs.PreferredLanguage.ToUpperInvariant())} • synklein/LIME-Hub", AppleBadgeTone.Green);
+                _statusBanner.ShowMessage($"LIME Hub v{AppUpdateService.CurrentVersion} • synklein/LIME-Hub", AppleBadgeTone.Green);
                 break;
         }
     }
@@ -2457,9 +2435,6 @@ public sealed partial class MainForm : Form
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         if (IsDisposed) return;
-        _btnTheme.Text = AppleTheme.Current.IsDark
-            ? LocalizationService.T("theme.light_btn", "☀ Light")
-            : LocalizationService.T("theme.dark_btn", "☾ Dark");
         _studioSidebar.Invalidate();
         RebuildActiveMainTab();
         UpdateBottomBar();

@@ -179,26 +179,18 @@ public sealed partial class MainForm
             DrawRowDividers = false,
         };
 
-        var inputHost = new Panel
+        var inputHost = new AppleRoundedInputPanel
         {
             Location = new Point(12, 8),
             Size = new Size(CardWidth - 224, 30),
-            BackColor = p.IsDark ? Color.FromArgb(30, 30, 34) : Color.FromArgb(242, 242, 247),
-        };
-        inputHost.Paint += (_, e) =>
-        {
-            using var pen = new Pen(p.CardBorder, 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, inputHost.Width - 1, inputHost.Height - 1);
+            CornerRadius = 9f,
         };
 
         _mcpSearchBox = new TextBox
         {
-            BorderStyle = BorderStyle.None,
-            Location = new Point(10, 6),
-            Size = new Size(inputHost.Width - 20, 20),
+            Location = new Point(11, 6),
+            Size = new Size(inputHost.Width - 22, 20),
             Font = AppleTheme.MakeFont(8.8f),
-            BackColor = inputHost.BackColor,
-            ForeColor = p.TextPrimary,
             Text = _mcpSearchQuery,
             PlaceholderText = "Search MCP Hub (e.g. filesystem, github, git, sqlite, memory, browser, fetch)…",
         };
@@ -211,7 +203,7 @@ public sealed partial class MainForm
                 RebuildActiveMainTab();
             }
         };
-        inputHost.Controls.Add(_mcpSearchBox);
+        inputHost.AttachTextBox(_mcpSearchBox);
         searchCard.Controls.Add(inputHost);
 
         var btnSearch = new AppleButton

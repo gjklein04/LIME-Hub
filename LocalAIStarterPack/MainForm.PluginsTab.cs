@@ -120,26 +120,18 @@ public sealed partial class MainForm
             DrawRowDividers = false,
         };
 
-        var inputHost = new Panel
+        var inputHost = new AppleRoundedInputPanel
         {
             Location = new Point(12, 7),
             Size = new Size(CardWidth - 220, 30),
-            BackColor = p.IsDark ? Color.FromArgb(30, 30, 34) : Color.FromArgb(242, 242, 247),
-        };
-        inputHost.Paint += (_, e) =>
-        {
-            using var pen = new Pen(p.CardBorder, 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, inputHost.Width - 1, inputHost.Height - 1);
+            CornerRadius = 9f,
         };
 
         _customPluginInput = new TextBox
         {
-            BorderStyle = BorderStyle.None,
-            Location = new Point(9, 6),
-            Size = new Size(inputHost.Width - 18, 20),
+            Location = new Point(11, 6),
+            Size = new Size(inputHost.Width - 22, 20),
             Font = AppleTheme.MakeFont(8.7f),
-            BackColor = inputHost.BackColor,
-            ForeColor = p.TextPrimary,
             PlaceholderText = "Inject npm package (@org/pkg), github:user/repo, or drop .zip/.tgz here…",
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
@@ -151,7 +143,7 @@ public sealed partial class MainForm
                 await InjectCustomPluginWithUiAsync(_customPluginInput.Text);
             }
         };
-        inputHost.Controls.Add(_customPluginInput);
+        inputHost.AttachTextBox(_customPluginInput);
         injectorCard.Controls.Add(inputHost);
 
         var btnBrowse = new AppleButton
@@ -404,40 +396,40 @@ public sealed partial class MainForm
             DrawRowDividers = false,
         };
 
-        var inputHost = new Panel
+        var btnGo = new AppleButton
         {
-            Location = new Point(12, 8),
-            Size = new Size(CardWidth - 356, 30),
-            BackColor = p.IsDark ? Color.FromArgb(30, 30, 34) : Color.FromArgb(242, 242, 247),
+            Text = "Search",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 8f,
+            FontSizePt = 8.0f,
+            Size = new Size(70, 28),
+            Location = new Point(CardWidth - 82, 9),
+            Enabled = !_isBusy && !_pluginHubLoading,
         };
-        inputHost.Paint += (_, e) =>
+        btnGo.Click += (_, _) =>
         {
-            using var pen = new Pen(p.CardBorder, 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, inputHost.Width - 1, inputHost.Height - 1);
+            _pluginHubQuery = _hubSearchBox?.Text.Trim() ?? "";
+            RebuildActiveMainTab();
         };
+        filterCard.Controls.Add(btnGo);
 
-        _hubSearchBox = new TextBox
+        var btnVerified = new AppleButton
         {
-            BorderStyle = BorderStyle.None,
-            Location = new Point(10, 6),
-            Size = new Size(inputHost.Width - 20, 20),
-            Font = AppleTheme.MakeFont(8.7f),
-            BackColor = inputHost.BackColor,
-            ForeColor = p.TextPrimary,
-            Text = _pluginHubQuery,
-            PlaceholderText = "Search 7,900+ DSH Plugin Hub addons (theme, memory, sidebar, mcp, git, voice…)",
+            Text = _pluginHubVerifiedOnly ? "✓ Verified" : "Verified",
+            Variant = _pluginHubVerifiedOnly ? AppleButtonVariant.Success : AppleButtonVariant.Secondary,
+            CornerRadius = 8f,
+            FontSizePt = 7.9f,
+            Size = new Size(78, 28),
+            Location = new Point(btnGo.Left - 84, 9),
+            Enabled = !_isBusy,
         };
-        _hubSearchBox.KeyDown += (_, ke) =>
+        btnVerified.Click += (_, _) =>
         {
-            if (ke.KeyCode == Keys.Enter)
-            {
-                ke.SuppressKeyPress = true;
-                _pluginHubQuery = _hubSearchBox.Text.Trim();
-                RebuildActiveMainTab();
-            }
+            _pluginHubQuery = _hubSearchBox?.Text.Trim() ?? _pluginHubQuery;
+            _pluginHubVerifiedOnly = !_pluginHubVerifiedOnly;
+            RebuildActiveMainTab();
         };
-        inputHost.Controls.Add(_hubSearchBox);
-        filterCard.Controls.Add(inputHost);
+        filterCard.Controls.Add(btnVerified);
 
         var pillCat = new AppleOptionPill
         {
@@ -458,9 +450,9 @@ public sealed partial class MainForm
                 ("knowledge", "Knowledge"),
                 ("fun", "Fun"),
             ],
-            Location = new Point(inputHost.Right + 8, 11),
             Enabled = !_isBusy,
         };
+        pillCat.Location = new Point(btnVerified.Left - pillCat.Width - 6, 10);
         pillCat.ValueSelected += (_, val) =>
         {
             _pluginHubQuery = _hubSearchBox?.Text.Trim() ?? _pluginHubQuery;
@@ -469,40 +461,33 @@ public sealed partial class MainForm
         };
         filterCard.Controls.Add(pillCat);
 
-        var btnVerified = new AppleButton
+        int inputW = Math.Max(160, pillCat.Left - 20);
+        var inputHost = new AppleRoundedInputPanel
         {
-            Text = _pluginHubVerifiedOnly ? "✓ Verified" : "Verified",
-            Variant = _pluginHubVerifiedOnly ? AppleButtonVariant.Success : AppleButtonVariant.Secondary,
-            CornerRadius = 7f,
-            FontSizePt = 7.8f,
-            Size = new Size(74, 26),
-            Location = new Point(pillCat.Right + 6, 10),
-            Enabled = !_isBusy,
+            Location = new Point(12, 8),
+            Size = new Size(inputW, 30),
+            CornerRadius = 9f,
         };
-        btnVerified.Click += (_, _) =>
-        {
-            _pluginHubQuery = _hubSearchBox?.Text.Trim() ?? _pluginHubQuery;
-            _pluginHubVerifiedOnly = !_pluginHubVerifiedOnly;
-            RebuildActiveMainTab();
-        };
-        filterCard.Controls.Add(btnVerified);
 
-        var btnGo = new AppleButton
+        _hubSearchBox = new TextBox
         {
-            Text = "Search",
-            Variant = AppleButtonVariant.Primary,
-            CornerRadius = 7f,
-            FontSizePt = 8.0f,
-            Size = new Size(64, 26),
-            Location = new Point(CardWidth - 76, 10),
-            Enabled = !_isBusy && !_pluginHubLoading,
+            Location = new Point(11, 6),
+            Size = new Size(inputW - 22, 20),
+            Font = AppleTheme.MakeFont(8.7f),
+            Text = _pluginHubQuery,
+            PlaceholderText = "Search 7,900+ DSH Plugin Hub addons (theme, memory, sidebar, mcp, git, voice…)",
         };
-        btnGo.Click += (_, _) =>
+        _hubSearchBox.KeyDown += (_, ke) =>
         {
-            _pluginHubQuery = _hubSearchBox?.Text.Trim() ?? "";
-            RebuildActiveMainTab();
+            if (ke.KeyCode == Keys.Enter)
+            {
+                ke.SuppressKeyPress = true;
+                _pluginHubQuery = _hubSearchBox.Text.Trim();
+                RebuildActiveMainTab();
+            }
         };
-        filterCard.Controls.Add(btnGo);
+        inputHost.AttachTextBox(_hubSearchBox);
+        filterCard.Controls.Add(inputHost);
 
         _contentHost.Controls.Add(filterCard);
         y = filterCard.Bottom + 8;

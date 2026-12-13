@@ -73,6 +73,25 @@ public static class DwmHelper
         }
     }
 
+    public static void ApplyRoundedPopup(IntPtr hwnd, bool isDark, Color borderColor)
+    {
+        try
+        {
+            int dark = isDark ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+
+            int corner = DWMWCP_ROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+
+            int colorRef = borderColor.R | (borderColor.G << 8) | (borderColor.B << 16);
+            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref colorRef, sizeof(int));
+        }
+        catch
+        {
+            // Safely ignored on older Windows builds
+        }
+    }
+
     public static void BeginWindowDrag(IntPtr hwnd)
     {
         ReleaseCapture();

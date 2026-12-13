@@ -467,15 +467,13 @@ public sealed class InlineMcpHub : Panel
         _header.Controls.Add(btnClose);
         Controls.Add(_header);
 
-        _searchCard = new AppleCardPanel { Location = new Point(0, 64), Size = new Size(Width, 44), DrawRowDividers = false };
+        _searchCard = new AppleCardPanel { Location = new Point(0, 64), Size = new Size(Width, 46), DrawRowDividers = false };
+        var searchWrap = new AppleRoundedInputPanel { Location = new Point(10, 8), Size = new Size(Width - 146, 30), CornerRadius = 9f };
         _search = new TextBox
         {
-            BorderStyle = BorderStyle.None,
-            Location = new Point(14, 12),
-            Size = new Size(Width - 160, 20),
-            Font = AppleTheme.MakeFont(9.0f),
-            BackColor = p.CardBackground,
-            ForeColor = p.TextPrimary,
+            Location = new Point(11, 6),
+            Size = new Size(searchWrap.Width - 22, 20),
+            Font = AppleTheme.MakeFont(8.8f),
             PlaceholderText = "Search MCP servers (github, filesystem, browser, sqlite, memory…)",
         };
         _search.TextChanged += (_, _) =>
@@ -483,7 +481,8 @@ public sealed class InlineMcpHub : Panel
             _query = _search.Text.Trim();
             if (_detail is null) RenderCatalog();
         };
-        _searchCard.Controls.Add(_search);
+        searchWrap.AttachTextBox(_search);
+        _searchCard.Controls.Add(searchWrap);
 
         _btnRefresh = new AppleButton
         {

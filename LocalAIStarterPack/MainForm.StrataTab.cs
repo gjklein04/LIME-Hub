@@ -1394,36 +1394,39 @@ public sealed partial class MainForm
     private void ShowStrataModelSwitcherMenu(Control anchor)
     {
         if (_isBusy) return;
-        var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false, Font = AppleTheme.MakeFont(8.8f) };
-
-        if (_strataSnap.Models.Count > 0)
+        ApplePopupHelper.ToggleMenu(anchor, () =>
         {
-            foreach (var m in _strataSnap.Models)
+            var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false, Font = AppleTheme.MakeFont(8.8f) };
+
+            if (_strataSnap.Models.Count > 0)
             {
-                var captured = m;
-                bool selected = _activeModel is { IsVirtualCatalogProfile: false } && _activeModel.FilePath.Equals(m.FilePath, StringComparison.OrdinalIgnoreCase);
-                int active = _strataService.CountActiveSupportedFeatures(m, m.CurrentState);
-                var item = new ToolStripMenuItem($"{(selected ? "✓  " : "     ")}{m.DisplayName} ({m.QuantTag})  —  {active} on{(m.IsCurrentlyLoaded ? "  ● LOADED" : "")}");
-                item.Click += (_, _) => SelectStrataModel(captured);
+                foreach (var m in _strataSnap.Models)
+                {
+                    var captured = m;
+                    bool selected = _activeModel is { IsVirtualCatalogProfile: false } && _activeModel.FilePath.Equals(m.FilePath, StringComparison.OrdinalIgnoreCase);
+                    int active = _strataService.CountActiveSupportedFeatures(m, m.CurrentState);
+                    var item = new ToolStripMenuItem($"{(selected ? "✓  " : "     ")}{m.DisplayName} ({m.QuantTag})  —  {active} on{(m.IsCurrentlyLoaded ? "  ● LOADED" : "")}");
+                    item.Click += (_, _) => SelectStrataModel(captured);
+                    menu.Items.Add(item);
+                }
+                menu.Items.Add(new ToolStripSeparator());
+            }
+
+            foreach (var entry in StrataService.AllStrataModelCatalog.Where(c => !_strataSnap.Models.Any(m => StrataService.CatalogKeyForFamily(m).Equals(c.CatalogKey, StringComparison.OrdinalIgnoreCase))))
+            {
+                var capturedEntry = entry;
+                bool selected = _activeModel is { IsVirtualCatalogProfile: true } && _activeModel.CatalogKey.Equals(entry.CatalogKey, StringComparison.OrdinalIgnoreCase);
+                var item = new ToolStripMenuItem($"{(selected ? "✓  " : "     ")}{entry.DisplayName}  (Catalog Preset)");
+                item.Click += (_, _) =>
+                {
+                    _prefs.SavedCatalogPresets.TryGetValue(capturedEntry.CatalogKey, out var saved);
+                    SelectStrataModel(_strataService.CreateVirtualCatalogModel(capturedEntry, saved));
+                };
                 menu.Items.Add(item);
             }
-            menu.Items.Add(new ToolStripSeparator());
-        }
 
-        foreach (var entry in StrataService.AllStrataModelCatalog.Where(c => !_strataSnap.Models.Any(m => StrataService.CatalogKeyForFamily(m).Equals(c.CatalogKey, StringComparison.OrdinalIgnoreCase))))
-        {
-            var capturedEntry = entry;
-            bool selected = _activeModel is { IsVirtualCatalogProfile: true } && _activeModel.CatalogKey.Equals(entry.CatalogKey, StringComparison.OrdinalIgnoreCase);
-            var item = new ToolStripMenuItem($"{(selected ? "✓  " : "     ")}{entry.DisplayName}  (Catalog Preset)");
-            item.Click += (_, _) =>
-            {
-                _prefs.SavedCatalogPresets.TryGetValue(capturedEntry.CatalogKey, out var saved);
-                SelectStrataModel(_strataService.CreateVirtualCatalogModel(capturedEntry, saved));
-            };
-            menu.Items.Add(item);
-        }
-
-        menu.Show(anchor, new Point(0, anchor.Height + 4));
+            return menu;
+        });
     }
 
     private async Task PickVectorForActiveModelAsync()

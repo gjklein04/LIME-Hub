@@ -1257,7 +1257,131 @@ public sealed class AppleSegmentedControl : Control
 }
 
 /// <summary>
-/// Sleek compact inline selector pill with popup menu.
+/// Shared helper for toggle-to-close rounded dropdown menus.
+/// Clicking an open dropdown's trigger button closes it instead of immediately reopening it.
+/// </summary>
+public static class ApplePopupHelper
+{
+    private static ContextMenuStrip? _activeMenu;
+    private static Control? _activeAnchor;
+    private static Control? _lastClosedAnchor;
+    private static DateTime _lastClosedUtc = DateTime.MinValue;
+
+    public static bool IsOpenFor(Control anchor) =>
+        _activeMenu is { IsDisposed: false, Visible: true } && ReferenceEquals(_activeAnchor, anchor);
+
+    public static void ToggleMenu(Control anchor, Func<ContextMenuStrip> createMenu, Point? offset = null)
+    {
+        if (IsOpenFor(anchor))
+        {
+            _activeMenu?.Close(ToolStripDropDownCloseReason.AppClicked);
+            return;
+        }
+
+        // WinForms auto-closes the ContextMenuStrip on MouseDown right before MouseUp/Click fires on the anchor.
+        // Swallow that immediate reopen so clicking the same dropdown trigger twice cleanly toggles it closed.
+        if (ReferenceEquals(_lastClosedAnchor, anchor) &&
+            (DateTime.UtcNow - _lastClosedUtc).TotalMilliseconds < 320)
+        {
+            _lastClosedAnchor = null;
+            return;
+        }
+
+        var menu = createMenu();
+        menu.Padding = new Padding(4, 5, 4, 5);
+        menu.Opening += (_, _) =>
+        {
+            var p = AppleTheme.Current;
+            DwmHelper.ApplyRoundedPopup(menu.Handle, p.IsDark, p.CardBorder);
+        };
+        menu.Opened += (_, _) =>
+        {
+            var p = AppleTheme.Current;
+            DwmHelper.ApplyRoundedPopup(menu.Handle, p.IsDark, p.CardBorder);
+            anchor.Invalidate();
+        };
+        menu.Closed += (_, _) =>
+        {
+            _lastClosedAnchor = anchor;
+            _lastClosedUtc = DateTime.UtcNow;
+            if (ReferenceEquals(_activeMenu, menu))
+            {
+                _activeMenu = null;
+                _activeAnchor = null;
+            }
+            if (!anchor.IsDisposed) anchor.Invalidate();
+        };
+
+        _activeMenu = menu;
+        _activeAnchor = anchor;
+        menu.Show(anchor, offset ?? new Point(0, anchor.Height + 4));
+    }
+}
+
+/// <summary>
+/// Smooth antialiased rounded input container with automatic Lime focus highlight for WinForms TextBoxes.
+/// </summary>
+public sealed class AppleRoundedInputPanel : Panel
+{
+    private bool _focused;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public float CornerRadius { get; set; } = 9f;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color FillColor { get; set; } = Color.Empty;
+
+    public AppleRoundedInputPanel()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.UserPaint |
+            ControlStyles.ResizeRedraw |
+            ControlStyles.SupportsTransparentBackColor,
+            true);
+        BackColor = Color.Transparent;
+    }
+
+    public Color EffectiveFillColor
+    {
+        get
+        {
+            if (FillColor != Color.Empty) return FillColor;
+            var p = AppleTheme.Current;
+            return p.IsDark ? Color.FromArgb(24, 25, 30) : Color.FromArgb(244, 245, 249);
+        }
+    }
+
+    public void AttachTextBox(TextBox tb)
+    {
+        tb.BorderStyle = BorderStyle.None;
+        tb.BackColor = EffectiveFillColor;
+        tb.ForeColor = AppleTheme.Current.TextPrimary;
+        tb.GotFocus += (_, _) => { _focused = true; Invalidate(); };
+        tb.LostFocus += (_, _) => { _focused = false; Invalidate(); };
+        Controls.Add(tb);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var p = AppleTheme.Current;
+
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using var path = AppleTheme.RoundedRect(rect, CornerRadius);
+        using (var bg = new SolidBrush(EffectiveFillColor))
+            g.FillPath(bg, path);
+
+        Color border = _focused ? p.AccentBlue : p.CardBorder;
+        using (var pen = new Pen(border, _focused ? 1.35f : 1f))
+            g.DrawPath(pen, path);
+    }
+}
+
+/// <summary>
+/// Sleek rounded inline dropdown selector pill with toggle-to-close popup menu.
 /// </summary>
 public sealed class AppleOptionPill : Control
 {
@@ -1280,7 +1404,7 @@ public sealed class AppleOptionPill : Control
             ControlStyles.Selectable,
             true);
         BackColor = Color.Transparent;
-        Height = 24;
+        Height = 26;
         Cursor = Cursors.Hand;
     }
 
@@ -1314,9 +1438,9 @@ public sealed class AppleOptionPill : Control
 
     private void AutoResizeWidth()
     {
-        using var font = AppleTheme.MakeFont(8.0f, FontStyle.Bold);
+        using var font = AppleTheme.MakeFont(8.2f, FontStyle.Bold);
         var sz = TextRenderer.MeasureText(CurrentDisplayText(), font, Size.Empty, TextFormatFlags.NoPadding);
-        Width = Math.Max(64, sz.Width + 18);
+        Width = Math.Max(74, sz.Width + 28);
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -1340,30 +1464,33 @@ public sealed class AppleOptionPill : Control
 
     private void ShowPopupMenu()
     {
-        var menu = new ContextMenuStrip
+        ApplePopupHelper.ToggleMenu(this, () =>
         {
-            Renderer = new AppleMenuRenderer(),
-            ShowImageMargin = false,
-            Font = AppleTheme.MakeFont(8.6f),
-        };
-
-        foreach (var opt in _options)
-        {
-            string val = opt.Value;
-            bool isSel = val.Equals(_selectedValue, StringComparison.OrdinalIgnoreCase);
-            var item = new ToolStripMenuItem($"{(isSel ? "✓  " : "     ")}{opt.Display}");
-            item.Click += (_, _) =>
+            var menu = new ContextMenuStrip
             {
-                if (!val.Equals(_selectedValue, StringComparison.OrdinalIgnoreCase))
-                {
-                    SelectedValue = val;
-                    ValueSelected?.Invoke(this, val);
-                }
+                Renderer = new AppleMenuRenderer(),
+                ShowImageMargin = false,
+                Font = AppleTheme.MakeFont(8.6f),
             };
-            menu.Items.Add(item);
-        }
 
-        menu.Show(this, new Point(0, Height + 3));
+            foreach (var opt in _options)
+            {
+                string val = opt.Value;
+                bool isSel = val.Equals(_selectedValue, StringComparison.OrdinalIgnoreCase);
+                var item = new ToolStripMenuItem($"{(isSel ? "✓  " : "     ")}{opt.Display}");
+                item.Click += (_, _) =>
+                {
+                    if (!val.Equals(_selectedValue, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SelectedValue = val;
+                        ValueSelected?.Invoke(this, val);
+                    }
+                };
+                menu.Items.Add(item);
+            }
+
+            return menu;
+        });
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1373,9 +1500,10 @@ public sealed class AppleOptionPill : Control
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var p = AppleTheme.Current;
 
+        bool isOpen = ApplePopupHelper.IsOpenFor(this);
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        Color bg = _pressed ? p.ButtonSecondaryPressed : (_hovered ? p.ButtonSecondaryHover : p.ButtonSecondaryBg);
-        Color border = _hovered && Enabled ? p.AccentBlue : p.ButtonSecondaryBorder;
+        Color bg = _pressed || isOpen ? p.ButtonSecondaryPressed : (_hovered ? p.ButtonSecondaryHover : p.ButtonSecondaryBg);
+        Color border = (_hovered || isOpen) && Enabled ? p.AccentBlue : p.ButtonSecondaryBorder;
         Color fg = Enabled ? p.TextPrimary : p.TextTertiary;
 
         if (!Enabled)
@@ -1384,17 +1512,17 @@ public sealed class AppleOptionPill : Control
             border = AppleTheme.WithAlpha(border, 80);
         }
 
-        using (var path = AppleTheme.RoundedRect(rect, 6.5f))
+        using (var path = AppleTheme.RoundedRect(rect, 9f))
         {
             using var b = new SolidBrush(bg);
             g.FillPath(b, path);
-            using var pen = new Pen(border, 1f);
+            using var pen = new Pen(border, isOpen ? 1.3f : 1f);
             g.DrawPath(pen, path);
         }
 
-        using var font = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
+        using var font = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
         TextRenderer.DrawText(g, CurrentDisplayText(), font, ClientRectangle, fg,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 }
 
@@ -2209,9 +2337,12 @@ public sealed class AppleMenuRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
     {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
         var p = AppleTheme.Current;
+        using var path = AppleTheme.RoundedRect(new RectangleF(0.5f, 0.5f, e.AffectedBounds.Width - 1.5f, e.AffectedBounds.Height - 1.5f), 8f);
         using var pen = new Pen(p.CardBorder, 1f);
-        e.Graphics.DrawRectangle(pen, 0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+        g.DrawPath(pen, path);
     }
 
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
@@ -2220,7 +2351,7 @@ public sealed class AppleMenuRenderer : ToolStripProfessionalRenderer
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new RectangleF(4, 1, e.Item.Width - 8, e.Item.Height - 2);
-        using var path = AppleTheme.RoundedRect(rect, 6f);
+        using var path = AppleTheme.RoundedRect(rect, 7f);
         using var b = new SolidBrush(AppleTheme.Current.AccentBlue);
         g.FillPath(b, path);
     }

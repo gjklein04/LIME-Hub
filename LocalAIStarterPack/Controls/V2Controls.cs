@@ -314,27 +314,22 @@ public sealed class CommandPaletteDialog : Form
         var p = AppleTheme.Current;
         BackColor = p.WindowBackground;
 
-        var header = new Panel { Location = new Point(12, 12), Size = new Size(Width - 24, 38), BackColor = p.CardBackground };
+        var header = new AppleRoundedInputPanel { Location = new Point(12, 12), Size = new Size(Width - 24, 38), CornerRadius = 10f, FillColor = p.CardBackground };
         header.Paint += (_, e) =>
         {
-            using var pen = new Pen(p.AccentBlue, 1.2f);
-            e.Graphics.DrawRectangle(pen, 0, 0, header.Width - 1, header.Height - 1);
-            VectorIcons.Draw(e.Graphics, VectorIconKind.Sparkles, new RectangleF(10, 11, 16, 16), p.AccentBlue, 1.6f);
+            VectorIcons.Draw(e.Graphics, VectorIconKind.Sparkles, new RectangleF(11, 11, 16, 16), p.AccentBlue, 1.6f);
         };
 
         _input = new TextBox
         {
-            BorderStyle = BorderStyle.None,
-            Location = new Point(34, 9),
-            Size = new Size(header.Width - 46, 22),
+            Location = new Point(35, 9),
+            Size = new Size(header.Width - 48, 22),
             Font = AppleTheme.MakeFont(10.0f),
-            BackColor = p.CardBackground,
-            ForeColor = p.TextPrimary,
             PlaceholderText = "Type a command, tab, preset, plugin, or MCP server… (Esc to close)",
         };
         _input.TextChanged += (_, _) => FilterList();
         _input.KeyDown += Input_KeyDown;
-        header.Controls.Add(_input);
+        header.AttachTextBox(_input);
         Controls.Add(header);
 
         _list = new ListBox
@@ -548,16 +543,16 @@ public sealed class LimeThemeCustomizerDialog : Form
         };
         Controls.Add(lblWord);
 
+        var wrapWord = new AppleRoundedInputPanel { Location = new Point(20, 182), Size = new Size(450, 30), CornerRadius = 9f, FillColor = p.CardBackground };
         _txtWordmark = new TextBox
         {
-            Location = new Point(20, 184),
-            Size = new Size(450, 24),
+            Location = new Point(10, 6),
+            Size = new Size(430, 20),
             Font = AppleTheme.MakeFont(8.8f),
-            BackColor = p.CardBackground,
-            ForeColor = p.TextPrimary,
             PlaceholderText = "e.g. LIME, LOCAL AI, STUDIO...",
         };
-        Controls.Add(_txtWordmark);
+        wrapWord.AttachTextBox(_txtWordmark);
+        Controls.Add(wrapWord);
 
         var lblLogo = new Label
         {
@@ -570,16 +565,16 @@ public sealed class LimeThemeCustomizerDialog : Form
         };
         Controls.Add(lblLogo);
 
+        var wrapLogo = new AppleRoundedInputPanel { Location = new Point(20, 236), Size = new Size(358, 30), CornerRadius = 9f, FillColor = p.CardBackground };
         _txtLogo = new TextBox
         {
-            Location = new Point(20, 238),
-            Size = new Size(358, 24),
+            Location = new Point(10, 6),
+            Size = new Size(338, 20),
             Font = AppleTheme.MakeFont(8.4f),
-            BackColor = p.CardBackground,
-            ForeColor = p.TextPrimary,
             PlaceholderText = "Optional path to a .png or .svg logo...",
         };
-        Controls.Add(_txtLogo);
+        wrapLogo.AttachTextBox(_txtLogo);
+        Controls.Add(wrapLogo);
 
         var btnBrowse = new AppleButton
         {

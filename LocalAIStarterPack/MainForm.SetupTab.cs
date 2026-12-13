@@ -72,34 +72,47 @@ public sealed partial class MainForm
         scroll.Controls.Add(_setupHeroMetrics);
         y = _setupHeroMetrics.Bottom + 16;
 
-        // 2. Offline Mode toggle (homescreen) — blocks all internet access.
-        var offlineCard = new AppleCardPanel
+        // 2. Built-in Profile Selector (ONLY on Setup tab: Default vs Max Speed)
+        bool isMaxSpeedProfile = string.Equals(_prefs.ActiveSetupProfile, "max-speed", StringComparison.OrdinalIgnoreCase);
+        var profileCard = new AppleCardPanel
         {
             Location = new Point(0, y),
-            Size = new Size(w, 58),
+            Size = new Size(w, 60),
             DrawRowDividers = false,
         };
-        var cbOffline = new AppleCheckBox
+        var pillProfileMode = new LimePillGroupControl
         {
-            Location = new Point(4, 3),
-            Size = new Size(w - 8, 52),
-            Title = "Offline Mode — block all internet access",
-            Subtitle = NetworkGuard.OfflineMode
-                ? "ON — pauses LIME Hub release checks, online hubs, and internet-using DSH plugins (Plugin Hub, Pocket, Free Web Search)."
-                : "OFF — LIME Hub may check releases and load online hubs; Wi-Fi plugins can connect.",
-            BadgeText = NetworkGuard.OfflineMode ? "ON" : "OFF",
-            BadgeTone = NetworkGuard.OfflineMode ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+            Items = ["Default", "Max Speed"],
+            SelectedIndex = isMaxSpeedProfile ? 1 : 0,
+            Size = new Size(216, 32),
+            Location = new Point(w - 230, 14),
             Enabled = !_isBusy,
         };
-        cbOffline.SetCheckedSilent(NetworkGuard.OfflineMode);
-        cbOffline.CheckedChanged += async (_, _) =>
+        pillProfileMode.ItemClicked += async (_, idx) =>
         {
-            if (_suppressEvents || _isBusy) return;
-            await SetOfflineModeAsync(cbOffline.Checked);
+            bool wantMax = idx == 1;
+            if (wantMax == isMaxSpeedProfile) return;
+            await SwitchBuiltInSetupProfileAsync(wantMax);
         };
-        offlineCard.Controls.Add(cbOffline);
-        scroll.Controls.Add(offlineCard);
-        y = offlineCard.Bottom + 10;
+        profileCard.Controls.Add(pillProfileMode);
+        profileCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            int maxW = Math.Max(140, pillProfileMode.Left - 24);
+            using var tf = AppleTheme.MakeFont(9.4f, FontStyle.Bold);
+            using var sf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "Profile", tf, new Rectangle(16, 9, maxW, 20), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            string desc = isMaxSpeedProfile
+                ? "Max Speed — Strata Max Speed ON, token-slowing DSH plugins disabled."
+                : "Default — All shipped plugins enabled with your saved Strata settings.";
+            TextRenderer.DrawText(g, desc, sf, new Rectangle(16, 31, maxW, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        scroll.Controls.Add(profileCard);
+        y = profileCard.Bottom + 12;
 
         // 3. LIME Hub self-update card — only when a newer release exists.
         if (_limeUpdate is { } update)
@@ -422,112 +435,9 @@ public sealed partial class MainForm
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
         scroll.Controls.Add(optCard);
-        y = optCard.Bottom + 14;
+        y = optCard.Bottom + 12;
 
-        // 7. v2.0 Quality-of-Life Toolkit: Doctor Health Check, Profile Sharing (.limeprofile.zip), Shortcuts & System Tray
-        var lblTools = CreateSectionLabel("STACK DOCTOR, PROFILE SHARING & WINDOWS SHORTCUTS", 520);
-        lblTools.Location = new Point(6, y);
-        scroll.Controls.Add(lblTools);
-        y += 22;
-
-        var toolsCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(w, 102),
-            DrawRowDividers = true,
-            DividerLeftInset = 14,
-        };
-
-        // Top row of action buttons
-        int bx = 14;
-        var btnDoctor = new AppleButton
-        {
-            Text = "🛡 Run Doctor",
-            Variant = AppleButtonVariant.Success,
-            CornerRadius = 7.5f,
-            FontSizePt = 8.0f,
-            Size = new Size(124, 30),
-            Location = new Point(bx, 11),
-            Enabled = !_isBusy,
-        };
-        btnDoctor.Click += async (_, _) => await RunDoctorCheckAsync();
-        toolsCard.Controls.Add(btnDoctor);
-        bx = btnDoctor.Right + 8;
-
-        var btnExportProfile = new AppleButton
-        {
-            Text = "↓ Export Setup",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 7.5f,
-            FontSizePt = 8.0f,
-            Size = new Size(128, 30),
-            Location = new Point(bx, 11),
-            Enabled = !_isBusy,
-        };
-        btnExportProfile.Click += (_, _) => ExportProfileBundleWithUi();
-        toolsCard.Controls.Add(btnExportProfile);
-        bx = btnExportProfile.Right + 8;
-
-        var btnImportProfile = new AppleButton
-        {
-            Text = "⬆ Import Setup",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 7.5f,
-            FontSizePt = 8.0f,
-            Size = new Size(130, 30),
-            Location = new Point(bx, 11),
-            Enabled = !_isBusy,
-        };
-        btnImportProfile.Click += (_, _) => ImportProfileBundleWithUi();
-        toolsCard.Controls.Add(btnImportProfile);
-        bx = btnImportProfile.Right + 8;
-
-        var btnShortcuts = new AppleButton
-        {
-            Text = "✦ Create Shortcuts",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 7.5f,
-            FontSizePt = 8.0f,
-            Size = new Size(146, 30),
-            Location = new Point(bx, 11),
-            Enabled = !_isBusy,
-        };
-        btnShortcuts.Click += (_, _) =>
-        {
-            var res = ProfileBundleService.CreateWindowsShortcuts(desktop: true, startMenu: true);
-            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-        };
-        toolsCard.Controls.Add(btnShortcuts);
-
-        // Bottom row: Minimize to System Tray toggle
-        var cbTray = new AppleCheckBox
-        {
-            Location = new Point(4, 52),
-            Size = new Size(w - 8, 44),
-            Title = "Minimize to System Tray",
-            Subtitle = "Keeps LIME Hub tucked in the Windows taskbar tray with quick Launch Stack & Restart actions.",
-            BadgeText = _prefs.MinimizeToTray ? "ON" : "OFF",
-            BadgeTone = _prefs.MinimizeToTray ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
-            Enabled = !_isBusy,
-        };
-        cbTray.SetCheckedSilent(_prefs.MinimizeToTray);
-        cbTray.CheckedChanged += (_, _) =>
-        {
-            if (_suppressEvents) return;
-            _prefs.MinimizeToTray = cbTray.Checked;
-            UserPrefsService.Save(_prefs);
-            _trayIcon.Visible = _prefs.MinimizeToTray;
-            RebuildActiveMainTab();
-            _statusBanner.ShowMessage(_prefs.MinimizeToTray
-                ? "Minimize to System Tray enabled — clicking Minimize now tucks LIME Hub in the tray."
-                : "Minimize to System Tray disabled.", AppleBadgeTone.Blue);
-        };
-        toolsCard.Controls.Add(cbTray);
-
-        scroll.Controls.Add(toolsCard);
-        y = toolsCard.Bottom + 12;
-
-        // 8. Inline Doctor Diagnostics Results Card (shown after pressing Run Doctor)
+        // 7. Inline Doctor Diagnostics Results Card (shown after pressing Run Doctor in bottom bar)
         if (_doctorResults is { Count: > 0 } checks)
         {
             int dRowH = 48;
@@ -1015,59 +925,209 @@ public sealed partial class MainForm
         }
     }
 
+    // Plugins that stay enabled in Max Speed because they add zero prompt/tool/hook latency.
+    private static readonly HashSet<string> ZeroOverheadSpeedPlugins = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dsh-lime-style",
+    };
+
+    private async Task SwitchBuiltInSetupProfileAsync(bool enableMaxSpeed)
+    {
+        if (_isBusy) return;
+
+        string targetName = enableMaxSpeed ? "Max Speed" : "Default";
+        var dshBundles = _dshSnap.Plugins
+            .Where(p => p.IsInstalled && p.Kind != DshPluginKind.NativeFastsh)
+            .ToList();
+
+        var toDisable = enableMaxSpeed
+            ? dshBundles.Where(p => p.IsEnabled && !ZeroOverheadSpeedPlugins.Contains(p.PackageName)).ToList()
+            : [];
+        var toEnable = !enableMaxSpeed
+            ? dshBundles.Where(p => !p.IsEnabled).ToList()
+            : [];
+
+        var summary = new List<string>();
+        if (enableMaxSpeed)
+        {
+            summary.Add($"Strata → Enable Max Speed tweaks across {_strataSnap.Models.Count} installed model(s)");
+            summary.Add(toDisable.Count > 0
+                ? $"DeepSeek Harness → Disable {toDisable.Count} plugin(s) that add prompt/tool/hook overhead (keeps LIME Style UI)"
+                : "DeepSeek Harness → Token-slowing plugins already disabled");
+        }
+        else
+        {
+            summary.Add("Strata → Restore saved Default model settings");
+            summary.Add(toEnable.Count > 0
+                ? $"DeepSeek Harness → Re-enable all {toEnable.Count} shipped plugin(s)"
+                : "DeepSeek Harness → All shipped plugins already enabled");
+        }
+
+        if (!ConfirmApplyAndRestart(
+            $"Switch to {targetName} Profile",
+            summary,
+            affectsStrata: _strataSnap.Models.Count > 0,
+            affectsDsh: toDisable.Count > 0 || toEnable.Count > 0,
+            confirmButtonText: $"Apply {targetName}"))
+        {
+            RebuildActiveMainTab();
+            return;
+        }
+
+        SetBusy(true, $"Applying {targetName} profile…", indeterminate: true);
+        try
+        {
+            if (enableMaxSpeed)
+            {
+                // Snapshot Default Strata configs before overwriting with Max Speed so Default restores cleanly!
+                if (!string.Equals(_prefs.ActiveSetupProfile, "max-speed", StringComparison.OrdinalIgnoreCase))
+                {
+                    CaptureCurrentAppProfileSettings("default");
+                    UserPrefsService.Save(_prefs);
+                }
+
+                // 1. Apply Max Speed tweaks to every installed Strata model
+                foreach (var model in _strataSnap.Models)
+                {
+                    var hwRes = _strataService.ApplyHardwareOptimalSettings(model, _hardware, _strataSnap);
+                    AppendLog($"[Max Speed Profile] {hwRes.Message}");
+
+                    var maxState = model.CurrentState.Clone();
+                    foreach (var feat in StrataService.AllFeatures.Where(f => f.Tab == FeatureTab.Speed && _strataService.IsFeatureSupported(f, model)))
+                        maxState.Flags[feat.Id] = true;
+
+                    var twRes = _strataService.ApplyTweakState(model, maxState, _strataSnap);
+                    AppendLog($"[Max Speed Profile] {twRes.Message}");
+                }
+
+                // 2. Disable all DSH plugins that add prompt/tool/hook token overhead
+                foreach (var pl in toDisable)
+                {
+                    var res = _dshService.SetPluginEnabled(pl, _dshSnap, enabled: false);
+                    AppendLog($"[Max Speed Profile] {res.Message}");
+                }
+
+                _prefs.ActiveSetupProfile = "max-speed";
+                UserPrefsService.Save(_prefs);
+            }
+            else
+            {
+                // 1. Restore saved Default Strata model snapshots if available
+                if (_prefs.AppProfiles.TryGetValue("default", out var defaultSnap) && defaultSnap.StrataModelConfigs.Count > 0)
+                {
+                    foreach (var model in _strataSnap.Models)
+                    {
+                        var full = Path.GetFullPath(model.FilePath);
+                        if (defaultSnap.StrataModelConfigs.TryGetValue(full, out var rawJson))
+                        {
+                            var res = _strataService.ApplyProfileConfigSnapshot(model, rawJson);
+                            AppendLog($"[Default Profile] {res.Message}");
+                        }
+                    }
+                }
+
+                // 2. Re-enable all shipped starter plugins
+                foreach (var pl in toEnable)
+                {
+                    var res = _dshService.SetPluginEnabled(pl, _dshSnap, enabled: true);
+                    AppendLog($"[Default Profile] {res.Message}");
+                }
+
+                _prefs.ActiveSetupProfile = "default";
+                UserPrefsService.Save(_prefs);
+            }
+
+            // 3. Restart running apps cleanly so new speed & plugin states take effect
+            if (_strataSnap.Models.Count > 0 && AppInstallerService.IsProcessRunning("strata-desktop"))
+            {
+                _statusBanner.ShowMessage("Restarting Strata Desktop…", AppleBadgeTone.Blue);
+                var sr = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                AppendLog($"[Profile] {sr.Message}");
+            }
+
+            if ((toDisable.Count > 0 || toEnable.Count > 0) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+            {
+                _statusBanner.ShowMessage("Restarting DeepSeek Harness…", AppleBadgeTone.Blue);
+                var dr = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                AppendLog($"[Profile] {dr.Message}");
+            }
+
+            _pendingPluginToggles.Clear();
+            _pendingStrataHwProfile = null;
+            _pendingStrataPresetName = null;
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(
+                enableMaxSpeed
+                    ? $"Max Speed active — Strata Max Speed ON, {toDisable.Count} token-slowing plugin(s) disabled."
+                    : $"Default active — all shipped plugins enabled & Default Strata settings restored.",
+                AppleBadgeTone.Green);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     private async Task ShowDshVersionMenuAsync(Control anchor)
     {
         if (_isBusy || anchor.IsDisposed) return;
-        _statusBanner.ShowMessage("Checking available DeepSeek Harness versions (upgrade & downgrade)…", AppleBadgeTone.Blue);
+        if (ApplePopupHelper.IsOpenFor(anchor))
+        {
+            ApplePopupHelper.ToggleMenu(anchor, () => new ContextMenuStrip());
+            return;
+        }
+
+        _statusBanner.ShowMessage("Checking available DeepSeek Harness versions…", AppleBadgeTone.Blue);
         var versions = await _appInstaller.FetchAvailableDshVersionsAsync(_appsSnap.DshLatest);
 
         // User may have switched tabs or closed the window while probing remote versions!
         if (IsDisposed || anchor.IsDisposed || !anchor.IsHandleCreated || !anchor.Visible)
             return;
 
-        var menu = new ContextMenuStrip
+        ApplePopupHelper.ToggleMenu(anchor, () =>
         {
-            Renderer = new AppleMenuRenderer(),
-            ShowImageMargin = false,
-            Font = AppleTheme.MakeFont(8.4f),
-        };
-
-        var launchItem = new ToolStripMenuItem(_appsSnap.DshRunning ? "Restart DeepSeek Harness" : "Launch DeepSeek Harness");
-        launchItem.Click += async (_, _) => await LaunchOrRestartDshDesktopAsync();
-        menu.Items.Add(launchItem);
-        menu.Items.Add(new ToolStripSeparator());
-
-        if (versions.Count == 0)
-        {
-            var empty = new ToolStripMenuItem("No remote or cached versions found") { Enabled = false };
-            menu.Items.Add(empty);
-        }
-        else
-        {
-            string currentVer = _appsSnap.DshVersion ?? "";
-            foreach (var v in versions)
+            var menu = new ContextMenuStrip
             {
-                var captured = v;
-                bool isCurrent = !string.IsNullOrEmpty(currentVer) &&
-                                 string.Equals(currentVer, v.Version, StringComparison.OrdinalIgnoreCase);
-                bool isLatest = _appsSnap.DshLatest is not null &&
-                                string.Equals(_appsSnap.DshLatest.Version, v.Version, StringComparison.OrdinalIgnoreCase);
-                string tag = isCurrent
-                    ? "  (Installed)"
-                    : (isLatest ? "  (Latest)" : (v.ReleaseDate == "Cached on PC" ? "  (Cached on PC)" : ""));
-                var mi = new ToolStripMenuItem($"v{v.Version}{tag}");
-                mi.Click += async (_, _) => await SwitchDshVersionAsync(captured);
-                menu.Items.Add(mi);
+                Renderer = new AppleMenuRenderer(),
+                ShowImageMargin = false,
+                Font = AppleTheme.MakeFont(8.4f),
+            };
+
+            var launchItem = new ToolStripMenuItem(_appsSnap.DshRunning ? "Restart DeepSeek Harness" : "Launch DeepSeek Harness");
+            launchItem.Click += async (_, _) => await LaunchOrRestartDshDesktopAsync();
+            menu.Items.Add(launchItem);
+            menu.Items.Add(new ToolStripSeparator());
+
+            if (versions.Count == 0)
+            {
+                var empty = new ToolStripMenuItem("No remote or cached versions found") { Enabled = false };
+                menu.Items.Add(empty);
             }
-        }
+            else
+            {
+                string currentVer = _appsSnap.DshVersion ?? "";
+                foreach (var v in versions)
+                {
+                    var captured = v;
+                    bool isCurrent = !string.IsNullOrEmpty(currentVer) &&
+                                     string.Equals(currentVer, v.Version, StringComparison.OrdinalIgnoreCase);
+                    bool isLatest = _appsSnap.DshLatest is not null &&
+                                    string.Equals(_appsSnap.DshLatest.Version, v.Version, StringComparison.OrdinalIgnoreCase);
+                    string tag = isCurrent
+                        ? "  (Installed)"
+                        : (isLatest ? "  (Latest)" : (v.ReleaseDate == "Cached on PC" ? "  (Cached on PC)" : ""));
+                    var mi = new ToolStripMenuItem($"v{v.Version}{tag}");
+                    mi.Click += async (_, _) => await SwitchDshVersionAsync(captured);
+                    menu.Items.Add(mi);
+                }
+            }
 
-        menu.Items.Add(new ToolStripSeparator());
-        var browseItem = new ToolStripMenuItem("Browse local DSH installer (.exe)…");
-        browseItem.Click += async (_, _) => await InstallLocalDshInstallerFromDialogAsync();
-        menu.Items.Add(browseItem);
-
-        var pt = new Point(Math.Max(0, anchor.Width - 220), anchor.Height - 4);
-        menu.Show(anchor, pt);
+            menu.Items.Add(new ToolStripSeparator());
+            var browseItem = new ToolStripMenuItem("Browse local DSH installer (.exe)…");
+            browseItem.Click += async (_, _) => await InstallLocalDshInstallerFromDialogAsync();
+            menu.Items.Add(browseItem);
+            return menu;
+        }, new Point(Math.Max(0, anchor.Width - 220), anchor.Height + 2));
     }
 
     private async Task SwitchDshVersionAsync(ReleaseAssetInfo target)
