@@ -72,7 +72,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ## <img src="docs/icons/zap.svg" width="20" height="20" align="absmiddle" alt="" /> Tested Results &amp; Playtest Benchmarks
 
-We benchmarked **8 untouched one-shot FPS game builds** (`Qwen4-35B-A3B` on RTX 3090 24 GB + 64 GB RAM) across **8GB Turbo**, **Best for My PC**, **Max Speed**, **DFlash vs. Looping**, **With vs. Without Prompt Rewriter**, and **Raw DSH/Strata** — playtesting every build in Chromium and grading visuals, code reliability, and throughput.
+-Not good testing- We benchmarked **8 untouched one-shot FPS game builds** (`Qwen4-35B-A3B` on RTX 3090 24 GB + 64 GB RAM) across **8GB Turbo**, **Best for My PC**, **Max Speed**, **DFlash vs. Looping**, **With vs. Without Prompt Rewriter**, and **Raw DSH/Strata** — playtesting every build in Chromium and grading visuals, code reliability, and throughput.
 
 | Top Runs | Preset &amp; Mode | Speed | Errors | Grade |
 | --- | --- | :---: | :---: | :---: |
