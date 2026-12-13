@@ -24,7 +24,7 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(w, 56),
-            Title = "Hardware & Console",
+            Title = LocalizationService.T("header.hardware", "Hardware & Console"),
             Subtitle = $"{_hardware.TierLabel}  •  Live GPU telemetry, VRAM budget & installer activity log",
         };
         scroll.Controls.Add(pageHeader);

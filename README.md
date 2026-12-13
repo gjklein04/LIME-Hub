@@ -50,10 +50,14 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/server.svg" width="15" height="15" align="absmiddle" alt="" /> **MCP Servers** | Switch between **Installed & Studio MCPs** (**Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal Engine, Fastsh**, plus **+ Custom MCP** and **Import from PC**) and **Discover & Install (MCP Hub)** to search the official Model Context Protocol registry. Auto-installs missing runtimes (**Node.js/npx**, **uv/uvx**, **fastsh**) and packages when you click **Apply & Save**. |
 | <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **Lossless Fast** (zero quality loss), **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
+| **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
-### Highlights in v2.2.0 (App-Wide Profiles)
+### Highlights in v2.3.0 (Settings, System Language & Single-Profile Clean-Up)
 
-- **Shared App Profiles** — Choose **Default** or a named profile from the Plugins or MCP tab. Each profile keeps its own DSH plugin/MCP configuration and Strata settings, so custom speed or plugin changes do not overwrite Default.
+- **Dedicated Settings Tab & System Default Language** — Automatically uses your Windows system language by default, with live switching across 10 languages (**System Default, English, Español, Français, Deutsch, Português, 日本語, 한국어, 中文 (简体), Русский**), plus Dark/Light theme pills, System Tray toggle, LIME Style Customizer, Offline Mode, Shortcuts, Setup Backup Export/Import, and Updates.
+- **Single Default Profile** — Ships with one streamlined default profile out of the box (no multi-profile clutter).
+- **Unfiltered Plugins Discover** — Removed the language filter and English-only file stripping from **DSH Plugin Hub** so all 7,900+ community plugins and their native localizations work cleanly.
+- **Updated GitHub Repository** — All app links, sidebar repo card, docs, license, and auto-updater endpoints now point to [`synklein/LIME-Hub`](https://github.com/synklein/LIME-Hub).
 
 ### Highlights in v2.1.0 (Modern Studio Shell Redesign)
 
@@ -111,6 +115,10 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 </p>
 <p align="center">
   <img src="docs/screenshots/04-mcp-servers.png" width="49%" alt="LIME Hub MCP Servers Tab" />
+  <img src="docs/screenshots/07-settings.png" width="49%" alt="LIME Hub Settings &amp; Language Tab" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/02b-plugins-discover.png" width="49%" alt="LIME Hub DSH Plugin Hub Discover" />
   <img src="docs/screenshots/06-hardware.png" width="49%" alt="LIME Hub Hardware &amp; Console" />
 </p>
 
@@ -119,7 +127,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v2.2.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.2.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v2.3.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.3.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

@@ -12,6 +12,7 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
         var prefs = UserPrefsService.Load();
+        LocalizationService.Initialize(prefs.PreferredLanguage);
         bool offlineArg = args.Any(a => a.Equals("--offline", StringComparison.OrdinalIgnoreCase));
         NetworkGuard.Initialize(offlineArg || prefs.OfflineMode);
 
@@ -76,6 +77,9 @@ internal static class Program
                     break;
                 case "hardware" or "logs" or "5":
                     mainTabIndex = 5;
+                    break;
+                case "settings" or "lang" or "language" or "6":
+                    mainTabIndex = 6;
                     break;
             }
         }

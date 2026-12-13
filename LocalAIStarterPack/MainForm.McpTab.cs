@@ -36,46 +36,19 @@ public sealed partial class MainForm
         };
         btnImport.Click += (_, _) => ImportMcpsFromOtherClients();
 
-        var pillProfile = new AppleOptionPill
-        {
-            LabelPrefix = "App Profile",
-            SelectedValue = _dshSnap.ActiveProfile,
-            Options = BuildAppProfileOptions(_dshSnap.AvailableProfiles),
-            Enabled = !_isBusy,
-        };
-        pillProfile.Location = new Point(btnImport.Left - pillProfile.Width - 8, 15);
-        pillProfile.ValueSelected += (_, val) =>
-        {
-            _ = SelectAppProfileAsync(val);
-        };
-
-        var btnNewProfile = new AppleButton
-        {
-            Text = "+ Profile",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 7.5f,
-            FontSizePt = 7.8f,
-            Size = new Size(70, 26),
-            Location = new Point(pillProfile.Left - 76, 14),
-            Enabled = !_isBusy && _dshSnap.IsDshInstalled,
-        };
-        btnNewProfile.Click += (_, _) => OpenCreateDshProfileDialog();
-
         int pendingMcp = _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
         string subText = pendingMcp > 0
             ? $"{_mcpSnap.ActiveCount} active  •  {pendingMcp} staged change{(pendingMcp == 1 ? "" : "s")} — press Apply & Save"
-            : $"{_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}'  •  Auto-installs Node/npx & uv/uvx on Apply & Save";
+            : $"{_mcpSnap.ActiveCount} active  •  Auto-installs Node/npx & uv/uvx on Apply & Save";
 
         var pageHeader = new StudioPageHeaderControl
         {
             Location = new Point(0, y),
-            Size = new Size(Math.Max(140, btnNewProfile.Left - 12), 56),
-            Title = "MCP Servers",
+            Size = new Size(Math.Max(140, btnImport.Left - 12), 56),
+            Title = LocalizationService.T("header.mcp", "MCP Servers"),
             Subtitle = subText,
         };
         _contentHost.Controls.Add(pageHeader);
-        _contentHost.Controls.Add(pillProfile);
-        _contentHost.Controls.Add(btnNewProfile);
         _contentHost.Controls.Add(btnImport);
         _contentHost.Controls.Add(btnAddCustom);
         y += 60;

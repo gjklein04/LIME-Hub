@@ -91,7 +91,6 @@ public sealed partial class MainForm : Form
     private string _pluginHubQuery = "";
     private string _pluginHubCategory = "all";
     private bool _pluginHubVerifiedOnly;
-    private bool _pluginHubEnglishOnly = true;
 
     private int _skillsSubTabIndex; // 0 = Installed Skills, 1 = Discover (skills.sh)
     private List<RemoteSkillCatalogItem> _remoteSkills = SkillsHubService.FeaturedSkills.ToList();
@@ -160,8 +159,10 @@ public sealed partial class MainForm : Form
     public MainForm(int initialMainTab = 0, int initialSubTab = 0)
     {
         _prefs = UserPrefsService.Load();
+        _prefs.PreferredDshProfile = "desktop";
+        LocalizationService.Initialize(_prefs.PreferredLanguage);
 
-        int clampedMain = Math.Clamp(initialMainTab, 0, 5);
+        int clampedMain = Math.Clamp(initialMainTab, 0, 6);
         if (clampedMain == 1) _pluginsSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 2) _skillsSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 3) _mcpSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
@@ -313,7 +314,7 @@ public sealed partial class MainForm : Form
             Location = new Point(0, 0),
             Size = new Size(10, 10),
             Visible = false,
-            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata Tweaks", "◉ Hardware"],
+            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata Tweaks", "◉ Hardware", "⚙ Settings"],
             SelectedIndex = clampedMain,
         };
         _mainTabs.SelectedIndexChanged += async (_, _) =>
@@ -416,6 +417,7 @@ public sealed partial class MainForm : Form
         _bottomBar.Controls.Add(_btnBottomPrimary);
 
         AppleTheme.ThemeChanged += (_, _) => ApplyTheme();
+        LocalizationService.LanguageChanged += OnLanguageChanged;
 
         _layoutTimer = new System.Windows.Forms.Timer { Interval = 120 };
         _layoutTimer.Tick += (_, _) =>
@@ -706,6 +708,7 @@ public sealed partial class MainForm : Form
             new("Go to MCP Servers", "Studio MCPs, live Test & Discover MCP Hub", "Navigate", VectorIconKind.Server, () => _mainTabs.SelectedIndex = 3),
             new("Go to Strata Tweaks", "Speed presets, Speed Test, ESP & Loop, Hidden", "Navigate", VectorIconKind.Zap, () => _mainTabs.SelectedIndex = 4),
             new("Go to Hardware & Logs", "Live GPU VRAM/Temp meters, VRAM fit & activity log", "Navigate", VectorIconKind.Cpu, () => _mainTabs.SelectedIndex = 5),
+            new("Go to Settings", "Display language, theme, tray, offline mode & shortcuts", "Navigate", VectorIconKind.Sliders, () => _mainTabs.SelectedIndex = 6),
 
             new("Run 10s Local Speed Test", "Benchmark live Strata TTFT & decode tok/s on 127.0.0.1:47831", "Action", VectorIconKind.Zap, async () => { _mainTabs.SelectedIndex = 4; await RunStrataSpeedTestAsync(); }),
             new("Run Stack Doctor (Health Check)", "Check Strata API, bridge YAML, MCP runtimes & plugin compat", "Action", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 0; await RunDoctorCheckAsync(); }),
@@ -715,7 +718,6 @@ public sealed partial class MainForm : Form
             new("Stage Best for My PC Preset", $"Hardware-tuned Strata preset for {_hardware.PrimaryGpu.Name}", "Preset", VectorIconKind.Sparkles, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); }),
             new("Customize LIME Style UI Theme", "Change accent color, wordmark or logo on standalone dsh-lime-style", "Theme", VectorIconKind.Blocks, () => OpenLimeThemeCustomizer()),
             new("Export Shareable Setup (.limeprofile.zip)", "Export plugins, scrubbed MCPs, Strata presets & skills for friends", "Share", VectorIconKind.Download, () => ExportProfileBundleWithUi()),
-            new("Create / Clone DSH Profile", "Add a clean minimal (~200 tok/s) or cloned DeepSeek Harness profile", "Profile", VectorIconKind.Plus, () => OpenCreateDshProfileDialog()),
             new("Toggle Dark / Light Theme", "Switch LIME Hub appearance", "UI", AppleTheme.Current.IsDark ? VectorIconKind.Sun : VectorIconKind.Moon, () =>
             {
                 AppleTheme.Toggle();
@@ -1003,7 +1005,9 @@ public sealed partial class MainForm : Form
         _titleBar.BackColor = p.ShellBackground;
         _bottomBar.BackColor = p.ShellBackground;
         _contentHost.BackColor = p.CanvasBackground;
-        _btnTheme.Text = p.IsDark ? "☀ Light" : "☾ Dark";
+        _btnTheme.Text = p.IsDark
+            ? LocalizationService.T("theme.light_btn", "☀ Light")
+            : LocalizationService.T("theme.dark_btn", "☾ Dark");
 
         if (IsHandleCreated)
             DwmHelper.ApplyModernBorderWindow(Handle, p.IsDark, p.WindowBorder);
@@ -1890,7 +1894,8 @@ public sealed partial class MainForm : Form
                 case 2: BuildSkillsTab(); break;
                 case 3: BuildMcpTab(); break;
                 case 4: BuildStrataTweakerTab(); break;
-                default: BuildHardwareAndLogsTab(); break;
+                case 5: BuildHardwareAndLogsTab(); break;
+                default: BuildSettingsTab(); break;
             }
         }
         finally
@@ -2052,7 +2057,7 @@ public sealed partial class MainForm : Form
         {
             UpdateStrataBottomBar();
         }
-        else // Hardware & Logs
+        else if (tab == 5) // Hardware & Logs
         {
             _btnBottomLeft1.Visible = true;
             _btnBottomLeft1.Text = "Rescan Hardware";
@@ -2067,6 +2072,22 @@ public sealed partial class MainForm : Form
             _btnBottomPrimary.Text = "⚡ Auto-Optimize This PC";
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomPrimary.Enabled = !_isBusy;
+        }
+        else // Settings
+        {
+            _btnBottomLeft1.Visible = true;
+            _btnBottomLeft1.Text = LocalizationService.T("bottom.open_settings_folder", "Open Config Folder");
+            _btnBottomLeft1.Variant = AppleButtonVariant.Subtle;
+            _btnBottomLeft1.Enabled = !_isBusy;
+
+            _btnBottomLeft2.Visible = true;
+            _btnBottomLeft2.Text = LocalizationService.T("bottom.check_updates", "Check Updates");
+            _btnBottomLeft2.Variant = AppleButtonVariant.Secondary;
+            _btnBottomLeft2.Enabled = !_isBusy && NetworkGuard.IsOnline;
+
+            _btnBottomPrimary.Text = LocalizationService.T("bottom.launch_stack", "🚀 Launch Stack");
+            _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+            _btnBottomPrimary.Enabled = !_isBusy && _appsSnap.StrataInstalled && _appsSnap.DshInstalled;
         }
 
         if (_btnBottomLeft1.Variant == AppleButtonVariant.Secondary)
@@ -2097,6 +2118,9 @@ public sealed partial class MainForm : Form
                 break;
             case 5:
                 RefreshAllState(showToast: true, allowAutoSelect: false);
+                break;
+            case 6:
+                OpenFolderSafe(Path.GetDirectoryName(UserPrefsService.PrefsFilePath));
                 break;
         }
     }
@@ -2132,6 +2156,10 @@ public sealed partial class MainForm : Form
                 break;
             case 5:
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
+                break;
+            case 6:
+                await RefreshOnlineReleasesAsync(silent: true);
+                await CheckForLimeUpdateAsync(silent: false, autoApplyIfFound: true);
                 break;
         }
     }
@@ -2172,6 +2200,9 @@ public sealed partial class MainForm : Form
             case 5:
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
                 break;
+            case 6:
+                await LaunchLocalAiStackAsync();
+                break;
         }
     }
 
@@ -2196,8 +2227,8 @@ public sealed partial class MainForm : Form
             case 1:
                 _statusBanner.ShowMessage(
                     _pluginsSubTabIndex == 1
-                        ? $"DSH Plugin Hub (English Default) • {(_pluginHubLoaded ? $"{_pluginHubEntries.Count:N0} community plugins indexed" : "Connecting to api.dsh-plugin.org…")}"
-                        : $"DeepSeek Harness {_dshSnap.DshHostVersion ?? "Not Installed"} • English Default • Toggle freely & press Apply & Save",
+                        ? $"DSH Plugin Hub • {(_pluginHubLoaded ? $"{_pluginHubEntries.Count:N0} community plugins indexed" : "Connecting to api.dsh-plugin.org…")}"
+                        : $"DeepSeek Harness {_dshSnap.DshHostVersion ?? "Not Installed"} • Toggle freely & press Apply & Save",
                     AppleBadgeTone.Blue);
                 break;
             case 2:
@@ -2207,14 +2238,17 @@ public sealed partial class MainForm : Form
                 break;
             case 3:
                 _statusBanner.ShowMessage(
-                    $"MCP Servers • {_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}' • Toggle MCPs freely, press Apply & Save to auto-install prerequisites & restart DSH",
+                    $"MCP Servers • {_mcpSnap.ActiveCount} active • Toggle MCPs freely, press Apply & Save to auto-install prerequisites & restart DSH",
                     AppleBadgeTone.Blue);
                 break;
             case 4:
                 ShowStrataDefaultBanner();
                 break;
-            default:
+            case 5:
                 _statusBanner.ShowMessage($"Hardware Tier: {_hardware.TierLabel} • {_hardware.RecommendedPoolWorkers} workers • {_hardware.RecommendedVramReserveMib} MiB reserve", AppleBadgeTone.Blue);
+                break;
+            default:
+                _statusBanner.ShowMessage($"LIME Hub v{AppUpdateService.CurrentVersion} • Language: {(_prefs.PreferredLanguage == LocalizationService.SystemCode ? $"System Default ({LocalizationService.SystemLanguageDisplayName()})" : _prefs.PreferredLanguage.ToUpperInvariant())} • synklein/LIME-Hub", AppleBadgeTone.Green);
                 break;
         }
     }
@@ -2420,10 +2454,23 @@ public sealed partial class MainForm : Form
             ? host.Width - SystemInformation.VerticalScrollBarWidth - 4
             : host.Width;
 
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed) return;
+        _btnTheme.Text = AppleTheme.Current.IsDark
+            ? LocalizationService.T("theme.light_btn", "☀ Light")
+            : LocalizationService.T("theme.dark_btn", "☾ Dark");
+        _studioSidebar.Invalidate();
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        Invalidate(true);
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            LocalizationService.LanguageChanged -= OnLanguageChanged;
             _liveTimer.Dispose();
             _layoutTimer.Dispose();
             _trayIcon.Visible = false;

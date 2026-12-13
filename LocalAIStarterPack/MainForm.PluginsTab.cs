@@ -22,31 +22,6 @@ public sealed partial class MainForm
         };
         dshBadge.Location = new Point(CardWidth - dshBadge.Width, 16);
 
-        var pillProfile = new AppleOptionPill
-        {
-            LabelPrefix = "App Profile",
-            SelectedValue = _dshSnap.ActiveProfile,
-            Options = BuildAppProfileOptions(_dshSnap.AvailableProfiles),
-            Enabled = !_isBusy,
-        };
-        pillProfile.Location = new Point(dshBadge.Left - pillProfile.Width - 8, 15);
-        pillProfile.ValueSelected += (_, val) =>
-        {
-            _ = SelectAppProfileAsync(val);
-        };
-
-        var btnNewProfile = new AppleButton
-        {
-            Text = "+ Profile",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 7.5f,
-            FontSizePt = 7.8f,
-            Size = new Size(70, 26),
-            Location = new Point(pillProfile.Left - 76, 14),
-            Enabled = !_isBusy && _dshSnap.IsDshInstalled,
-        };
-        btnNewProfile.Click += (_, _) => OpenCreateDshProfileDialog();
-
         var pillSource = new AppleOptionPill
         {
             LabelPrefix = "Mode",
@@ -59,7 +34,7 @@ public sealed partial class MainForm
             ],
             Enabled = !_isBusy,
         };
-        pillSource.Location = new Point(btnNewProfile.Left - pillSource.Width - 6, 15);
+        pillSource.Location = new Point(dshBadge.Left - pillSource.Width - 8, 15);
         pillSource.ValueSelected += (_, val) =>
         {
             _prefs.PluginInstallSource = val;
@@ -79,12 +54,10 @@ public sealed partial class MainForm
         };
         btnUpdateAll.Click += async (_, _) => await UpdateAllInstalledPluginsAsync();
 
-        string titleText = _dshSnap.IsDshInstalled
-            ? $"Plugins & Hub"
-            : "Plugins & Hub";
+        string titleText = LocalizationService.T("header.plugins", "Plugins & Hub");
         string hubSummary = _pluginHubLoaded ? $"  •  {_pluginHubEntries.Count:N0} Hub plugins" : "  •  Live Plugin Hub ready";
         string subText = _dshSnap.IsDshInstalled
-            ? $"DSH v{_dshSnap.DshHostVersion ?? "?"}  •  Profile: {_dshSnap.ActiveProfile}  •  {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} starter{hubSummary}"
+            ? $"DSH v{_dshSnap.DshHostVersion ?? "?"}  •  {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} starter{hubSummary}"
             : "Go to Setup tab to auto-install DeepSeek Harness Desktop first";
 
         var pageHeader = new StudioPageHeaderControl
@@ -97,8 +70,6 @@ public sealed partial class MainForm
         _contentHost.Controls.Add(pageHeader);
         _contentHost.Controls.Add(btnUpdateAll);
         _contentHost.Controls.Add(pillSource);
-        _contentHost.Controls.Add(btnNewProfile);
-        _contentHost.Controls.Add(pillProfile);
         _contentHost.Controls.Add(dshBadge);
         y += 60;
 
@@ -283,7 +254,7 @@ public sealed partial class MainForm
 
         // Batch Action Header Row
         int selectedCount = _dshSnap.Plugins.Count(pl => !pl.IsCustomThirdParty && _selectedPluginPackages.Contains(pl.PackageName));
-        var lblList = CreateSectionLabel($"CURATED STARTER PACK ({_dshSnap.InstalledStarterCount} OF {_dshSnap.TotalStarterCount} • ENGLISH DEFAULT)", 330);
+        var lblList = CreateSectionLabel($"CURATED STARTER PACK ({_dshSnap.InstalledStarterCount} OF {_dshSnap.TotalStarterCount})", 330);
         lblList.Location = new Point(6, y + 3);
         _contentHost.Controls.Add(lblList);
 
@@ -436,7 +407,7 @@ public sealed partial class MainForm
         var inputHost = new Panel
         {
             Location = new Point(12, 8),
-            Size = new Size(CardWidth - 440, 30),
+            Size = new Size(CardWidth - 356, 30),
             BackColor = p.IsDark ? Color.FromArgb(30, 30, 34) : Color.FromArgb(242, 242, 247),
         };
         inputHost.Paint += (_, e) =>
@@ -516,24 +487,6 @@ public sealed partial class MainForm
         };
         filterCard.Controls.Add(btnVerified);
 
-        var btnEnglish = new AppleButton
-        {
-            Text = _pluginHubEnglishOnly ? "✓ EN Only" : "All Lang",
-            Variant = _pluginHubEnglishOnly ? AppleButtonVariant.Success : AppleButtonVariant.Secondary,
-            CornerRadius = 7f,
-            FontSizePt = 7.7f,
-            Size = new Size(76, 26),
-            Location = new Point(btnVerified.Right + 6, 10),
-            Enabled = !_isBusy,
-        };
-        btnEnglish.Click += (_, _) =>
-        {
-            _pluginHubQuery = _hubSearchBox?.Text.Trim() ?? _pluginHubQuery;
-            _pluginHubEnglishOnly = !_pluginHubEnglishOnly;
-            RebuildActiveMainTab();
-        };
-        filterCard.Controls.Add(btnEnglish);
-
         var btnGo = new AppleButton
         {
             Text = "Search",
@@ -606,7 +559,7 @@ public sealed partial class MainForm
             return;
         }
 
-        var filtered = DshPluginService.FilterPluginHub(_pluginHubEntries, _pluginHubQuery, _pluginHubCategory, _pluginHubVerifiedOnly, _pluginHubEnglishOnly, maxResults: 50);
+        var filtered = DshPluginService.FilterPluginHub(_pluginHubEntries, _pluginHubQuery, _pluginHubCategory, _pluginHubVerifiedOnly, englishOnly: false, maxResults: 50);
         const int rowH = 58;
         int estH = 24 + Math.Max(1, filtered.Count) * rowH + 16;
         int innerW = InnerWidthFor(scroll, estH);
@@ -718,7 +671,7 @@ public sealed partial class MainForm
         if (!InstallSafety.EnsureAccepted(this)) return;
         if (!ConfirmApplyAndRestart(
             "Install Plugin from DSH Hub",
-            [$"Install '{entry.Name}' ({entry.InstallSpec}) into profile '{_dshSnap.ActiveProfile}' (English default + non-English cleanup)"],
+            [$"Install '{entry.Name}' ({entry.InstallSpec})"],
             affectsStrata: false,
             affectsDsh: true,
             confirmButtonText: "Install & Restart"))
@@ -882,7 +835,7 @@ public sealed partial class MainForm
         if (!InstallSafety.EnsureAccepted(this)) return;
         if (!ConfirmApplyAndRestart(
             "Install Plugin",
-            [$"Install & enable {item.DisplayName} in profile '{_dshSnap.ActiveProfile}' (English default)"],
+            [$"Install & enable {item.DisplayName}"],
             affectsStrata: false,
             affectsDsh: true,
             confirmButtonText: "Install & Restart"))
@@ -967,7 +920,7 @@ public sealed partial class MainForm
 
         if (!ConfirmApplyAndRestart(
             "Install Starter Pack Plugins",
-            [$"Install {queue.Count} DeepSeek Harness plugin{(queue.Count == 1 ? "" : "s")} into '{_dshSnap.ActiveProfile}' (English default + remove non-English files)"],
+            [$"Install {queue.Count} DeepSeek Harness plugin{(queue.Count == 1 ? "" : "s")}"],
             affectsStrata: false,
             affectsDsh: true,
             confirmButtonText: "Install & Restart"))
@@ -1045,7 +998,7 @@ public sealed partial class MainForm
         if (!InstallSafety.EnsureAccepted(this)) return;
         if (!ConfirmApplyAndRestart(
             "Inject Custom DSH Plugin",
-            [$"Inject '{Path.GetFileName(specOrPath)}' into profile '{_dshSnap.ActiveProfile}' (English default)"],
+            [$"Inject '{Path.GetFileName(specOrPath)}'"],
             affectsStrata: false,
             affectsDsh: true,
             confirmButtonText: "Inject & Restart"))
@@ -1110,7 +1063,7 @@ public sealed partial class MainForm
                 tags,
                 isInstalled ? "Reinstall plugin" : "Install plugin",
                 primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
-                primaryNote: "Installs into the active DeepSeek Harness profile, then restarts DSH. English default is enforced.");
+                primaryNote: "Installs into DeepSeek Harness, then restarts DSH.");
             panel.PrimaryClicked += (_, _) =>
             {
                 CollapseInlineDetail();

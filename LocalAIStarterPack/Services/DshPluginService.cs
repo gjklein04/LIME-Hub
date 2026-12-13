@@ -611,7 +611,7 @@ public sealed class DshPluginService
         {
             EnsureBundleEnabledInManifest(snap.ProfileDir, item.PackageName, enabled: true);
             EnforceEnglishAndCleanNonEnglishFiles(snap.ProfileDir, onLog);
-            return new OperationResult(true, $"Installed & enabled {item.DisplayName} (English default).");
+            return new OperationResult(true, $"Installed & enabled {item.DisplayName}.");
         }
 
         return res;
@@ -742,7 +742,7 @@ public sealed class DshPluginService
             if (!string.IsNullOrWhiteSpace(detectedPkgName))
                 EnsureBundleEnabledInManifest(snap.ProfileDir, detectedPkgName, enabled: true);
             EnforceEnglishAndCleanNonEnglishFiles(snap.ProfileDir, onLog);
-            return new OperationResult(true, $"Injected {detectedPkgName ?? raw} into '{snap.ActiveProfile}' profile (English default).");
+            return new OperationResult(true, $"Injected {detectedPkgName ?? raw} into DeepSeek Harness.");
         }
 
         return res;
@@ -897,7 +897,7 @@ public sealed class DshPluginService
             if (!string.IsNullOrWhiteSpace(entry.NpmPackage))
                 EnsureBundleEnabledInManifest(snap.ProfileDir, entry.NpmPackage, enabled: true);
             EnforceEnglishAndCleanNonEnglishFiles(snap.ProfileDir, onLog);
-            return new OperationResult(true, $"Installed '{entry.Name}' from DSH Plugin Hub (English default)!");
+            return new OperationResult(true, $"Installed '{entry.Name}' from DSH Plugin Hub!");
         }
 
         return res;
@@ -909,6 +909,14 @@ public sealed class DshPluginService
     /// Never modifies @deepseek-ai/* core host runtime packages.
     /// </summary>
     public static (int FilesRemoved, long BytesFreed, int DefaultsPatched) EnforceEnglishAndCleanNonEnglishFiles(
+        string profileDir,
+        Action<string>? onLog = null)
+    {
+        // Preserves all plugin languages so the user's system/selected language works across plugins.
+        return (0, 0, 0);
+    }
+
+    private static (int FilesRemoved, long BytesFreed, int DefaultsPatched) LegacyEnforceEnglishUnused(
         string profileDir,
         Action<string>? onLog = null)
     {

@@ -21,7 +21,9 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(Math.Max(200, w - 284), 56),
-            Title = (_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline) ? "Running" : "Local AI Stack",
+            Title = (_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline)
+                ? LocalizationService.T("header.setup_running", "Running")
+                : LocalizationService.T("header.setup_ready", "Local AI Stack"),
             Subtitle = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)  •  {_hardware.TotalRamGb:0.#} GB RAM  •  {_hardware.EstimatedPhysicalCores} Cores",
         };
         scroll.Controls.Add(pageHeader);

@@ -16,6 +16,7 @@ public sealed class UserPreferences
     public bool AutoSave { get; set; } = false;
     public bool AutoRestart { get; set; } = true;
     public string PreferredDshProfile { get; set; } = "desktop";
+    public string PreferredLanguage { get; set; } = LocalizationService.SystemCode;
     public string PluginInstallSource { get; set; } = "smart"; // "smart" | "local" | "npm"
     public bool OfflineMode { get; set; }
     public bool MinimizeToTray { get; set; }
@@ -143,8 +144,9 @@ public static class UserPrefsService
                 profile.SavedCatalogPresets ??= new Dictionary<string, ModelTweakState>(StringComparer.OrdinalIgnoreCase);
                 profile.SavedCatalogPresets = new Dictionary<string, ModelTweakState>(profile.SavedCatalogPresets, StringComparer.OrdinalIgnoreCase);
             }
-            if (string.IsNullOrWhiteSpace(loaded.PreferredDshProfile))
-                loaded.PreferredDshProfile = "desktop";
+            // Ship with a single default profile ("desktop") and System Default language unless customized.
+            loaded.PreferredDshProfile = "desktop";
+            loaded.PreferredLanguage = LocalizationService.NormalizeCode(loaded.PreferredLanguage);
             if (string.IsNullOrWhiteSpace(loaded.PluginInstallSource))
                 loaded.PluginInstallSource = "smart";
             return loaded;

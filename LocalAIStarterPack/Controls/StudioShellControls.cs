@@ -14,21 +14,22 @@ public sealed record HeroMetricCell(string Label, string Value, string Unit = ""
 /// </summary>
 public sealed class StudioSidebarControl : Control
 {
-    private readonly (string Label, VectorIconKind Icon)[] _items =
+    private readonly (string Key, string Fallback, VectorIconKind Icon)[] _items =
     [
-        ("Setup",         VectorIconKind.Sparkles),
-        ("Plugins & Hub", VectorIconKind.Blocks),
-        ("Skills Hub",    VectorIconKind.Layers),
-        ("MCP Servers",   VectorIconKind.Server),
-        ("Strata Tweaks", VectorIconKind.Zap),
-        ("Hardware",      VectorIconKind.Cpu),
+        ("nav.setup",    "Setup",         VectorIconKind.Sparkles),
+        ("nav.plugins",  "Plugins & Hub", VectorIconKind.Blocks),
+        ("nav.skills",   "Skills Hub",    VectorIconKind.Layers),
+        ("nav.mcp",      "MCP Servers",   VectorIconKind.Server),
+        ("nav.strata",   "Strata Tweaks", VectorIconKind.Zap),
+        ("nav.hardware", "Hardware",      VectorIconKind.Cpu),
+        ("nav.settings", "Settings",      VectorIconKind.Sliders),
     ];
 
     private int _selectedIndex;
-    private int _hoverZone = -1; // 0..5 nav items, 10 = cmd card, 11 = github card, 12 = version/update card
+    private int _hoverZone = -1; // 0..6 nav items, 10 = cmd card, 11 = github card, 12 = version/update card
 
     private RectangleF _brandDragRect;
-    private readonly RectangleF[] _navRects = new RectangleF[6];
+    private readonly RectangleF[] _navRects = new RectangleF[7];
     private RectangleF _cmdCardRect;
     private RectangleF _githubCardRect;
     private RectangleF _versionCardRect;
@@ -117,8 +118,8 @@ public sealed class StudioSidebarControl : Control
         int h = Height;
         _brandDragRect = new RectangleF(0, 0, w, 92);
 
-        int navTop = 98;
-        const int navH = 40;
+        int navTop = 94;
+        const int navH = 38;
         for (int i = 0; i < _items.Length; i++)
             _navRects[i] = new RectangleF(12, navTop + i * (navH + 4), w - 24, navH);
 
@@ -272,7 +273,8 @@ public sealed class StudioSidebarControl : Control
             VectorIcons.Draw(g, _items[i].Icon, new RectangleF(r.X + 14, r.Y + (r.Height - 15) / 2f, 15, 15), iconCol, 1.65f);
 
             var textR = new Rectangle((int)r.X + 38, (int)r.Y, (int)r.Width - 52, (int)r.Height);
-            TextRenderer.DrawText(g, _items[i].Label, active ? fBold : fNorm, textR, active ? p.TextPrimary : p.TextSecondary,
+            string navLabel = LocalizationService.T(_items[i].Key, _items[i].Fallback);
+            TextRenderer.DrawText(g, navLabel, active ? fBold : fNorm, textR, active ? p.TextPrimary : p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             // Subtle live indicators matching the reference image's clean right-side dots
@@ -309,10 +311,10 @@ public sealed class StudioSidebarControl : Control
             VectorIcons.Draw(g, VectorIconKind.Zap, new RectangleF(_cmdCardRect.X + 12, _cmdCardRect.Y + 17, 17, 17), Color.White, 1.85f);
             using var cardTitleF = AppleTheme.MakeFont(8.7f, FontStyle.Bold);
             using var cardSubF = AppleTheme.MakeFont(7.4f, FontStyle.Regular);
-            TextRenderer.DrawText(g, "Quick Command", cardTitleF,
+            TextRenderer.DrawText(g, LocalizationService.T("sidebar.quick_cmd", "Quick Command"), cardTitleF,
                 new Rectangle((int)_cmdCardRect.X + 37, (int)_cmdCardRect.Y + 8, (int)_cmdCardRect.Width - 44, 18),
                 Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, "Ctrl+K · Jump anywhere", cardSubF,
+            TextRenderer.DrawText(g, LocalizationService.T("sidebar.quick_cmd_sub", "Ctrl+K · Jump anywhere"), cardSubF,
                 new Rectangle((int)_cmdCardRect.X + 37, (int)_cmdCardRect.Y + 26, (int)_cmdCardRect.Width - 44, 16),
                 Color.FromArgb(228, 255, 236), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -330,7 +332,7 @@ public sealed class StudioSidebarControl : Control
                 g.DrawPath(gpen, gp);
             }
             VectorIcons.Draw(g, VectorIconKind.Globe, new RectangleF(_githubCardRect.X + 12, _githubCardRect.Y + 17, 17, 17), p.Green, 1.7f);
-            TextRenderer.DrawText(g, "LIME Hub GitHub", cardTitleF,
+            TextRenderer.DrawText(g, LocalizationService.T("sidebar.github", "LIME Hub GitHub"), cardTitleF,
                 new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 8, (int)_githubCardRect.Width - 44, 18),
                 p.IsDark ? Color.FromArgb(236, 253, 242) : Color.FromArgb(18, 72, 38),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -362,7 +364,7 @@ public sealed class StudioSidebarControl : Control
             new Rectangle((int)_versionCardRect.X + 12, (int)_versionCardRect.Y, 64, (int)_versionCardRect.Height),
             p.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
-        string rightTxt = hasUpd ? $"Update v{AvailableUpdateVersion}" : "Check updates";
+        string rightTxt = hasUpd ? $"Update v{AvailableUpdateVersion}" : LocalizationService.T("sidebar.check_updates", "Check updates");
         Color rightCol = hasUpd ? p.Green : (hoverVer ? p.TextPrimary : p.TextSecondary);
         TextRenderer.DrawText(g, rightTxt, verRightF,
             new Rectangle((int)_versionCardRect.X + 74, (int)_versionCardRect.Y, (int)_versionCardRect.Width - 84, (int)_versionCardRect.Height),

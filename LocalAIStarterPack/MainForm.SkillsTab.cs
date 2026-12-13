@@ -42,7 +42,7 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(Math.Max(160, btnFolder.Left - 12), 56),
-            Title = "Skills Hub",
+            Title = LocalizationService.T("header.skills", "Skills Hub"),
             Subtitle = $"{_installedSkills.Count} local skill{(_installedSkills.Count == 1 ? "" : "s")} installed in ~/.agents/skills  •  Instantly available in DeepSeek Harness",
         };
         _contentHost.Controls.Add(pageHeader);
