@@ -11,7 +11,7 @@ namespace LocalAIStarterPack.Controls;
 /// </summary>
 public static class InstallSafety
 {
-    public const string ShortWarning = "⚠ Unverified content — install at your own risk. Plugins, skills & MCP servers are not checked by LIME Hub and can contain malware.";
+    public const string ShortWarning = "Unverified content — install at your own risk. Plugins, skills & MCP servers are not checked by LIME Hub and can contain malware.";
 
     public const string FullWarning =
         "Everything you install here comes from third parties. LIME Hub does not verify, audit or sandbox plugins, skills, MCP servers or their install scripts, and it cannot protect you from malware. " +
@@ -230,9 +230,10 @@ public sealed class InlineStoreDetail : Panel
             g.FillPath(fill, path);
             g.DrawPath(pen, path);
         }
+        VectorIcons.Draw(g, VectorIconKind.AlertTriangle, new RectangleF(PadX + 10, _warnTop + 14, 14, 14), p.Orange, 1.55f);
         using (var wf = AppleTheme.MakeFont(7.7f))
-            TextRenderer.DrawText(g, InstallSafety.ShortWarning, wf, new Rectangle(PadX + 10, _warnTop + 3, textW - 4, 36), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, InstallSafety.ShortWarning, wf, new Rectangle(PadX + 30, _warnTop + 3, textW - 24, 36), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
 
         if (!string.IsNullOrWhiteSpace(_primaryNote))
         {
@@ -297,10 +298,10 @@ public sealed class InlineStrataInfo : Panel
 
         _stats =
         [
-            ("⚡ Speed", feature.SpeedImpact),
-            ("◈ VRAM / RAM", feature.VramImpact),
-            ("✦ Quality", string.IsNullOrWhiteSpace(feature.QualityImpact) ? "No negative impact on response quality" : feature.QualityImpact),
-            ("✓ Best For", feature.BestFor),
+            ("Speed", feature.SpeedImpact),
+            ("VRAM / RAM", feature.VramImpact),
+            ("Quality", string.IsNullOrWhiteSpace(feature.QualityImpact) ? "No negative impact on response quality" : feature.QualityImpact),
+            ("Best For", feature.BestFor),
         ];
         _statHeights = new int[_stats.Length];
         int statsH = 0;
@@ -356,23 +357,24 @@ public sealed class InlineStrataInfo : Panel
         TextRenderer.DrawText(g, _feature.Title, tf, new Rectangle(PadX, 10, textW, 22), p.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        var (verdict, tone) = _feature.SpeedVerdict switch
+        var (verdict, verdictIcon, tone) = _feature.SpeedVerdict switch
         {
-            FeatureSpeedVerdict.Faster => ("⚡ Makes the model faster", p.Green),
-            FeatureSpeedVerdict.SlowerHigherQuality => ("🐢 Slower per token — higher quality", p.Orange),
-            FeatureSpeedVerdict.DependsOnVram => ("⚖ Faster only on 12 GB+ GPUs", p.Orange),
-            _ => ("🛡 Stability / reliability", p.InfoBlue),
+            FeatureSpeedVerdict.Faster => ("Makes the model faster", VectorIconKind.Zap, p.Green),
+            FeatureSpeedVerdict.SlowerHigherQuality => ("Slower per token — higher quality", VectorIconKind.Gauge, p.Orange),
+            FeatureSpeedVerdict.DependsOnVram => ("Faster only on 12 GB+ GPUs", VectorIconKind.Cpu, p.Orange),
+            _ => ("Stability / reliability", VectorIconKind.Shield, p.InfoBlue),
         };
 
         using (var pillFont = AppleTheme.MakeFont(7.5f, FontStyle.Bold))
         {
-            int pillW = Math.Min(textW, TextRenderer.MeasureText(g, verdict, pillFont, Size.Empty, TextFormatFlags.NoPadding).Width + 24);
+            int pillW = Math.Min(textW, TextRenderer.MeasureText(g, verdict, pillFont, Size.Empty, TextFormatFlags.NoPadding).Width + 36);
             var pill = new RectangleF(PadX, 34, pillW, 20);
             using var path = AppleTheme.RoundedRect(pill, 10f);
             using var fill = new SolidBrush(AppleTheme.WithAlpha(tone, p.IsDark ? 45 : 28));
             g.FillPath(fill, path);
-            TextRenderer.DrawText(g, verdict, pillFont, Rectangle.Round(pill), tone,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            VectorIcons.Draw(g, verdictIcon, new RectangleF(pill.X + 8, pill.Y + 4, 12, 12), tone, 1.55f);
+            TextRenderer.DrawText(g, verdict, pillFont, new Rectangle((int)pill.X + 22, (int)pill.Y, (int)pill.Width - 26, (int)pill.Height), tone,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 
         TextRenderer.DrawText(g, "WHAT IT DOES", lf, new Rectangle(PadX, _bodyTop - 16, textW, 14), p.TextSecondary,

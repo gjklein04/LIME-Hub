@@ -43,12 +43,16 @@
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/setup.png" width="49%" alt="LIME Hub Setup Tab" />
-  <img src="docs/screenshots/plugin-hub.png" width="49%" alt="LIME Hub Live DSH Plugin Hub" />
+  <img src="docs/screenshots/01-setup-hub.png" width="49%" alt="LIME Hub Setup Tab" />
+  <img src="docs/screenshots/02-plugins-hub.png" width="49%" alt="LIME Hub Plugins & Update All" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/mcp-servers.png" width="49%" alt="LIME Hub MCP Servers Tab" />
-  <img src="docs/screenshots/strata-tweaks.png" width="49%" alt="LIME Hub Strata Tweaks" />
+  <img src="docs/screenshots/04-mcp-servers.png" width="49%" alt="LIME Hub MCP Servers Tab" />
+  <img src="docs/screenshots/04b-mcp-discover.png" width="49%" alt="LIME Hub Discover MCP Hub" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/05-strata-tweaks.png" width="49%" alt="LIME Hub Strata Tweaks" />
+  <img src="docs/screenshots/06-hardware.png" width="49%" alt="LIME Hub Hardware & 8GB Turbo Guide" />
 </p>
 
 ---
@@ -56,7 +60,7 @@
 ## 🚀 Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v1.0.2-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom Glaude Green Splat theme)* — or **`LIME-Hub-v1.0.2-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v1.0.4-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom Glaude Green Splat theme)* — or **`LIME-Hub-v1.0.4-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **`✦ Auto-Setup All`** on the Setup tab (or switch presets, plugins & MCPs freely and click **`✓ Apply & Save`**).
 

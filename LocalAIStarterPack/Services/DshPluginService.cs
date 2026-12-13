@@ -420,6 +420,50 @@ public sealed class DshPluginService
     }
 
     /// <summary>
+    /// Updates an already-installed DeepSeek Harness plugin to its latest version from the npm registry
+    /// (or GitHub/local archive for archive-only plugins), preserving English-only cleanup.
+    /// </summary>
+    public async Task<OperationResult> UpdatePluginAsync(
+        DshPluginItemState item,
+        DshEnvironmentSnapshot snap,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        if (item.Kind == DshPluginKind.NativeFastsh)
+            return await InstallFastshAsync(onLog, ct);
+
+        if (!NetworkGuard.AllowNetwork($"Update {item.DisplayName}", out string offlineReason))
+            return new OperationResult(false, offlineReason);
+
+        if (!snap.IsDshInstalled || string.IsNullOrEmpty(snap.DshCliPath))
+            return new OperationResult(false, "DeepSeek Harness Desktop is not installed yet.");
+
+        EnsureProfileInitialized(snap, onLog);
+
+        if (snap.ActiveProfile.Equals("desktop", StringComparison.OrdinalIgnoreCase) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+        {
+            onLog?.Invoke("[DSH] Closing DeepSeek Harness Desktop cleanly before updating plugin...");
+            AppInstallerService.CloseProcessesQuietly("DeepSeek Harness");
+            await Task.Delay(500, ct);
+        }
+
+        string spec = item.StarterDef is { LocalArchiveOnly: true }
+            ? "github:Yunado/dsh-qwen-local-qol"
+            : $"{item.PackageName}@latest";
+
+        onLog?.Invoke($"[DSH] Updating {item.DisplayName} ({spec})...");
+        var res = await RunDshPluginCommandAsync(snap, ["add", spec, $"--registry={NpmOfficialRegistry}"], onLog, ct);
+        if (res.Success)
+        {
+            EnsureBundleEnabledInManifest(snap.ProfileDir, item.PackageName, enabled: item.IsEnabled);
+            EnforceEnglishAndCleanNonEnglishFiles(snap.ProfileDir, onLog);
+            return new OperationResult(true, $"Updated {item.DisplayName} to latest.");
+        }
+
+        return res;
+    }
+
+    /// <summary>
     /// Injects ANY custom plugin into DeepSeek Harness: npm package name, scoped @org/pkg@ver,
     /// github:owner/repo, local .tgz archive, local .zip archive, or unpacked folder!
     /// </summary>

@@ -21,29 +21,6 @@ public sealed partial class MainForm
             Size = new Size(CardWidth, 70),
             DrawRowDividers = false,
         };
-        headerCard.Paint += (_, e) =>
-        {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            int tx = 68;
-            int maxW = CardWidth - tx - 320;
-            using var hf = AppleTheme.MakeFont(10.3f, FontStyle.Bold);
-            string title = _dshSnap.IsDshInstalled
-                ? $"DeepSeek Harness Plugins  (v{_dshSnap.DshHostVersion ?? "?"})"
-                : "DeepSeek Harness Not Installed";
-            TextRenderer.DrawText(g, title, hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            string hubSummary = _pluginHubLoaded ? $"  •  {_pluginHubEntries.Count:N0} Hub plugins" : "  •  Live Plugin Hub ready";
-            string sub = _dshSnap.IsDshInstalled
-                ? $"Profile: {_dshSnap.ActiveProfile}  •  {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} starter active{hubSummary}"
-                : "Go to Setup tab to auto-install DeepSeek Harness Desktop first";
-            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        };
 
         var dshGlyph = new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) };
         headerCard.Controls.Add(dshGlyph);
@@ -94,6 +71,43 @@ public sealed partial class MainForm
             _statusBanner.ShowMessage($"Plugin install source set to: {val}.", AppleBadgeTone.Blue);
         };
         headerCard.Controls.Add(pillSource);
+
+        var btnUpdateAll = new AppleButton
+        {
+            Text = "⬆ Update All",
+            Variant = AppleButtonVariant.Success,
+            CornerRadius = 7.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(98, 26),
+            Location = new Point(pillSource.Left - 106, (70 - 26) / 2),
+            Enabled = !_isBusy && _dshSnap.IsDshInstalled && NetworkGuard.IsOnline,
+        };
+        btnUpdateAll.Click += async (_, _) => await UpdateAllInstalledPluginsAsync();
+        headerCard.Controls.Add(btnUpdateAll);
+
+        headerCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            int tx = 68;
+            int maxW = Math.Max(110, btnUpdateAll.Left - tx - 10);
+            using var hf = AppleTheme.MakeFont(10.3f, FontStyle.Bold);
+            string title = _dshSnap.IsDshInstalled
+                ? $"DeepSeek Harness Plugins  (v{_dshSnap.DshHostVersion ?? "?"})"
+                : "DeepSeek Harness Not Installed";
+            TextRenderer.DrawText(g, title, hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            string hubSummary = _pluginHubLoaded ? $"  •  {_pluginHubEntries.Count:N0} Hub plugins" : "  •  Live Plugin Hub ready";
+            string sub = _dshSnap.IsDshInstalled
+                ? $"Profile: {_dshSnap.ActiveProfile}  •  {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} starter active{hubSummary}"
+                : "Go to Setup tab to auto-install DeepSeek Harness Desktop first";
+            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
 
         _contentHost.Controls.Add(headerCard);
         y = headerCard.Bottom + 1;
@@ -226,8 +240,8 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Success,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
-            Size = new Size(98, 24),
-            Location = new Point(CardWidth - 98, y),
+            Size = new Size(112, 24),
+            Location = new Point(CardWidth - 112, y),
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
         btnInstallAll.Click += async (_, _) => await InstallAllStarterPluginsAsync();
@@ -252,8 +266,8 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 6.5f,
             FontSizePt = 7.7f,
-            Size = new Size(106, 24),
-            Location = new Point(btnInstallSel.Left - 112, y),
+            Size = new Size(120, 24),
+            Location = new Point(btnInstallSel.Left - 126, y),
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
         btnCleanLang.Click += (_, _) => RunEnglishCleanupNow();
@@ -1073,19 +1087,104 @@ public sealed partial class MainForm
                 string.IsNullOrWhiteSpace(item.Description) ? "No description provided." : item.Description,
                 facts,
                 item.IsInstalled ? ["installed"] : ["not installed"],
-                item.IsInstalled ? "Installed" : "Install plugin",
-                primaryEnabled: !item.IsInstalled && !_isBusy && _dshSnap.IsDshInstalled,
+                item.IsInstalled ? "⬆ Update to Latest" : "Install plugin",
+                primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled && (!item.IsInstalled || NetworkGuard.IsOnline),
                 primaryNote: item.IsInstalled
-                    ? "Use the toggle or the Remove button on the plugin row to manage this plugin."
+                    ? "Updates this plugin to the latest release and keeps English-only files."
                     : "Installs this Starter Pack plugin into your DeepSeek Harness profile.");
             panel.PrimaryClicked += (_, _) =>
             {
                 CollapseInlineDetail();
-                _ = InstallSinglePluginAsync(item);
+                if (item.IsInstalled)
+                    _ = UpdateSinglePluginAsync(item);
+                else
+                    _ = InstallSinglePluginAsync(item);
             };
             panel.Dismissed += (_, _) => CollapseInlineDetail();
             return panel;
         });
+    }
+
+    private async Task UpdateSinglePluginAsync(DshPluginItemState item)
+    {
+        if (_isBusy) return;
+        if (!RequireOnline($"Update {item.DisplayName}")) return;
+
+        bool confirmed = ConfirmApplyAndRestart(
+            $"Update {item.DisplayName}?",
+            [
+                $"Updates {item.DisplayName} ({item.PackageName}) to its latest release.",
+                "Non-English files are automatically cleaned after updating.",
+                "DeepSeek Harness Desktop will close cleanly if running.",
+            ],
+            affectsStrata: false,
+            affectsDsh: AppInstallerService.IsProcessRunning("DeepSeek Harness"),
+            confirmButtonText: "Update Plugin");
+        if (!confirmed) return;
+
+        SetBusy(true, $"Updating {item.DisplayName}…", indeterminate: true);
+        try
+        {
+            var res = await _dshService.UpdatePluginAsync(item, _dshSnap, AppendLog);
+            if (res.Success) _dshNeedsRestart = true;
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task UpdateAllInstalledPluginsAsync()
+    {
+        if (_isBusy) return;
+        if (!RequireOnline("Update all plugins")) return;
+
+        var targets = _dshSnap.Plugins.Where(p => p.IsInstalled).ToList();
+        if (targets.Count == 0)
+        {
+            _statusBanner.ShowMessage("No installed plugins to update yet.", AppleBadgeTone.Blue);
+            return;
+        }
+
+        bool confirmed = ConfirmApplyAndRestart(
+            $"Update All {targets.Count} Installed Plugins?",
+            [
+                $"Updates {targets.Count} installed plugin(s) in profile '{_dshSnap.ActiveProfile}' to their latest releases.",
+                "Preserves each plugin's enabled/disabled state and keeps English-only files.",
+                "DeepSeek Harness Desktop will close cleanly if running.",
+            ],
+            affectsStrata: false,
+            affectsDsh: AppInstallerService.IsProcessRunning("DeepSeek Harness"),
+            confirmButtonText: $"Update All ({targets.Count})");
+        if (!confirmed) return;
+
+        SetBusy(true, $"Updating {targets.Count} installed plugins…", progressPct: 2f);
+        try
+        {
+            int ok = 0, fail = 0;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var pl = targets[i];
+                float pct = 5f + (90f * i / Math.Max(1, targets.Count));
+                UpdateProgressSafe(pct, $"Updating {pl.DisplayName} ({i + 1}/{targets.Count})…");
+                var res = await _dshService.UpdatePluginAsync(pl, _dshSnap, AppendLog);
+                if (res.Success) ok++; else fail++;
+            }
+
+            if (ok > 0) _dshNeedsRestart = true;
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(
+                fail == 0
+                    ? $"Updated all {ok} installed plugin(s) to latest!"
+                    : $"Updated {ok} plugin(s), {fail} failed — see Hardware & Logs for details.",
+                fail == 0 ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     private async Task LaunchOrRestartDshDesktopAsync()

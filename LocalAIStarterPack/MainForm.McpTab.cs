@@ -39,8 +39,8 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Success,
             CornerRadius = 8f,
             FontSizePt = 8.0f,
-            Size = new Size(118, 30),
-            Location = new Point(btnAddCustom.Left - 126, 20),
+            Size = new Size(134, 30),
+            Location = new Point(btnAddCustom.Left - 142, 20),
             Enabled = !_isBusy,
         };
         btnImport.Click += (_, _) => ImportMcpsFromOtherClients();

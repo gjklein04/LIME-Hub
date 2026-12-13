@@ -167,8 +167,15 @@ public sealed class AppleMcpRow : Control
             using var ipen = new Pen(AppleTheme.WithAlpha(GlyphColor, p.IsDark ? 92 : 68), 1f);
             g.DrawPath(ipen, ip);
         }
-        using (var gf = AppleTheme.MakeFont(11.0f, FontStyle.Bold))
+        var (mcpIcon, _) = VectorIcons.ResolveIconAndText(Glyph);
+        if (mcpIcon != VectorIconKind.None)
         {
+            var innerIcon = new RectangleF(iconRect.X + 8.5f, iconRect.Y + 8.5f, iconRect.Width - 17f, iconRect.Height - 17f);
+            VectorIcons.Draw(g, mcpIcon, innerIcon, GlyphColor, 1.75f);
+        }
+        else
+        {
+            using var gf = AppleTheme.MakeFont(10.5f, FontStyle.Bold);
             TextRenderer.DrawText(g, Glyph, gf, Rectangle.Round(iconRect), GlyphColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }

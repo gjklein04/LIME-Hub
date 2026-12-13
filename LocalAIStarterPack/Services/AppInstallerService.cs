@@ -240,6 +240,151 @@ public sealed class AppInstallerService
         return null;
     }
 
+    private static readonly string[] KnownDshVersions =
+    [
+        "0.3.0-rc.1",
+        "0.2.2-rc.5",
+        "0.2.2-rc.4",
+        "0.2.2-rc.3",
+        "0.2.2-rc.2",
+        "0.2.2-rc.1",
+        "0.2.1",
+        "0.2.0",
+    ];
+
+    public static string BuildDshDownloadUrl(string version) =>
+        $"https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-{version.Trim().TrimStart('v', 'V')}-win-x64.exe";
+
+    /// <summary>
+    /// Discovers installable DeepSeek Harness versions for upgrading or downgrading:
+    /// combines the live feed, locally cached installers, and fast parallel HEAD probes of official builds.
+    /// </summary>
+    public async Task<List<ReleaseAssetInfo>> FetchAvailableDshVersionsAsync(
+        ReleaseAssetInfo? latestFromFeed = null,
+        CancellationToken ct = default)
+    {
+        var byVer = new Dictionary<string, ReleaseAssetInfo>(StringComparer.OrdinalIgnoreCase);
+
+        if (latestFromFeed is not null && !string.IsNullOrWhiteSpace(latestFromFeed.Version))
+            byVer[latestFromFeed.Version] = latestFromFeed;
+
+        // 1. Scan local Downloads & cache folders for existing installers (works offline too!)
+        var dirs = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalAIStarterPack", "Downloads"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+        };
+        foreach (var dir in dirs)
+        {
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(dir, "deepseek-harness-*-win-x64.exe"))
+                {
+                    var m = Regex.Match(Path.GetFileName(file), @"^deepseek-harness-(.+)-win-x64\.exe$", RegexOptions.IgnoreCase);
+                    if (!m.Success) continue;
+                    string ver = m.Groups[1].Value;
+                    if (!byVer.ContainsKey(ver))
+                    {
+                        byVer[ver] = new ReleaseAssetInfo
+                        {
+                            Version = ver,
+                            DownloadUrl = BuildDshDownloadUrl(ver),
+                            SizeBytes = new FileInfo(file).Length,
+                            ReleaseDate = "Cached on PC",
+                        };
+                    }
+                }
+            }
+            catch { }
+        }
+
+        // 2. When online, probe known official DSH versions in parallel (fast HEAD, 4s timeout)
+        if (!NetworkGuard.OfflineMode)
+        {
+            var probeTasks = KnownDshVersions
+                .Where(v => !byVer.ContainsKey(v))
+                .Select(async ver =>
+                {
+                    string url = BuildDshDownloadUrl(ver);
+                    try
+                    {
+                        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        cts.CancelAfter(TimeSpan.FromSeconds(4));
+                        using var req = new HttpRequestMessage(HttpMethod.Head, url);
+                        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                        if (resp.IsSuccessStatusCode)
+                        {
+                            return new ReleaseAssetInfo
+                            {
+                                Version = ver,
+                                DownloadUrl = url,
+                                SizeBytes = resp.Content.Headers.ContentLength ?? 0,
+                                ReleaseDate = resp.Content.Headers.LastModified?.ToString("yyyy-MM-dd"),
+                            };
+                        }
+                    }
+                    catch { }
+                    return null;
+                })
+                .ToArray();
+
+            var results = await Task.WhenAll(probeTasks);
+            foreach (var r in results)
+            {
+                if (r is not null && !byVer.ContainsKey(r.Version))
+                    byVer[r.Version] = r;
+            }
+        }
+
+        return byVer.Values
+            .OrderByDescending(x => x.Version, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Installs a local DeepSeek Harness NSIS installer (.exe) directly (useful for offline downgrade/upgrade).
+    /// </summary>
+    public async Task<OperationResult> InstallLocalDshInstallerAsync(
+        string installerExePath,
+        Action<float, string>? onProgress = null,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(installerExePath) || !File.Exists(installerExePath))
+            return new OperationResult(false, "Selected DeepSeek Harness installer file does not exist.");
+
+        string name = Path.GetFileName(installerExePath);
+        CloseProcessesQuietly("DeepSeek Harness");
+        await Task.Delay(500, ct);
+
+        onProgress?.Invoke(60f, $"Installing {name} silently…");
+        onLog?.Invoke($"[DSH] Running local NSIS installer: \"{installerExePath}\" /S");
+
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = installerExePath,
+                Arguments = "/S",
+                UseShellExecute = true,
+            });
+            if (proc is null)
+                return new OperationResult(false, "Failed to launch DeepSeek Harness installer.");
+
+            await proc.WaitForExitAsync(ct);
+            onProgress?.Invoke(100f, $"Installed {name}!");
+            onLog?.Invoke($"[DSH] Installer exited with code {proc.ExitCode}.");
+            return proc.ExitCode == 0
+                ? new OperationResult(true, $"Installed DeepSeek Harness from {name}.")
+                : new OperationResult(false, $"DeepSeek Harness installer exited with code {proc.ExitCode}.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"DeepSeek Harness installation failed: {ex.Message}");
+        }
+    }
+
     public async Task<OperationResult> DownloadAndInstallStrataAsync(
         ReleaseAssetInfo? release,
         Action<float, string>? onProgress = null,

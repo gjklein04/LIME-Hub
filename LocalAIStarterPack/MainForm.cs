@@ -37,6 +37,7 @@ public sealed partial class MainForm : Form
     private Rectangle _restoreBounds;
     private bool _updatingSelf;
     private bool _inSizeMove;
+    private FormWindowState _lastWindowState = FormWindowState.Normal;
     private int _lastBuiltTabIndex = -1;
     private string _lastBuiltSubKey = "";
 
@@ -337,7 +338,7 @@ public sealed partial class MainForm : Form
             Location = new Point(SidePad + 2, 710),
             Size = new Size(440, 20),
             RepoDisplayText = "github.com/gjklein04/LIME-Hub",
-            AppVersionText = "v1.0.3",
+            AppVersionText = "v1.0.4",
         };
         _devWatermark.Click += DevWatermark_Click;
         _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");
@@ -369,8 +370,33 @@ public sealed partial class MainForm : Form
         Resize += (_, _) =>
         {
             if (_bodyPanel is null || !IsHandleCreated) return;
+
+            // Never lay out or rebuild while minimized (ClientSize temporarily drops to 0x0 and glitches restore).
+            if (WindowState == FormWindowState.Minimized || ClientSize.Width < 200 || ClientSize.Height < 200)
+            {
+                _lastWindowState = FormWindowState.Minimized;
+                _layoutTimer.Stop();
+                return;
+            }
+
+            bool restoredFromMinimized = _lastWindowState == FormWindowState.Minimized;
+            _lastWindowState = WindowState;
+
             _winCaption.IsMaximized = WindowState == FormWindowState.Maximized || _isFullscreen;
             LayoutChrome();
+
+            if (restoredFromMinimized)
+            {
+                DwmHelper.ApplyModernBorderWindow(Handle, AppleTheme.Current.IsDark, AppleTheme.Current.WindowBorder);
+                if (ClientSize != _lastLaidOutClientSize && !_isBusy)
+                {
+                    RebuildActiveMainTab();
+                    UpdateBottomBar();
+                }
+                Invalidate(true);
+                return;
+            }
+
             // While actively dragging a border, keep outer chrome 60fps and reflow inner cards once on WM_EXITSIZEMOVE.
             if (_inSizeMove) return;
             if (_isBusy)
@@ -452,11 +478,11 @@ public sealed partial class MainForm : Form
         get
         {
             var cp = base.CreateParams;
-            // A popup frame has no caption band; adding the resizable frame keeps native
-            // snap, the DWM drop shadow and the OS sizing loop. WM_NCCALCSIZE below removes
-            // the non-client area, so the client fills the window and no black strip shows.
-            cp.Style |= unchecked((int)0x80000000); // WS_POPUP
-            cp.Style &= ~0x00C00000;                // never WS_CAPTION
+            // Official Windows 11 borderless-resizable pattern: overlapped caption+thickframe + WM_NCCALCSIZE=0.
+            // Gives crisp 1px DWM rounded border, native drop shadow, Snap Layouts, and zero legacy white thick border!
+            cp.Style &= ~unchecked((int)0x80000000); // never WS_POPUP (causes white thick border with WS_THICKFRAME)
+            cp.Style |= 0x00C00000; // WS_CAPTION
+            cp.Style |= 0x00080000; // WS_SYSMENU
             cp.Style |= 0x00040000; // WS_THICKFRAME
             cp.Style |= 0x00020000; // WS_MINIMIZEBOX
             cp.Style |= 0x00010000; // WS_MAXIMIZEBOX
@@ -1289,17 +1315,34 @@ public sealed partial class MainForm : Form
             : "Network plugins were already disabled.";
     }
 
-    private static Label CreateSafetyLabel() => new()
+    private static Control CreateSafetyLabel() => new SafetyDisclaimerStrip();
+
+    private sealed class SafetyDisclaimerStrip : Control
     {
-        Text = InstallSafety.ShortWarning,
-        AutoSize = false,
-        Height = 17,
-        Font = AppleTheme.MakeFont(7.4f),
-        ForeColor = AppleTheme.Current.Orange,
-        BackColor = Color.Transparent,
-        UseMnemonic = false,
-        AutoEllipsis = true,
-    };
+        public SafetyDisclaimerStrip()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.UserPaint |
+                ControlStyles.ResizeRedraw |
+                ControlStyles.SupportsTransparentBackColor,
+                true);
+            BackColor = Color.Transparent;
+            Height = 18;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            VectorIcons.Draw(g, VectorIconKind.AlertTriangle, new RectangleF(2, 2, 13, 13), p.Orange, 1.55f);
+            using var f = AppleTheme.MakeFont(7.4f);
+            TextRenderer.DrawText(g, InstallSafety.ShortWarning, f, new Rectangle(20, 0, Math.Max(40, Width - 22), Height), p.Orange,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
 
     // ==================== INLINE EXPANSION (NO NEW WINDOWS) ====================
     /// <summary>

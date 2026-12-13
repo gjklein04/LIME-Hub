@@ -220,13 +220,19 @@ public sealed partial class MainForm
             ShowBadgeDot = true,
         };
         rowDsh.ConfigureButtons(
-            primaryText: !_appsSnap.DshInstalled ? "Auto-Install" : (dshUpdateAvail ? "Update" : "Reinstall"),
-            primaryVariant: !_appsSnap.DshInstalled ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
+            primaryText: !_appsSnap.DshInstalled ? "Auto-Install" : (dshUpdateAvail ? "Update" : "Restart"),
+            primaryVariant: !_appsSnap.DshInstalled ? AppleButtonVariant.Primary : (dshUpdateAvail ? AppleButtonVariant.Success : AppleButtonVariant.Secondary),
             primaryEnabled: !_isBusy,
-            secondaryText: _appsSnap.DshInstalled ? (_appsSnap.DshRunning ? "Restart" : "Launch") : null,
+            secondaryText: _appsSnap.DshInstalled ? "Versions ▾" : null,
             secondaryEnabled: !_isBusy);
-        rowDsh.PrimaryClicked += async (_, _) => await InstallOrUpdateDshAsync();
-        rowDsh.SecondaryClicked += async (_, _) => await LaunchOrRestartDshDesktopAsync();
+        rowDsh.PrimaryClicked += async (_, _) =>
+        {
+            if (!_appsSnap.DshInstalled || dshUpdateAvail)
+                await InstallOrUpdateDshAsync();
+            else
+                await LaunchOrRestartDshDesktopAsync();
+        };
+        rowDsh.SecondaryClicked += async (_, _) => await ShowDshVersionMenuAsync(rowDsh);
         coreCard.Controls.Add(rowDsh);
 
         // Row 3: Strata <-> DeepSeek Harness Local Bridge
@@ -645,7 +651,129 @@ public sealed partial class MainForm
 
             RefreshAllState(showToast: false, allowAutoSelect: true);
             string summary = summarySteps.Count > 0 ? string.Join(" • ", summarySteps) : "Everything already installed & optimized";
-            _statusBanner.ShowMessage($"✦ LIME Hub Setup Complete — {summary}!", AppleBadgeTone.Green);
+            _statusBanner.ShowMessage($"LIME Hub Setup Complete — {summary}!", AppleBadgeTone.Green);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task ShowDshVersionMenuAsync(Control anchor)
+    {
+        if (_isBusy) return;
+        _statusBanner.ShowMessage("Checking available DeepSeek Harness versions (upgrade & downgrade)…", AppleBadgeTone.Blue);
+        var versions = await _appInstaller.FetchAvailableDshVersionsAsync(_appsSnap.DshLatest);
+
+        var menu = new ContextMenuStrip
+        {
+            Renderer = new AppleMenuRenderer(),
+            ShowImageMargin = false,
+            Font = AppleTheme.MakeFont(8.4f),
+        };
+
+        var launchItem = new ToolStripMenuItem(_appsSnap.DshRunning ? "Restart DeepSeek Harness" : "Launch DeepSeek Harness");
+        launchItem.Click += async (_, _) => await LaunchOrRestartDshDesktopAsync();
+        menu.Items.Add(launchItem);
+        menu.Items.Add(new ToolStripSeparator());
+
+        if (versions.Count == 0)
+        {
+            var empty = new ToolStripMenuItem("No remote or cached versions found") { Enabled = false };
+            menu.Items.Add(empty);
+        }
+        else
+        {
+            string currentVer = _appsSnap.DshVersion ?? "";
+            foreach (var v in versions)
+            {
+                var captured = v;
+                bool isCurrent = !string.IsNullOrEmpty(currentVer) &&
+                                 string.Equals(currentVer, v.Version, StringComparison.OrdinalIgnoreCase);
+                bool isLatest = _appsSnap.DshLatest is not null &&
+                                string.Equals(_appsSnap.DshLatest.Version, v.Version, StringComparison.OrdinalIgnoreCase);
+                string tag = isCurrent
+                    ? "  (Installed)"
+                    : (isLatest ? "  (Latest)" : (v.ReleaseDate == "Cached on PC" ? "  (Cached on PC)" : ""));
+                var mi = new ToolStripMenuItem($"v{v.Version}{tag}");
+                mi.Click += async (_, _) => await SwitchDshVersionAsync(captured);
+                menu.Items.Add(mi);
+            }
+        }
+
+        menu.Items.Add(new ToolStripSeparator());
+        var browseItem = new ToolStripMenuItem("Browse local DSH installer (.exe)…");
+        browseItem.Click += async (_, _) => await InstallLocalDshInstallerFromDialogAsync();
+        menu.Items.Add(browseItem);
+
+        var pt = new Point(Math.Max(0, anchor.Width - 220), anchor.Height - 4);
+        menu.Show(anchor, pt);
+    }
+
+    private async Task SwitchDshVersionAsync(ReleaseAssetInfo target)
+    {
+        if (_isBusy) return;
+        string current = _appsSnap.DshVersion ?? "unknown";
+        bool confirmed = ConfirmApplyAndRestart(
+            $"Switch DeepSeek Harness to v{target.Version}?",
+            [
+                $"Current installed version: v{current}",
+                $"Target version: v{target.Version} (upgrade or downgrade)",
+                "DeepSeek Harness Desktop will close cleanly while the NSIS installer runs silently.",
+                "Your profiles, plugins, skills, and MCP servers in ~/.dsh are preserved.",
+            ],
+            affectsStrata: false,
+            affectsDsh: true,
+            confirmButtonText: $"Install v{target.Version}");
+        if (!confirmed) return;
+
+        SetBusy(true, $"Installing DeepSeek Harness v{target.Version}…", progressPct: 5f);
+        try
+        {
+            var res = await _appInstaller.DownloadAndInstallDshAsync(
+                target,
+                (pct, msg) => UpdateProgressSafe(pct, msg),
+                AppendLog);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task InstallLocalDshInstallerFromDialogAsync()
+    {
+        if (_isBusy) return;
+        using var ofd = new OpenFileDialog
+        {
+            Title = "Select DeepSeek Harness Windows Installer (.exe)",
+            Filter = "DSH Installer (*.exe)|*deepseek-harness*.exe;*.exe|All files (*.*)|*.*",
+            InitialDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+        };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+        bool confirmed = ConfirmApplyAndRestart(
+            "Install Selected DeepSeek Harness Build?",
+            [
+                $"Installer: {Path.GetFileName(ofd.FileName)}",
+                "DeepSeek Harness Desktop will close cleanly and install this build silently.",
+            ],
+            affectsStrata: false,
+            affectsDsh: true,
+            confirmButtonText: "Install Build");
+        if (!confirmed) return;
+
+        SetBusy(true, $"Installing {Path.GetFileName(ofd.FileName)}…", indeterminate: true);
+        try
+        {
+            var res = await _appInstaller.InstallLocalDshInstallerAsync(
+                ofd.FileName,
+                (pct, msg) => UpdateProgressSafe(pct, msg),
+                AppendLog);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
         finally
         {

@@ -681,8 +681,34 @@ public sealed class AppleButton : Control
         }
 
         using var font = AppleTheme.MakeFont(FontSizePt, _variant is AppleButtonVariant.Primary or AppleButtonVariant.Success ? FontStyle.Bold : FontStyle.Regular);
-        TextRenderer.DrawText(g, Text, font, ClientRectangle, fg,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        var (icon, cleanText) = VectorIcons.ResolveIconAndText(Text);
+
+        if (icon != VectorIconKind.None)
+        {
+            float iconSz = Math.Clamp(Height * 0.48f, 11f, 15f);
+            if (string.IsNullOrWhiteSpace(cleanText))
+            {
+                var ir = new RectangleF((Width - iconSz) / 2f, (Height - iconSz) / 2f, iconSz, iconSz);
+                VectorIcons.Draw(g, icon, ir, fg, 1.55f);
+            }
+            else
+            {
+                var textSz = TextRenderer.MeasureText(g, cleanText, font, Size.Empty, TextFormatFlags.NoPadding);
+                const float gap = 5.5f;
+                float totalW = iconSz + gap + textSz.Width;
+                float startX = Math.Max(6f, (Width - totalW) / 2f);
+                var ir = new RectangleF(startX, (Height - iconSz) / 2f, iconSz, iconSz);
+                VectorIcons.Draw(g, icon, ir, fg, 1.5f);
+                var tr = new Rectangle((int)(startX + iconSz + gap), 0, Math.Max(10, Width - (int)(startX + iconSz + gap) - 4), Height);
+                TextRenderer.DrawText(g, cleanText, font, tr, fg,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+        else
+        {
+            TextRenderer.DrawText(g, Text, font, ClientRectangle, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
     }
 }
 
@@ -1191,13 +1217,28 @@ public sealed class AppleSegmentedControl : Control
         {
             var r = new Rectangle((int)(pad + i * segW), 0, (int)segW, Height);
             bool active = i == _selectedIndex;
-            TextRenderer.DrawText(
-                g,
-                _items[i],
-                active ? fontBold : fontNormal,
-                r,
-                active ? p.TextPrimary : p.TextSecondary,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            var fgColor = active ? p.TextPrimary : p.TextSecondary;
+            var segFont = active ? fontBold : fontNormal;
+            var (icon, cleanText) = VectorIcons.ResolveIconAndText(_items[i]);
+
+            if (icon != VectorIconKind.None)
+            {
+                const float iconSz = 13f;
+                const float gap = 5.5f;
+                var textSz = TextRenderer.MeasureText(g, cleanText, segFont, Size.Empty, TextFormatFlags.NoPadding);
+                float totalW = iconSz + gap + textSz.Width;
+                float startX = r.X + Math.Max(6f, (r.Width - totalW) / 2f);
+                Color iconColor = active ? p.AccentBlue : p.TextSecondary;
+                VectorIcons.Draw(g, icon, new RectangleF(startX, (Height - iconSz) / 2f, iconSz, iconSz), iconColor, 1.5f);
+                var tr = new Rectangle((int)(startX + iconSz + gap), 0, Math.Max(10, r.Right - (int)(startX + iconSz + gap) - 4), Height);
+                TextRenderer.DrawText(g, cleanText, segFont, tr, fgColor,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+            else
+            {
+                TextRenderer.DrawText(g, _items[i], segFont, r, fgColor,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
         }
     }
 }
@@ -1779,8 +1820,15 @@ public sealed class AppleSetupRow : Control
             g.DrawPath(ipen, ip);
         }
 
-        using (var gf = AppleTheme.MakeFont(12f, FontStyle.Bold))
+        var (glyphIcon, _) = VectorIcons.ResolveIconAndText(Glyph);
+        if (glyphIcon != VectorIconKind.None)
         {
+            var innerIcon = new RectangleF(iconRect.X + 8.5f, iconRect.Y + 8.5f, iconRect.Width - 17f, iconRect.Height - 17f);
+            VectorIcons.Draw(g, glyphIcon, innerIcon, GlyphColor, 1.75f);
+        }
+        else
+        {
+            using var gf = AppleTheme.MakeFont(12f, FontStyle.Bold);
             TextRenderer.DrawText(g, Glyph, gf, Rectangle.Round(iconRect), GlyphColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
