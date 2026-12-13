@@ -111,8 +111,8 @@ public sealed class DshMcpService
                 Description = "Create scenes, add nodes, run/debug projects & inspect Godot 4 scenes",
                 Category = "Game Engine",
                 Transport = "stdio",
-                Command = "npx",
-                Args = ["-y", "@coding-solo/godot-mcp"],
+                Command = "cmd.exe",
+                Args = ["/c", "npx", "-y", "@coding-solo/godot-mcp"],
                 Env = godotEnv,
             },
             new McpServerConfig
@@ -155,8 +155,8 @@ public sealed class DshMcpService
                 Description = "Decompile binaries, Ghidra analysis, Electron/APK/firmware & native inspection",
                 Category = "Reverse Eng",
                 Transport = "stdio",
-                Command = hasLocalRea ? nodeExe : "npx",
-                Args = hasLocalRea ? [globalReaMjs, "mcp"] : ["-y", "rea-agents", "mcp"],
+                Command = hasLocalRea ? nodeExe : "cmd.exe",
+                Args = hasLocalRea ? [globalReaMjs, "mcp"] : ["/c", "npx", "-y", "rea-agents", "mcp"],
                 Env = reaEnv,
             },
             new McpServerConfig
@@ -175,16 +175,11 @@ public sealed class DshMcpService
                 Id = "mcp-unreal-engine",
                 ServerName = "unreal",
                 DisplayName = "Unreal Engine MCP",
-                Description = "Control Unreal Editor actors, Blueprints, materials & level lighting via MCP",
+                Description = "Control Unreal Editor actors, Blueprints, Python & levels via Unreal Remote Execution MCP",
                 Category = "Game Engine",
                 Transport = "stdio",
-                Command = "uvx",
-                Args = ["unreal-mcp"],
-                Env = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["UNREAL_HOST"] = "127.0.0.1",
-                    ["UNREAL_PORT"] = "55557",
-                },
+                Command = "cmd.exe",
+                Args = ["/c", "npx", "-y", "@runreal/unreal-mcp"],
             },
             new McpServerConfig
             {
@@ -239,6 +234,16 @@ public sealed class DshMcpService
             else if (prefs.SavedMcpServers.TryGetValue(preset.ServerName, out var saved))
             {
                 var cfg = saved.Clone();
+                // Auto-upgrade stale/broken saved presets:
+                // 1) Local Blender Lab MCP binary present while saved entry still points to uvx mcp-for-blender
+                bool staleBlender = preset.ServerName.Equals("blender", StringComparison.OrdinalIgnoreCase)
+                    && File.Exists(preset.Command)
+                    && cfg.Args.Any(a => a.Equals("mcp-for-blender", StringComparison.OrdinalIgnoreCase));
+                // 2) Old broken PyPI 'unreal-mcp' (404) -> real '@runreal/unreal-mcp'
+                bool staleUnreal = preset.ServerName.Equals("unreal", StringComparison.OrdinalIgnoreCase)
+                    && cfg.Args.Any(a => a.Equals("unreal-mcp", StringComparison.OrdinalIgnoreCase));
+                if (staleBlender || staleUnreal)
+                    cfg = preset.Clone();
                 if (string.IsNullOrWhiteSpace(cfg.DisplayName)) cfg.DisplayName = preset.DisplayName;
                 if (string.IsNullOrWhiteSpace(cfg.Description)) cfg.Description = preset.Description;
                 if (string.IsNullOrWhiteSpace(cfg.Category)) cfg.Category = preset.Category;
@@ -495,16 +500,27 @@ public sealed class DshMcpService
         }
 
         string cmd = (cfg.Command ?? "").Trim();
-        if (cmd.Equals("npx", StringComparison.OrdinalIgnoreCase) || cmd.Equals("node", StringComparison.OrdinalIgnoreCase))
+        string cmdFile = Path.GetFileName(cmd);
+        bool usesNpx = cmdFile.Equals("npx", StringComparison.OrdinalIgnoreCase)
+            || cmdFile.Equals("npx.cmd", StringComparison.OrdinalIgnoreCase)
+            || cmdFile.Equals("node", StringComparison.OrdinalIgnoreCase)
+            || cmdFile.Equals("node.exe", StringComparison.OrdinalIgnoreCase)
+            || (cmdFile.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)
+                && cfg.Args.Any(a => a.Equals("npx", StringComparison.OrdinalIgnoreCase) || a.EndsWith("npx.cmd", StringComparison.OrdinalIgnoreCase)));
+
+        if (usesNpx)
         {
             bool hasNode = !string.IsNullOrEmpty(FindExecutableOnSystem("npx.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npx.cmd")));
             if (cfg.Env.TryGetValue("GODOT_PATH", out var gp) && File.Exists(gp))
                 return hasNode ? $"Godot + Node/npx ready ({Path.GetFileName(gp)})" : $"Godot found • Auto-installs Node.js on Apply";
             return hasNode ? "Node/npx ready" : "Needs Node.js — auto-installs on Apply";
         }
-        if (cmd.Equals("uvx", StringComparison.OrdinalIgnoreCase) || cmd.Equals("uv", StringComparison.OrdinalIgnoreCase))
+        if (cmdFile.Equals("uvx", StringComparison.OrdinalIgnoreCase) || cmdFile.Equals("uvx.exe", StringComparison.OrdinalIgnoreCase)
+            || cmdFile.Equals("uv", StringComparison.OrdinalIgnoreCase) || cmdFile.Equals("uv.exe", StringComparison.OrdinalIgnoreCase))
         {
             bool hasUv = !string.IsNullOrEmpty(FindUvxExecutable());
+            if (cfg.Args.Any(a => a.Equals("mcp-for-blender", StringComparison.OrdinalIgnoreCase)))
+                return hasUv ? "uvx mcp-for-blender (installs addon on Apply)" : "Needs uv/uvx — auto-installs on Apply";
             return hasUv ? "uv/uvx ready" : "Needs uv/uvx — auto-installs on Apply";
         }
         if (cfg.ServerName.Equals("fastsh", StringComparison.OrdinalIgnoreCase))
@@ -514,7 +530,11 @@ public sealed class DshMcpService
         }
 
         if (File.Exists(cmd))
+        {
+            if (cfg.ServerName.Equals("blender", StringComparison.OrdinalIgnoreCase))
+                return "Blender Lab MCP binary ready (keep Blender open)";
             return "Local binary ready";
+        }
         if (cfg.Env.TryGetValue("GHIDRA_INSTALL_DIR", out var gh) && Directory.Exists(gh))
             return "Ghidra + REA ready";
         return null;
@@ -551,10 +571,12 @@ public sealed class DshMcpService
 
             string cmd = (cfg.Command ?? "").Trim();
             string cmdLower = Path.GetFileName(cmd).ToLowerInvariant();
+            bool isCmdWrappedNpx = cmdLower is "cmd" or "cmd.exe"
+                && cfg.Args.Any(a => a.Equals("npx", StringComparison.OrdinalIgnoreCase) || a.EndsWith("npx.cmd", StringComparison.OrdinalIgnoreCase));
             var installedNotes = new List<string>();
 
-            // 1. Node.js / npx runtime + npm package pre-warm
-            if (cmdLower is "npx" or "npx.cmd" or "node" or "node.exe")
+            // 1. Node.js / npx runtime + Windows cmd.exe wrapper + npm package pre-warm
+            if (cmdLower is "npx" or "npx.cmd" or "node" or "node.exe" || isCmdWrappedNpx)
             {
                 string? npxPath = FindExecutableOnSystem("npx.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npx.cmd"));
                 if (string.IsNullOrEmpty(npxPath))
@@ -567,8 +589,36 @@ public sealed class DshMcpService
                     installedNotes.Add("Installed Node.js LTS");
                 }
 
-                // Pre-cache npm package (e.g. @coding-solo/godot-mcp, rea-agents) so DSH doesn't hang downloading on startup
-                string? npmPkg = cfg.Args.FirstOrDefault(a => !a.StartsWith('-') && !a.EndsWith(".mjs", StringComparison.OrdinalIgnoreCase) && !a.EndsWith(".js", StringComparison.OrdinalIgnoreCase) && !a.Equals("mcp", StringComparison.OrdinalIgnoreCase));
+                // On Windows, raw `npx` / `npx.cmd` cannot be spawned directly without a shell (ENOENT/EINVAL).
+                // Normalize to `cmd.exe /c npx ...` so DeepSeek Harness launches it cleanly every time!
+                if (cmdLower is "npx" or "npx.cmd")
+                {
+                    var origArgs = cfg.Args.ToList();
+                    cfg.Command = "cmd.exe";
+                    cfg.Args = ["/c", npxPath, .. origArgs];
+                    onLog?.Invoke($"[MCP Prereq] Wrapped '{cmd}' via cmd.exe /c for reliable Windows spawning.");
+                }
+                else if (isCmdWrappedNpx && File.Exists(npxPath))
+                {
+                    for (int i = 0; i < cfg.Args.Count; i++)
+                    {
+                        if (cfg.Args[i].Equals("npx", StringComparison.OrdinalIgnoreCase))
+                        {
+                            cfg.Args[i] = npxPath;
+                            break;
+                        }
+                    }
+                }
+
+                // Pre-cache npm package (e.g. @coding-solo/godot-mcp, @runreal/unreal-mcp, rea-agents)
+                string? npmPkg = cfg.Args.FirstOrDefault(a =>
+                    !a.StartsWith('-')
+                    && !a.Equals("/c", StringComparison.OrdinalIgnoreCase)
+                    && !a.Equals("npx", StringComparison.OrdinalIgnoreCase)
+                    && !a.EndsWith("npx.cmd", StringComparison.OrdinalIgnoreCase)
+                    && !a.EndsWith(".mjs", StringComparison.OrdinalIgnoreCase)
+                    && !a.EndsWith(".js", StringComparison.OrdinalIgnoreCase)
+                    && !a.Equals("mcp", StringComparison.OrdinalIgnoreCase));
                 string? npmCmd = FindExecutableOnSystem("npm.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npm.cmd"));
                 if (!string.IsNullOrWhiteSpace(npmPkg) && !string.IsNullOrEmpty(npmCmd))
                 {
@@ -577,7 +627,7 @@ public sealed class DshMcpService
                     if (cCode == 0) installedNotes.Add($"Cached {npmPkg}");
                 }
             }
-            // 2. Astral uv / uvx runtime + Python tool pre-install (Blender MCP, Unreal MCP, etc.)
+            // 2. Astral uv / uvx runtime + Python tool pre-install (Blender MCP, etc.)
             else if (cmdLower is "uvx" or "uvx.exe" or "uv" or "uv.exe")
             {
                 string? uvxPath = FindUvxExecutable();
@@ -612,6 +662,14 @@ public sealed class DshMcpService
                     onLog?.Invoke($"[MCP Prereq] Pre-installing Python MCP tool '{uvPkg}' via uv...");
                     var (tCode, _) = await RunHelperProcessAsync(uvPath, $"tool install --upgrade \"{uvPkg}\"", onLog, 120, ct);
                     if (tCode == 0) installedNotes.Add($"Installed {uvPkg}");
+
+                    // For mcp-for-blender, also auto-install the matching Blender addon into Blender's addons folder!
+                    if (uvPkg.Equals("mcp-for-blender", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(uvxPath))
+                    {
+                        onLog?.Invoke("[MCP Prereq] Installing mcp-for-blender addon into detected Blender installations...");
+                        var (aCode, _) = await RunHelperProcessAsync(uvxPath, "mcp-for-blender install-addon", onLog, 45, ct);
+                        if (aCode == 0) installedNotes.Add("Installed Blender addon");
+                    }
                 }
             }
             // 3. Fastsh native binary
@@ -1097,39 +1155,104 @@ public sealed class DshMcpService
             }
         }
 
-        // Stdio transport: verify command exists directly or on PATH
+        // Stdio transport: run a real MCP JSON-RPC `initialize` handshake so Test proves the server actually starts!
         string cmd = cfg.Command.Trim().Trim('"');
         if (string.IsNullOrWhiteSpace(cmd))
             return (false, "No command configured for stdio MCP server.");
 
-        if (Path.IsPathRooted(cmd))
-        {
-            return File.Exists(cmd)
-                ? (true, $"Ready — binary found at {Path.GetFileName(cmd)}")
-                : (false, $"Binary missing: {cmd}");
-        }
+        string cmdLower = Path.GetFileName(cmd).ToLowerInvariant();
+        if (cmdLower is "npx" or "npx.cmd")
+            return (false, "Raw 'npx' cannot spawn directly on Windows — toggle OFF/ON or press Apply & Save to wrap via cmd.exe /c.");
 
+        if (Path.IsPathRooted(cmd) && !File.Exists(cmd))
+            return (false, $"Binary missing: {cmd}");
+
+        var swStdio = Stopwatch.StartNew();
         try
         {
-            using var p = Process.Start(new ProcessStartInfo
+            var psi = new ProcessStartInfo
             {
-                FileName = "where.exe",
-                Arguments = cmd,
+                FileName = cmd,
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-            });
-            if (p is null) return (false, $"Could not verify '{cmd}'.");
-            string found = (await p.StandardOutput.ReadLineAsync(ct))?.Trim() ?? "";
-            await p.WaitForExitAsync(ct);
-            return p.ExitCode == 0
-                ? (true, $"Runtime ready — '{cmd}' resolved ({Path.GetFileName(found)})")
-                : (false, $"Runtime '{cmd}' not found on PATH — press Apply & Save to auto-install prerequisites.");
+            };
+            foreach (var a in cfg.Args)
+                psi.ArgumentList.Add(a);
+            foreach (var kv in cfg.Env)
+                psi.Environment[kv.Key] = kv.Value;
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+                return (false, $"Could not start '{cmd}'.");
+
+            const string initJson =
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"lime-hub-test\",\"version\":\"2.6.1\"}}}";
+
+            await proc.StandardInput.WriteLineAsync(initJson);
+            await proc.StandardInput.FlushAsync();
+
+            var errLines = new List<string>();
+            var errTask = Task.Run(async () =>
+            {
+                try
+                {
+                    while (await proc.StandardError.ReadLineAsync() is { } line)
+                    {
+                        if (!string.IsNullOrWhiteSpace(line) && errLines.Count < 12)
+                            errLines.Add(line.Trim());
+                    }
+                }
+                catch { }
+            }, ct);
+
+            string? matchedResult = null;
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+            try
+            {
+                while (!timeoutCts.IsCancellationRequested)
+                {
+                    var line = await proc.StandardOutput.ReadLineAsync(timeoutCts.Token);
+                    if (line is null) break;
+                    if (line.Contains("\"result\"", StringComparison.Ordinal) && line.Contains("\"jsonrpc\"", StringComparison.Ordinal))
+                    {
+                        matchedResult = line;
+                        break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+            try { await Task.WhenAny(errTask, Task.Delay(300, ct)); } catch { }
+            swStdio.Stop();
+
+            if (!string.IsNullOrEmpty(matchedResult))
+            {
+                string serverLabel = cfg.DisplayName;
+                try
+                {
+                    var node = JsonNode.Parse(matchedResult);
+                    string? sName = node?["result"]?["serverInfo"]?["name"]?.GetValue<string>();
+                    string? sVer = node?["result"]?["serverInfo"]?["version"]?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(sName))
+                        serverLabel = string.IsNullOrWhiteSpace(sVer) ? sName : $"{sName} v{sVer}";
+                }
+                catch { }
+                return (true, $"MCP handshake OK — {serverLabel} ({swStdio.ElapsedMilliseconds} ms)");
+            }
+
+            string errHint = errLines.LastOrDefault() ?? "No MCP response within 10s (check if host app/addon is running).";
+            if (errHint.Length > 150) errHint = errHint[..150] + "…";
+            return (false, $"MCP did not respond: {errHint}");
         }
         catch (Exception ex)
         {
-            return (false, $"Runtime check failed: {ex.Message}");
+            return (false, $"Failed to launch MCP: {ex.Message}");
         }
     }
 }

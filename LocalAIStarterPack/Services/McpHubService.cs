@@ -157,8 +157,8 @@ public sealed class McpHubService
             Description = string.IsNullOrWhiteSpace(entry.Description) ? entry.InstallSpec : entry.Description,
             Category = "MCP Hub",
             Transport = entry.Transport,
-            Command = entry.Transport == "streamable-http" ? "" : (entry.RegistryType == "pypi" ? "uvx" : "npx"),
-            Args = entry.Transport == "streamable-http" ? [] : (entry.RegistryType == "pypi" ? [entry.Identifier] : ["-y", entry.Identifier]),
+            Command = entry.Transport == "streamable-http" ? "" : (entry.RegistryType == "pypi" ? "uvx" : "cmd.exe"),
+            Args = entry.Transport == "streamable-http" ? [] : (entry.RegistryType == "pypi" ? [entry.Identifier] : ["/c", "npx", "-y", entry.Identifier]),
             Url = entry.Url,
         };
 
