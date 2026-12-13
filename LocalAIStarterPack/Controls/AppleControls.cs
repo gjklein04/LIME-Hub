@@ -187,11 +187,13 @@ public sealed class AppleToggleSwitch : Control
 }
 
 /// <summary>
-/// Modern rounded-square checkbox row with optional subtitle, status pill, and clickable circled '?' info button.
+/// Modern toggle-slider row with optional subtitle, optional info badge, and clickable circled '?' info button.
+/// Uses a smooth animated pill slider on the right (no checkboxes anywhere).
 /// </summary>
 public sealed class AppleCheckBox : Control
 {
     private bool _checked;
+    private float _progress;
     private bool _hovered;
     private bool _pressed;
     private bool _infoHovered;
@@ -201,6 +203,7 @@ public sealed class AppleCheckBox : Control
     private string _subtitle = "";
     private string _badgeText = "";
     private AppleBadgeTone _badgeTone = AppleBadgeTone.Neutral;
+    private readonly System.Windows.Forms.Timer _animTimer;
 
     public event EventHandler? CheckedChanged;
     public event EventHandler? InfoClicked;
@@ -219,6 +222,9 @@ public sealed class AppleCheckBox : Control
         Cursor = Cursors.Hand;
         BackColor = Color.Transparent;
         Height = 46;
+
+        _animTimer = new System.Windows.Forms.Timer { Interval = 15 };
+        _animTimer.Tick += (_, _) => StepAnimation();
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -229,6 +235,7 @@ public sealed class AppleCheckBox : Control
         {
             if (_checked == value) return;
             _checked = value;
+            if (!_animTimer.Enabled) _animTimer.Start();
             Invalidate();
             CheckedChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -237,7 +244,31 @@ public sealed class AppleCheckBox : Control
     public void SetCheckedSilent(bool value)
     {
         _checked = value;
+        _progress = value ? 1f : 0f;
+        _animTimer.Stop();
         Invalidate();
+    }
+
+    private void StepAnimation()
+    {
+        float target = _checked ? 1f : 0f;
+        float diff = target - _progress;
+        if (Math.Abs(diff) < 0.02f)
+        {
+            _progress = target;
+            _animTimer.Stop();
+        }
+        else
+        {
+            _progress += diff * 0.32f;
+        }
+        Invalidate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _animTimer.Dispose();
+        base.Dispose(disposing);
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -380,24 +411,31 @@ public sealed class AppleCheckBox : Control
             g.FillPath(hoverBrush, hoverPath);
         }
 
-        const float boxSize = 18f;
-        float boxX = 14f;
-        float boxY = (Height - boxSize) / 2f;
-        DrawCheckGlyph(g, new RectangleF(boxX, boxY, boxSize, boxSize), _checked, _hovered, _pressed, Enabled);
+        // Right-aligned animated pill toggle slider (no checkboxes anywhere in app)
+        const float sliderW = 40f;
+        const float sliderH = 22f;
+        float sliderX = Width - 14f - sliderW;
+        float sliderY = (Height - sliderH) / 2f;
+        DrawSliderGlyph(g, new RectangleF(sliderX, sliderY, sliderW, sliderH), _progress, _hovered, _pressed, Enabled);
 
-        int rightReserve = 14;
-        if (!string.IsNullOrEmpty(_badgeText))
+        int rightReserve = (int)sliderW + 24;
+        bool isRedundantOnOff = string.Equals(_badgeText, "ON", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(_badgeText, "OFF", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(_badgeText, "ON *", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(_badgeText, "OFF *", StringComparison.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrEmpty(_badgeText) && !isRedundantOnOff)
         {
-            using var badgeFont = AppleTheme.MakeFont(7.8f, FontStyle.Bold);
+            using var badgeFont = AppleTheme.MakeFont(7.6f, FontStyle.Bold);
             var textSize = TextRenderer.MeasureText(g, _badgeText, badgeFont, Size.Empty, TextFormatFlags.NoPadding);
-            int pillW = textSize.Width + 16;
-            int pillH = 21;
-            var pillRect = new RectangleF(Width - 14 - pillW, (Height - pillH) / 2f, pillW, pillH);
+            int pillW = textSize.Width + 14;
+            int pillH = 20;
+            var pillRect = new RectangleF(sliderX - 8 - pillW, (Height - pillH) / 2f, pillW, pillH);
             AppleBadge.DrawPill(g, pillRect, _badgeText, _badgeTone, badgeFont, showDot: false);
-            rightReserve = pillW + 24;
+            rightReserve += pillW + 8;
         }
 
-        int textLeft = (int)(boxX + boxSize + 12);
+        int textLeft = 14;
         int textWidth = Math.Max(40, Width - textLeft - rightReserve - RightExtraPadding);
         int titleMaxW = ShowInfoButton ? Math.Max(40, textWidth - 24) : textWidth;
 
@@ -455,50 +493,42 @@ public sealed class AppleCheckBox : Control
         }
     }
 
-    public static void DrawCheckGlyph(Graphics g, RectangleF boxRect, bool isChecked, bool isHovered, bool isPressed, bool enabled)
+    public static void DrawSliderGlyph(Graphics g, RectangleF trackRect, float progress, bool isHovered, bool isPressed, bool enabled)
     {
         var p = AppleTheme.Current;
-        using var boxPath = AppleTheme.RoundedRect(boxRect, 5f);
-        if (isChecked)
+        float radius = trackRect.Height / 2f;
+
+        Color trackColor = AppleTheme.Lerp(p.ToggleOff, p.ToggleOn, progress);
+        if (!enabled)
+            trackColor = AppleTheme.WithAlpha(trackColor, 110);
+        else if (isHovered && !isPressed)
+            trackColor = AppleTheme.Lerp(trackColor, Color.White, p.IsDark ? 0.06f : 0.04f);
+
+        using (var trackPath = AppleTheme.RoundedRect(trackRect, radius))
+        using (var trackBrush = new SolidBrush(trackColor))
         {
-            Color top = isPressed ? p.AccentBluePressed : AppleTheme.Lerp(p.AccentBlue, Color.White, 0.10f);
-            Color bottom = isPressed ? p.AccentBluePressed : p.AccentBlue;
-            if (!enabled)
-            {
-                top = AppleTheme.WithAlpha(top, 110);
-                bottom = AppleTheme.WithAlpha(bottom, 110);
-            }
-
-            using var fill = new LinearGradientBrush(boxRect, top, bottom, LinearGradientMode.Vertical);
-            g.FillPath(fill, boxPath);
-
-            using var rimPen = new Pen(Color.FromArgb(45, Color.White), 1f);
-            g.DrawPath(rimPen, boxPath);
-
-            using var checkPen = new Pen(Color.White, 2.0f)
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round,
-                LineJoin = LineJoin.Round,
-            };
-            PointF[] pts =
-            [
-                new(boxRect.X + 4.3f, boxRect.Y + 9.4f),
-                new(boxRect.X + 7.6f, boxRect.Y + 12.6f),
-                new(boxRect.X + 13.7f, boxRect.Y + 5.7f),
-            ];
-            g.DrawLines(checkPen, pts);
+            g.FillPath(trackBrush, trackPath);
+            using var innerPen = new Pen(Color.FromArgb(p.IsDark ? 28 : 22, Color.Black), 1f);
+            g.DrawPath(innerPen, trackPath);
         }
-        else
-        {
-            Color fillCol = isPressed ? p.RowHover : p.CheckboxFillUnchecked;
-            using var fill = new SolidBrush(enabled ? fillCol : AppleTheme.WithAlpha(fillCol, 120));
-            g.FillPath(fill, boxPath);
 
-            Color borderCol = isHovered && enabled ? p.AccentBlue : p.CheckboxBorder;
-            using var pen = new Pen(enabled ? borderCol : AppleTheme.WithAlpha(borderCol, 110), 1.25f);
-            g.DrawPath(pen, boxPath);
-        }
+        float pad = 2.5f;
+        float knobSize = trackRect.Height - pad * 2f;
+        float stretch = isPressed ? 3.0f : 0f;
+        float knobW = knobSize + stretch;
+        float travel = trackRect.Width - pad * 2f - knobW;
+        float knobX = trackRect.X + pad + travel * progress;
+        float knobY = trackRect.Y + pad;
+
+        var shadowRect = new RectangleF(knobX, knobY + 1.0f, knobW, knobSize);
+        using (var shadowPath = AppleTheme.RoundedRect(shadowRect, knobSize / 2f))
+        using (var shadowBrush = new SolidBrush(Color.FromArgb(55, 0, 0, 0)))
+            g.FillPath(shadowBrush, shadowPath);
+
+        var knobRect = new RectangleF(knobX, knobY, knobW, knobSize);
+        using (var knobPath = AppleTheme.RoundedRect(knobRect, knobSize / 2f))
+        using (var knobBrush = new SolidBrush(enabled ? p.ToggleThumb : AppleTheme.WithAlpha(p.ToggleThumb, 190)))
+            g.FillPath(knobBrush, knobPath);
     }
 }
 
@@ -511,7 +541,7 @@ public sealed class AppleCardPanel : Panel
     public bool DrawRowDividers { get; set; } = true;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public int DividerLeftInset { get; set; } = 44;
+    public int DividerLeftInset { get; set; } = 14;
 
     public AppleCardPanel()
     {
@@ -1636,17 +1666,14 @@ public sealed class AppleCatalogRow : Control
 }
 
 /// <summary>
-/// Rich DeepSeek Harness plugin row with left selection checkbox, title/description, status badge,
-/// live Enable/Disable toggle switch (for installed DSH bundles), and Install/Remove action button.
+/// Rich DeepSeek Harness plugin row with title/description, status badge,
+/// live Enable/Disable toggle slider, and optional action button.
 /// </summary>
 public sealed class ApplePluginRow : Control
 {
-    private bool _selected;
     private bool _hovered;
-    private bool _checkPressed;
     private bool _rowPressed;
 
-    public event EventHandler? SelectedChanged;
     public event EventHandler<bool>? EnabledToggled;
     public event EventHandler? ActionClicked;
     public event EventHandler? RowClicked;
@@ -1687,21 +1714,6 @@ public sealed class ApplePluginRow : Control
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool Selected
-    {
-        get => _selected;
-        set
-        {
-            if (_selected == value) return;
-            _selected = value;
-            Invalidate();
-            SelectedChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    public void SetSelectedSilent(bool value) { _selected = value; Invalidate(); }
-
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Title { get; set; } = "";
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -1715,9 +1727,6 @@ public sealed class ApplePluginRow : Control
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowBadgeDot { get; set; }
-
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool ShowSelectionCheckbox { get; set; }
 
     public void ConfigureControls(bool showToggle, bool toggleOn, string actionText, AppleButtonVariant actionVariant, bool busy)
     {
@@ -1756,7 +1765,7 @@ public sealed class ApplePluginRow : Control
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _hovered = false; _checkPressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e)
     {
         if (e.Button == MouseButtons.Left && Enabled)
@@ -1764,12 +1773,7 @@ public sealed class ApplePluginRow : Control
             int controlsLeft = _toggle.Visible
                 ? _toggle.Left - 4
                 : (_btnAction.Visible ? _btnAction.Left - 4 : Width - 12);
-            if (ShowSelectionCheckbox && e.X < 44)
-            {
-                _checkPressed = true;
-                Invalidate();
-            }
-            else if (e.X < controlsLeft)
+            if (e.X < controlsLeft)
             {
                 _rowPressed = true;
             }
@@ -1784,17 +1788,6 @@ public sealed class ApplePluginRow : Control
             _rowPressed = false;
             if (ClientRectangle.Contains(e.Location) && Enabled)
                 RowClicked?.Invoke(this, EventArgs.Empty);
-            base.OnMouseUp(e);
-            return;
-        }
-
-        if (_checkPressed && e.Button == MouseButtons.Left)
-        {
-            _checkPressed = false;
-            if (ClientRectangle.Contains(e.Location) && Enabled)
-                Selected = !Selected;
-            else
-                Invalidate();
         }
         base.OnMouseUp(e);
     }
@@ -1814,16 +1807,7 @@ public sealed class ApplePluginRow : Control
             g.FillPath(br, path);
         }
 
-        // Left selection checkbox (optional — omitted for clean toggle-only plugin rows)
         int textLeft = 16;
-        if (ShowSelectionCheckbox)
-        {
-            const float boxSize = 18f;
-            float boxX = 14f;
-            float boxY = (Height - boxSize) / 2f;
-            AppleCheckBox.DrawCheckGlyph(g, new RectangleF(boxX, boxY, boxSize, boxSize), _selected, _hovered, _checkPressed, Enabled);
-            textLeft = (int)(boxX + boxSize + 12);
-        }
 
         int rightLimit = _toggle.Visible
             ? _toggle.Left - 8

@@ -228,10 +228,12 @@ public sealed class AppleHubItemRow : Control
 {
     private bool _hovered;
     private bool _rowPressed;
+    private readonly AppleToggleSwitch _toggle;
     private readonly AppleButton _btnPrimary;
     private readonly AppleButton _btnSecondary;
     private readonly AppleButton _btnDanger;
 
+    public event EventHandler<bool>? EnabledToggled;
     public event EventHandler? PrimaryClicked;
     public event EventHandler? SecondaryClicked;
     public event EventHandler? DangerClicked;
@@ -247,6 +249,14 @@ public sealed class AppleHubItemRow : Control
             ControlStyles.SupportsTransparentBackColor,
             true);
         BackColor = Color.Transparent;
+
+        _toggle = new AppleToggleSwitch
+        {
+            Size = new Size(40, 22),
+            Visible = false,
+        };
+        _toggle.CheckedChanged += (_, _) => EnabledToggled?.Invoke(this, _toggle.Checked);
+        Controls.Add(_toggle);
 
         _btnPrimary = new AppleButton
         {
@@ -309,8 +319,15 @@ public sealed class AppleHubItemRow : Control
         string? secondaryText = null,
         bool secondaryEnabled = true,
         bool showDelete = false,
-        bool deleteEnabled = true)
+        bool deleteEnabled = true,
+        bool showToggle = false,
+        bool toggleChecked = false,
+        bool toggleEnabled = true)
     {
+        _toggle.Visible = showToggle;
+        _toggle.SetCheckedImmediate(toggleChecked);
+        _toggle.Enabled = toggleEnabled;
+
         _btnPrimary.Text = primaryText;
         _btnPrimary.Variant = primaryVariant;
         _btnPrimary.Enabled = primaryEnabled;
@@ -341,7 +358,7 @@ public sealed class AppleHubItemRow : Control
 
     private void LayoutButtons()
     {
-        if (_btnPrimary is null || _btnSecondary is null || _btnDanger is null) return;
+        if (_btnPrimary is null || _btnSecondary is null || _btnDanger is null || _toggle is null) return;
         int right = Width - 12;
 
         if (_btnDanger.Visible)
@@ -356,6 +373,12 @@ public sealed class AppleHubItemRow : Control
         if (_btnSecondary.Visible)
         {
             _btnSecondary.Location = new Point(right - _btnSecondary.Width, (Height - _btnSecondary.Height) / 2);
+            right = _btnSecondary.Left - 8;
+        }
+
+        if (_toggle.Visible)
+        {
+            _toggle.Location = new Point(right - _toggle.Width, (Height - _toggle.Height) / 2);
         }
     }
 
@@ -393,7 +416,9 @@ public sealed class AppleHubItemRow : Control
             g.FillPath(br, path);
         }
 
-        int rightLimit = _btnSecondary.Visible ? _btnSecondary.Left - 8 : _btnPrimary.Left - 8;
+        int rightLimit = _toggle.Visible
+            ? _toggle.Left - 8
+            : (_btnSecondary.Visible ? _btnSecondary.Left - 8 : _btnPrimary.Left - 8);
 
         if (!string.IsNullOrEmpty(BadgeText))
         {

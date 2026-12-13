@@ -300,7 +300,7 @@ public sealed partial class MainForm
             Location = new Point(0, 0),
             Size = new Size(innerW, Math.Max(64, starterItems.Count * rowH + 8)),
             DrawRowDividers = true,
-            DividerLeftInset = 44,
+            DividerLeftInset = 14,
         };
 
         int py = 4;
@@ -325,7 +325,7 @@ public sealed partial class MainForm
                 Location = new Point(0, cy),
                 Size = new Size(innerW, customItems.Count * rowH + 8),
                 DrawRowDividers = true,
-                DividerLeftInset = 44,
+                DividerLeftInset = 14,
             };
 
             int k = 4;
@@ -763,7 +763,6 @@ public sealed partial class MainForm
             BadgeText = badge,
             BadgeTone = tone,
             ShowBadgeDot = dot,
-            ShowSelectionCheckbox = false,
         };
         bool currentOn = item.IsInstalled && item.IsEnabled;
         row.ConfigureControls(

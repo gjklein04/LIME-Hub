@@ -92,13 +92,40 @@ public sealed partial class MainForm
         int estH = 26 + Math.Max(1, _installedSkills.Count) * rowH + 16;
         int w = InnerWidthFor(scroll, estH);
 
-        var lbl = CreateSectionLabel($"LOCAL SKILLS ({_installedSkills.Count} INSTALLED — CLICK EDIT TO CUSTOMIZE SKILL.MD)", 560);
-        lbl.Location = new Point(6, 0);
+        int enabledCount = _installedSkills.Count(s => s.IsEnabled);
+        var lbl = CreateSectionLabel($"LOCAL SKILLS ({enabledCount} OF {_installedSkills.Count} ENABLED — TOGGLE SLIDERS OR CLICK EDIT)", 500);
+        lbl.Location = new Point(6, 5);
         scroll.Controls.Add(lbl);
+
+        var btnEnableAllSkills = new AppleButton
+        {
+            Text = "✦ Enable All",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.8f,
+            Size = new Size(92, 24),
+            Location = new Point(w - 92, 0),
+            Enabled = !_isBusy && _installedSkills.Count > 0,
+        };
+        btnEnableAllSkills.Click += (_, _) => SetAllSkillsEnabledWithUi(true);
+        scroll.Controls.Add(btnEnableAllSkills);
+
+        var btnDisableAllSkills = new AppleButton
+        {
+            Text = "Disable All",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.8f,
+            Size = new Size(80, 24),
+            Location = new Point(btnEnableAllSkills.Left - 86, 0),
+            Enabled = !_isBusy && _installedSkills.Count > 0,
+        };
+        btnDisableAllSkills.Click += (_, _) => SetAllSkillsEnabledWithUi(false);
+        scroll.Controls.Add(btnDisableAllSkills);
 
         var card = new AppleCardPanel
         {
-            Location = new Point(0, 22),
+            Location = new Point(0, 28),
             Size = new Size(w, _installedSkills.Count > 0 ? _installedSkills.Count * rowH + 8 : 78),
             DrawRowDividers = true,
             DividerLeftInset = 14,
@@ -129,9 +156,9 @@ public sealed partial class MainForm
                     Title = $"/{sk.Slug}",
                     MetaTag = sk.ScopeLabel,
                     Subtitle = sk.Description,
-                    BadgeText = $"{sk.FileCount} file{(sk.FileCount == 1 ? "" : "s")}",
-                    BadgeTone = AppleBadgeTone.Green,
-                    ShowBadgeDot = true,
+                    BadgeText = sk.IsEnabled ? "Active" : "Disabled",
+                    BadgeTone = sk.IsEnabled ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+                    ShowBadgeDot = sk.IsEnabled,
                 };
                 row.ConfigureActions(
                     primaryText: "Edit",
@@ -140,8 +167,12 @@ public sealed partial class MainForm
                     secondaryText: "Folder",
                     secondaryEnabled: !_isBusy,
                     showDelete: true,
-                    deleteEnabled: !_isBusy);
+                    deleteEnabled: !_isBusy,
+                    showToggle: true,
+                    toggleChecked: sk.IsEnabled,
+                    toggleEnabled: !_isBusy);
 
+                row.EnabledToggled += (_, isOn) => ToggleSkillEnabledWithUi(captured, isOn);
                 row.PrimaryClicked += (_, _) => OpenSkillEditorDialog(captured);
                 row.SecondaryClicked += (_, _) => OpenFolderSafe(captured.DirectoryPath);
                 row.DangerClicked += (_, _) => DeleteSkillWithConfirm(captured);
@@ -154,6 +185,30 @@ public sealed partial class MainForm
 
         scroll.Controls.Add(card);
         _contentHost.Controls.Add(scroll);
+    }
+
+    private void ToggleSkillEnabledWithUi(InstalledSkillInfo skill, bool enabled)
+    {
+        if (_isBusy) return;
+        var res = _skillsService.SetSkillEnabled(skill, enabled, AppendLog);
+        _installedSkills = _skillsService.ScanInstalledSkills();
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+    }
+
+    private void SetAllSkillsEnabledWithUi(bool enabled)
+    {
+        if (_isBusy || _installedSkills.Count == 0) return;
+        int changed = _skillsService.SetAllSkillsEnabled(_installedSkills, enabled, AppendLog);
+        _installedSkills = _skillsService.ScanInstalledSkills();
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        _statusBanner.ShowMessage(
+            changed > 0
+                ? $"{(enabled ? "Enabled" : "Disabled")} {changed} skill{(changed == 1 ? "" : "s")}."
+                : $"All {_installedSkills.Count} skills are already {(enabled ? "enabled" : "disabled")}.",
+            AppleBadgeTone.Green);
     }
 
     private void BuildDiscoverSkillsView(int startY)

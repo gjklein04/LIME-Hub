@@ -309,7 +309,7 @@ public sealed partial class MainForm
             Location = new Point(0, y),
             Size = new Size(w, Math.Max(60, speedFeatures.Count * rowH + 8)),
             DrawRowDividers = true,
-            DividerLeftInset = 44,
+            DividerLeftInset = 14,
         };
 
         int fy = 4;
@@ -349,7 +349,7 @@ public sealed partial class MainForm
                     Options = [("7", "7 (Rec)"), ("6", "6 (Fast)"), ("5", "5 (Faster)"), ("4", "4"), ("3", "3"), ("8", "8 (Safer)"), ("9", "9 (Safest)")],
                     Enabled = !_isBusy,
                 };
-                rankPill.Location = new Point(w - 14 - 50 - rankPill.Width, fy + (rowH - rankPill.Height) / 2);
+                rankPill.Location = new Point(w - 14 - 48 - rankPill.Width, fy + (rowH - rankPill.Height) / 2);
                 cb.RightExtraPadding = rankPill.Width + 14;
                 rankPill.ValueSelected += async (_, val) =>
                 {
@@ -368,7 +368,7 @@ public sealed partial class MainForm
                     Options = [("turbo", "Turbo (3%)"), ("turbo-max", "Max (16%)")],
                     Enabled = !_isBusy,
                 };
-                modePill.Location = new Point(w - 14 - 50 - modePill.Width, fy + (rowH - modePill.Height) / 2);
+                modePill.Location = new Point(w - 14 - 48 - modePill.Width, fy + (rowH - modePill.Height) / 2);
                 cb.RightExtraPadding = modePill.Width + 14;
                 modePill.ValueSelected += async (_, val) =>
                 {
@@ -762,7 +762,7 @@ public sealed partial class MainForm
             Location = new Point(0, y),
             Size = new Size(w, hiddenFeatures.Count * rowH + 8),
             DrawRowDividers = true,
-            DividerLeftInset = 44,
+            DividerLeftInset = 14,
         };
 
         int hy = 4;
@@ -800,7 +800,7 @@ public sealed partial class MainForm
             Location = new Point(0, y),
             Size = new Size(w, autoRowH + 8),
             DrawRowDividers = false,
-            DividerLeftInset = 44,
+            DividerLeftInset = 14,
         };
 
         var cbFollow = new AppleCheckBox

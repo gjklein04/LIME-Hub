@@ -631,7 +631,7 @@ public sealed class NewDshProfileDialog : Form
     public string? CloneFromProfile => _chkClone.Checked ? _sourceProfile : null;
 
     private readonly TextBox _txtName;
-    private readonly CheckBox _chkClone;
+    private readonly AppleCheckBox _chkClone;
     private readonly string _sourceProfile;
 
     public NewDshProfileDialog(string currentProfile)
@@ -640,7 +640,7 @@ public sealed class NewDshProfileDialog : Form
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
-        Size = new Size(420, 198);
+        Size = new Size(420, 224);
 
         var p = AppleTheme.Current;
         BackColor = p.WindowBackground;
@@ -665,34 +665,37 @@ public sealed class NewDshProfileDialog : Form
             BackColor = Color.Transparent,
         });
 
-        _txtName = new TextBox
+        var nameHost = new AppleRoundedInputPanel
         {
             Location = new Point(20, 82),
-            Size = new Size(380, 24),
+            Size = new Size(380, 32),
+            CornerRadius = 9f,
+        };
+        _txtName = new TextBox
+        {
+            Location = new Point(11, 6),
+            Size = new Size(358, 20),
             Font = AppleTheme.MakeFont(9.0f),
-            BackColor = p.CardBackground,
-            ForeColor = p.TextPrimary,
             PlaceholderText = "e.g. fast-minimal, gamedev, coding",
         };
-        Controls.Add(_txtName);
+        nameHost.AttachTextBox(_txtName);
+        Controls.Add(nameHost);
 
-        _chkClone = new CheckBox
+        _chkClone = new AppleCheckBox
         {
-            Text = $"Clone plugins & MCP settings from '{currentProfile}'",
-            Checked = true,
-            Location = new Point(20, 116),
-            Size = new Size(380, 22),
-            Font = AppleTheme.MakeFont(8.2f),
-            ForeColor = p.TextPrimary,
-            BackColor = Color.Transparent,
+            Title = $"Clone settings from '{currentProfile}'",
+            Subtitle = "Copy current plugins, MCP servers & Strata tweaks",
+            Location = new Point(12, 122),
+            Size = new Size(396, 44),
         };
+        _chkClone.SetCheckedSilent(true);
         Controls.Add(_chkClone);
 
-        var btnCancel = new AppleButton { Text = "Cancel", Variant = AppleButtonVariant.Secondary, CornerRadius = 7f, Size = new Size(88, 30), Location = new Point(214, 152) };
+        var btnCancel = new AppleButton { Text = "Cancel", Variant = AppleButtonVariant.Secondary, CornerRadius = 7f, Size = new Size(88, 30), Location = new Point(214, 178) };
         btnCancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         Controls.Add(btnCancel);
 
-        var btnOk = new AppleButton { Text = "Create", Variant = AppleButtonVariant.Primary, CornerRadius = 7f, Size = new Size(92, 30), Location = new Point(308, 152) };
+        var btnOk = new AppleButton { Text = "Create", Variant = AppleButtonVariant.Primary, CornerRadius = 7f, Size = new Size(92, 30), Location = new Point(308, 178) };
         btnOk.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
         Controls.Add(btnOk);
     }

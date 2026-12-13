@@ -15,6 +15,7 @@ public sealed class InstalledSkillInfo
     public string DirectoryPath { get; set; } = "";
     public string SkillFilePath { get; set; } = "";
     public string ScopeLabel { get; set; } = "Global (~/.agents/skills)";
+    public bool IsEnabled { get; set; } = true;
     public int FileCount { get; set; }
     public DateTime LastWriteUtc { get; set; }
 }
@@ -84,12 +85,30 @@ public sealed class SkillsHubService
             foreach (var sub in Directory.GetDirectories(rootDir))
             {
                 var skillFile = Path.Combine(sub, "SKILL.md");
-                if (!File.Exists(skillFile)) continue;
+                var disabledFile = Path.Combine(sub, "SKILL.md.disabled");
+                bool isEnabled;
+                string activeFile;
+                if (File.Exists(skillFile))
+                {
+                    isEnabled = true;
+                    activeFile = skillFile;
+                }
+                else if (File.Exists(disabledFile))
+                {
+                    isEnabled = false;
+                    activeFile = disabledFile;
+                }
+                else
+                {
+                    continue;
+                }
+
                 var slug = Path.GetFileName(sub);
                 var key = $"{scopeLabel}|{slug}";
                 if (!seen.Add(key)) continue;
 
-                var info = ParseSkillFile(slug, sub, skillFile, scopeLabel);
+                var info = ParseSkillFile(slug, sub, activeFile, scopeLabel);
+                info.IsEnabled = isEnabled;
                 list.Add(info);
             }
         }
@@ -302,6 +321,53 @@ public sealed class SkillsHubService
         {
             return new OperationResult(false, $"Failed to save skill: {ex.Message}");
         }
+    }
+
+    public OperationResult SetSkillEnabled(InstalledSkillInfo skill, bool enabled, Action<string>? onLog = null)
+    {
+        try
+        {
+            string activePath = Path.Combine(skill.DirectoryPath, "SKILL.md");
+            string disabledPath = Path.Combine(skill.DirectoryPath, "SKILL.md.disabled");
+
+            if (enabled)
+            {
+                if (!File.Exists(activePath) && File.Exists(disabledPath))
+                    File.Move(disabledPath, activePath);
+                skill.IsEnabled = true;
+                skill.SkillFilePath = activePath;
+                onLog?.Invoke($"[Skills Hub] Enabled skill '/{skill.Slug}'.");
+                return new OperationResult(true, $"Enabled skill '/{skill.Slug}'.");
+            }
+            else
+            {
+                if (File.Exists(activePath))
+                {
+                    if (File.Exists(disabledPath)) File.Delete(disabledPath);
+                    File.Move(activePath, disabledPath);
+                }
+                skill.IsEnabled = false;
+                skill.SkillFilePath = disabledPath;
+                onLog?.Invoke($"[Skills Hub] Disabled skill '/{skill.Slug}'.");
+                return new OperationResult(true, $"Disabled skill '/{skill.Slug}'.");
+            }
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Could not toggle skill '/{skill.Slug}': {ex.Message}");
+        }
+    }
+
+    public int SetAllSkillsEnabled(IEnumerable<InstalledSkillInfo> skills, bool enabled, Action<string>? onLog = null)
+    {
+        int changed = 0;
+        foreach (var sk in skills)
+        {
+            if (sk.IsEnabled == enabled) continue;
+            if (SetSkillEnabled(sk, enabled, onLog).Success)
+                changed++;
+        }
+        return changed;
     }
 
     public OperationResult DeleteInstalledSkill(InstalledSkillInfo skill, Action<string>? onLog = null)

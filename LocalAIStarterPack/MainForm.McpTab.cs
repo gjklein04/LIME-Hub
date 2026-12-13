@@ -115,10 +115,36 @@ public sealed partial class MainForm
         int w = InnerWidthFor(scroll, estH);
         int cy = 0;
 
-        var lblBuiltIn = CreateSectionLabel("ONE-CLICK STUDIO & GAME ENGINE MCP SERVERS (STAGES CHANGES — PRESS APPLY & SAVE)", 680);
-        lblBuiltIn.Location = new Point(6, cy);
+        var lblBuiltIn = CreateSectionLabel("STUDIO & GAME ENGINE MCP SERVERS (STAGES CHANGES — PRESS APPLY & SAVE)", 500);
+        lblBuiltIn.Location = new Point(6, cy + 5);
         scroll.Controls.Add(lblBuiltIn);
-        cy += 20;
+
+        var btnEnableAllMcp = new AppleButton
+        {
+            Text = "✦ Enable All",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.8f,
+            Size = new Size(92, 24),
+            Location = new Point(w - 92, cy),
+            Enabled = !_isBusy && (builtIns.Count + customs.Count) > 0,
+        };
+        btnEnableAllMcp.Click += (_, _) => StageAllMcpServers(enable: true);
+        scroll.Controls.Add(btnEnableAllMcp);
+
+        var btnDisableAllMcp = new AppleButton
+        {
+            Text = "Disable All",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.8f,
+            Size = new Size(80, 24),
+            Location = new Point(btnEnableAllMcp.Left - 86, cy),
+            Enabled = !_isBusy && (builtIns.Count + customs.Count) > 0,
+        };
+        btnDisableAllMcp.Click += (_, _) => StageAllMcpServers(enable: false);
+        scroll.Controls.Add(btnDisableAllMcp);
+        cy += 28;
 
         var builtInCard = new AppleCardPanel
         {
@@ -164,6 +190,65 @@ public sealed partial class MainForm
         }
 
         _contentHost.Controls.Add(scroll);
+    }
+
+    private void StageAllMcpServers(bool enable)
+    {
+        if (_isBusy) return;
+        int changed = 0;
+
+        foreach (var item in _mcpSnap.Servers)
+        {
+            if (item.IsManagedByFastshBlock) continue;
+            string key = item.Config.ServerName;
+            var effectiveCfg = _pendingMcpUpserts.TryGetValue(key, out var staged) ? staged : item.Config;
+
+            if (enable)
+            {
+                _pendingMcpRemovals.Remove(key);
+                if (!item.IsInDsh)
+                {
+                    _pendingMcpUpserts[key] = effectiveCfg.Clone();
+                    changed++;
+                }
+                else
+                {
+                    _pendingMcpUpserts.Remove(key);
+                }
+            }
+            else
+            {
+                if (_pendingMcpUpserts.Remove(key)) changed++;
+                if (item.IsInDsh)
+                {
+                    _pendingMcpRemovals[key] = (effectiveCfg.Clone(), true);
+                    changed++;
+                }
+                else
+                {
+                    _pendingMcpRemovals.Remove(key);
+                }
+            }
+        }
+
+        if (!enable)
+        {
+            // Also clear any newly staged Hub/Custom MCPs that weren't yet on disk
+            var diskKeys = new HashSet<string>(_mcpSnap.Servers.Select(s => s.Config.ServerName), StringComparer.OrdinalIgnoreCase);
+            foreach (var extraKey in _pendingMcpUpserts.Keys.Where(k => !diskKeys.Contains(k)).ToList())
+            {
+                _pendingMcpUpserts.Remove(extraKey);
+                changed++;
+            }
+        }
+
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        _statusBanner.ShowMessage(
+            changed > 0
+                ? $"Staged {(enable ? "Enable All" : "Disable All")} for MCP servers — press Apply & Save to commit."
+                : $"All toggleable MCP servers are already {(enable ? "enabled" : "disabled")}.",
+            AppleBadgeTone.Blue);
     }
 
     private void BuildDiscoverMcpView(int startY)
