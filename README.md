@@ -76,10 +76,10 @@ We benchmarked **8 untouched one-shot FPS game builds** (`Qwen4-35B-A3B` on RTX 
 
 | Top Runs | Preset &amp; Mode | Speed | Errors | Grade |
 | --- | --- | :---: | :---: | :---: |
-| **#1 — Skyward Shrines** | 8GB Turbo + DFlash + Prompt Gen | ~140 tok/s | 0 | **A+ (96)** — Zero-CDN custom WebGL FPS, lantern shooting, glide, orbs, self-tested |
-| **#2 — Floating Realms** | 8GB Turbo + Looping + Prompt Gen | ~70 tok/s | 0 | **A (93)** — Best twilight atmosphere, Torii framing, bamboo &amp; pine islands |
+| **#2 — Floating Realms** | 8GB Turbo + Looping + Prompt Gen | ~70 tok/s | 0 | **A (93)** — #1 overall: best twilight atmosphere, Torii framing, bamboo &amp; pine islands |
 | **#6 — Uki-Jima Sky Isles** | Best for PC + Looping + Prompt Gen | ~70–90 tok/s | 0 | **A- (91)** — 6-island discovery HUD (`1/6`) &amp; Japanese location toasts |
 | **#4 — The Floating Isles** | Best for PC + DFlash + Prompt Gen | ~150 tok/s | 0 | **A- (90)** — Best speed-to-quality sweet spot with crisp shadows &amp; dusk sky |
+| **#1 — Skyward Shrines** | 8GB Turbo + DFlash + Prompt Gen | ~140 tok/s | 0 | **B (82)** — Zero-CDN raw WebGL + lantern shooting &amp; glide, **-14 pts for inverted controls** |
 | **#7 — Max Speed** | Aggressive Lossy Speed | Fastest | 1 Fatal | **F (35)** — Crashes on init (`makeShrine()` missing arg) — use **Lossless Fast** instead! |
 
 **[Read the full Tested Results, 1280x720 Screenshots, Pros/Cons Sheet &amp; 8GB Turbo Root-Cause Analysis →](docs/BENCHMARKS.md)**

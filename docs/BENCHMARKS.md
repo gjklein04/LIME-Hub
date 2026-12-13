@@ -32,12 +32,12 @@ All 8 runs were generated completely untouched (zero manual code edits) from the
 
 | Rank | Build / Preset | Strata Mode | Prompt Gen | Avg Speed | Size / Lines | Engine | Init Errors | Grade | Verdict |
 | :---: | --- | --- | :---: | :---: | :---: | --- | :---: | :---: | --- |
-| **1** | **#1 — 8GB Turbo + DFlash + Prompt Gen** | DFlash2 | Yes | ~140 tok/s | 42.7 KB / 1,092 | Custom Raw WebGL (0 CDNs) | **0** | **A+ (96)** | Best overall gameplay, zero CDN deps, lantern shooting, glide, orbs, self-tested (`smoke.js`) |
-| **2** | **#2 — 8GB Turbo + Looping + Prompt Gen** | Looping | Yes | ~70 tok/s | 28.4 KB / 745 | Three.js r160 | **0** | **A (93)** | Best visual framing & twilight atmosphere; bamboo + sakura + pine floating islands |
-| **3** | **#6 — Best for PC + Looping + Prompt Gen** | Looping | Yes | ~70–90 tok/s | 30.8 KB / 728 | Three.js r160 | **0** | **A- (91)** | Best 6-island discovery HUD (`1/6`) & Japanese toast notifications; minor pre-lock camera bug |
-| **4** | **#4 — Best for PC + DFlash + Prompt Gen** | DFlash2 | Yes | ~150 tok/s | 30.1 KB / 751 | Three.js r160 | **0** | **A- (90)** | Best speed-to-quality sweet spot; warm dusk lighting, crisp shadows, instant 150 tok/s |
-| **5** | **#5 — Best for PC + Looping + No Prompt Gen** | Looping | No | ~70 tok/s | 28.9 KB / 655 | Three.js r160 | **0** | **B+ (86)** | Proof of Looping self-correction: fixed misaligned 3D bridge angles on its own without Prompt Gen |
-| **6** | **#8 — No LIME Hub (Raw DSH + Raw Strata)** | Raw Stock | No | ~200 tok/s | 32.3 KB / 783 | Three.js r128 | **0** | **B (83)** | Highest raw tok/s (zero plugin context overhead), flight mode + audio, weaker spawn framing |
+| **1** | **#2 — 8GB Turbo + Looping + Prompt Gen** | Looping | Yes | ~70 tok/s | 28.4 KB / 745 | Three.js r160 | **0** | **A (93)** | Best overall playable build & twilight atmosphere; bamboo + sakura + pine floating islands |
+| **2** | **#6 — Best for PC + Looping + Prompt Gen** | Looping | Yes | ~70–90 tok/s | 30.8 KB / 728 | Three.js r160 | **0** | **A- (91)** | Best 6-island discovery HUD (`1/6`) & Japanese toast notifications; minor pre-lock camera bug |
+| **3** | **#4 — Best for PC + DFlash + Prompt Gen** | DFlash2 | Yes | ~150 tok/s | 30.1 KB / 751 | Three.js r160 | **0** | **A- (90)** | Best speed-to-quality sweet spot; warm dusk lighting, crisp shadows, instant 150 tok/s |
+| **4** | **#5 — Best for PC + Looping + No Prompt Gen** | Looping | No | ~70 tok/s | 28.9 KB / 655 | Three.js r160 | **0** | **B+ (86)** | Proof of Looping self-correction: fixed misaligned 3D bridge angles on its own without Prompt Gen |
+| **5** | **#8 — No LIME Hub (Raw DSH + Raw Strata)** | Raw Stock | No | ~200 tok/s | 32.3 KB / 783 | Three.js r128 | **0** | **B (83)** | Highest raw tok/s (zero plugin context overhead), flight mode + audio, weaker spawn framing |
+| **6** | **#1 — 8GB Turbo + DFlash + Prompt Gen** | DFlash2 | Yes | ~140 tok/s | 42.7 KB / 1,092 | Custom Raw WebGL (0 CDNs) | **0** | **B (82)** | Ambitious zero-CDN WebGL FPS (lantern shooting, glide, orbs, `smoke.js`), **penalized -14 pts for inverted controls** (`m4rotY(-P.yaw)` sign mismatch vs movement/aim) |
 | **7** | **#3 — Best for PC + DFlash + No Prompt Gen** | DFlash2 | No | ~150 tok/s | 27.0 KB / 716 | Three.js r128 | **0** | **C+ (76)** | Fast & crash-free, but sparse low-detail geometry — highlights how much Prompt Rewriter helps |
 | **8** | **#7 — Max Speed** | Aggressive | No | Fastest | 27.5 KB / 699 | Three.js r128 | **1 Fatal** | **F (35)** | Crashes on load (`makeShrine()` missing `parent` arg on line 439) — proves why lossy `Max Speed` hurts code reliability |
 
@@ -75,31 +75,13 @@ A key observation from testing was that **`8GB Turbo` averaged ~140 tok/s with D
 Comparing identical presets **without** vs. **with** the **DSH Prompt Rewriter** plugin (`dsh-prompt-rewriter`) shows a night-and-day difference:
 - **Without Prompt Gen (#3 — Best for PC + DFlash):** Received the raw typos-included one-liner (`"build a htmls file with japanese stlye floating islands..."`). Output was functional and fast (150 tok/s), but visually bare — washed-out flat terrain, untextured white lantern box, disconnected grey cone islands overhead (**Grade: C+**).
 - **With Prompt Gen (#4 — Best for PC + DFlash):** Exact same hardware, exact same model, exact same 150 tok/s speed — upgraded immediately to warm sunset atmospheric lighting, soft directional shadows, stepping-stone path, framed red Torii gate, glowing stone lanterns, sakura canopy, and connected floating neighbor islands (**Grade: A-**).
-- **With Prompt Gen (#1 — 8GB Turbo + DFlash):** Built a complete 1,092-line **zero-dependency raw WebGL FPS game** with spirit-bolt lantern shooting (`0/16`), collectible spirit orbs (`0/21`), jump-to-glide physics, WebAudio chimes, raked Zen rock garden, and even wrote an automated `smoke.js` test harness (**Grade: A+**).
+- **With Prompt Gen (#1 — 8GB Turbo + DFlash):** Built an ambitious 1,092-line **zero-dependency raw WebGL FPS game** with spirit-bolt lantern shooting (`0/16`), collectible spirit orbs (`0/21`), jump-to-glide physics, WebAudio chimes, raked Zen rock garden, and a `smoke.js` test harness — though hand-rolled WebGL matrix math introduced inverted horizontal look/movement yaw signs (**Grade: B / 82** after a -14 pt playability penalty).
 
 ---
 
 ## <img src="icons/camera.svg" width="20" height="20" align="absmiddle" alt="" /> Detailed Playtest Reviews, Screenshots &amp; Pros/Cons
 
-### 1. `8 Gig Turbo + DFlash + Prompt Gen` — **Grade: A+ (96/100)**
-*File:* `japanese-floating-isles-fps.html` (`42.7 KB`, `1,092 lines`) · **~140 tok/s** · **0 Console/Init Errors**
-
-<p align="center">
-  <img src="benchmarks/01-8gb-turbo-dflash-prompt.png" width="90%" alt="Build 1: 8GB Turbo + DFlash + Prompt Gen (Skyward Shrines)" />
-</p>
-
-- **Pros:**
-  - **Zero external dependencies (0 CDNs)** — full custom raw WebGL engine + WebAudio synthesizer in a single offline HTML file.
-  - Real interactive FPS gameplay loop: left-click fires spirit bolts to light **16 stone lanterns** (`灯籠 0/16`), gather **21 spirit orbs** (`霊球 0/21`), sprint (`Shift`), jump & **hold Space to glide** between islands, and `R` respawn.
-  - Rich Japanese courtyard framing right at spawn: red Torii gate, wooden shrine, stepping stones, raked Zen rock garden, sakura tree, wooden bridge, and distant floating isle.
-  - Even generated its own headless `smoke.js` verification test confirming 10,000+ static vertices, aiming/shooting lantern hits, orb pickup, and fall respawn.
-- **Cons:**
-  - Slightly slower tok/s (~140 vs 150–190 on `Best for My PC`) due to `8GB Turbo` 8K KV cap on a 24 GB GPU.
-  - Start overlay only dismisses on browser Pointer Lock (no click-drag fallback for embedded webviews).
-
----
-
-### 2. `8 Gig Turbo + Looping + Prompt Gen` — **Grade: A (93/100)**
+### 1. `8 Gig Turbo + Looping + Prompt Gen` — **Grade: A (93/100) — #1 Overall**
 *File:* `floating-islands.html` (`28.4 KB`, `745 lines`) · **~70 tok/s** · **0 Console/Init Errors**
 
 <p align="center">
@@ -109,14 +91,14 @@ Comparing identical presets **without** vs. **with** the **DSH Prompt Rewriter**
 - **Pros:**
   - Best visual composition right from frame 1: spawns framed directly inside a vermilion Torii gate looking down hexagonal stepping stones flanked by 4 glowing stone lanterns toward a lit shrine.
   - Distinct themed satellite islands clearly visible on both flanks — bamboo grove + sakura island on the left, evergreen pine + lantern island on the right, dramatic deep-blue-to-peach twilight sky and clouds.
-  - Helpful UX feedback when pointer lock is blocked (`Pointer lock blocked — click again`).
+  - Proper Three.js FPS camera/movement orientation with helpful UX feedback when pointer lock is blocked (`Pointer lock blocked — click again`).
 - **Cons:**
   - Half the generation speed (~70 tok/s) due to Looping mode.
   - Pure walking exploration (no procedural audio or lantern/orb collectibles).
 
 ---
 
-### 3. `Best For PC + Looping + Prompt Gen` — **Grade: A- (91/100)**
+### 2. `Best For PC + Looping + Prompt Gen` — **Grade: A- (91/100)**
 *File:* `floating-isles.html` (`30.8 KB`, `728 lines`) · **~70–90 tok/s** · **0 Console/Init Errors**
 
 <p align="center">
@@ -133,7 +115,7 @@ Comparing identical presets **without** vs. **with** the **DSH Prompt Rewriter**
 
 ---
 
-### 4. `Best For PC + DFlash + Prompt Gen` — **Grade: A- (90/100)**
+### 3. `Best For PC + DFlash + Prompt Gen` — **Grade: A- (90/100)**
 *File:* `japanese-floating-isles.html` (`30.1 KB`, `751 lines`) · **~150 tok/s** · **0 Console/Init Errors**
 
 <p align="center">
@@ -150,7 +132,7 @@ Comparing identical presets **without** vs. **with** the **DSH Prompt Rewriter**
 
 ---
 
-### 5. `Best For PC + Looping + No Prompt Gen` — **Grade: B+ (86/100)**
+### 4. `Best For PC + Looping + No Prompt Gen` — **Grade: B+ (86/100)**
 *File:* `japanese-floating-islands.html` (`28.9 KB`, `655 lines`) · **~70 tok/s** · **0 Console/Init Errors**
 
 <p align="center">
@@ -166,7 +148,7 @@ Comparing identical presets **without** vs. **with** the **DSH Prompt Rewriter**
 
 ---
 
-### 6. `No LIME Hub — Raw DSH + Raw Strata` — **Grade: B (83/100)**
+### 5. `No LIME Hub — Raw DSH + Raw Strata` — **Grade: B (83/100)**
 *File:* `floating-islands.html` (`32.3 KB`, `783 lines`) · **~200 tok/s** · **0 Console/Init Errors**
 
 <p align="center">
@@ -179,6 +161,24 @@ Comparing identical presets **without** vs. **with** the **DSH Prompt Rewriter**
 - **Cons:**
   - Weaker initial camera framing (mostly empty sky horizon with the hero island pushed into the top-left corner).
   - Very low-contrast hint text at bottom-left, older Three.js r128 CDN, and no Prompt Rewriter / plugin workflow tooling.
+
+---
+
+### 6. `8 Gig Turbo + DFlash + Prompt Gen` — **Grade: B (82/100)**
+*File:* `japanese-floating-isles-fps.html` (`42.7 KB`, `1,092 lines`) · **~140 tok/s** · **0 Console/Init Errors** *(Penalized -14 pts for inverted FPS controls)*
+
+<p align="center">
+  <img src="benchmarks/01-8gb-turbo-dflash-prompt.png" width="90%" alt="Build 1: 8GB Turbo + DFlash + Prompt Gen (Skyward Shrines)" />
+</p>
+
+- **Pros:**
+  - **Zero external dependencies (0 CDNs)** — full custom raw WebGL engine + WebAudio synthesizer in a single offline HTML file.
+  - Deepest feature set: left-click fires spirit bolts to light **16 stone lanterns** (`灯籠 0/16`), gather **21 spirit orbs** (`霊球 0/21`), sprint (`Shift`), jump & **hold Space to glide** between islands, and `R` respawn.
+  - Rich Japanese courtyard framing right at spawn (red Torii gate, wooden shrine, stepping stones, raked Zen rock garden, sakura tree, wooden bridge, distant floating isle) and self-written `smoke.js` test.
+- **Cons:**
+  - **Major Playability Flaw (Inverted Controls — -14 pts):** In the hand-rolled WebGL matrix math, `m4rotY(-P.yaw)` (line 106/942) uses the opposite yaw sign from `mousemove` (`P.yaw += e.movementX`, line 775), movement (`step()`, line 818), and aiming (`shoot()`, line 662) — causing **inverted horizontal look and mismatched movement/aim directions** during real FPS play. (Notably, its own headless `smoke.js` test passed without catching the visual sign inversion.)
+  - Slightly slower tok/s (~140 vs 150–190 on `Best for My PC`) due to `8GB Turbo` 8K KV cap on a 24 GB GPU.
+  - Start overlay only dismisses on browser Pointer Lock (no click-drag fallback for embedded webviews).
 
 ---
 
