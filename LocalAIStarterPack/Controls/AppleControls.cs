@@ -902,8 +902,10 @@ public sealed class WindowsCaptionButtonsControl : Control
     private const int BtnWidth = 46;
     private int _hoverIndex = -1;
     private int _pressedIndex = -1;
+    private bool _isMaximized;
 
     public event EventHandler? MinimizeClicked;
+    public event EventHandler? MaximizeClicked;
     public event EventHandler? CloseClicked;
 
     public WindowsCaptionButtonsControl()
@@ -915,15 +917,41 @@ public sealed class WindowsCaptionButtonsControl : Control
             ControlStyles.ResizeRedraw |
             ControlStyles.SupportsTransparentBackColor,
             true);
-        Size = new Size(BtnWidth * 2, 42);
+        Size = new Size(BtnWidth * 3, 42);
         BackColor = Color.Transparent;
         Cursor = Cursors.Default;
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool IsMaximized
+    {
+        get => _isMaximized;
+        set { if (_isMaximized == value) return; _isMaximized = value; Invalidate(); }
+    }
+
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTTRANSPARENT = -1;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCHITTEST && FindForm() is Form f && f.WindowState == FormWindowState.Normal)
+        {
+            long lp = m.LParam.ToInt64();
+            var pt = f.PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+            if (pt.Y <= 4 || pt.X >= f.ClientSize.Width - 4)
+            {
+                m.Result = (IntPtr)HTTRANSPARENT;
+                return;
+            }
+        }
+        base.WndProc(ref m);
     }
 
     private int HitTest(Point pt)
     {
         if (pt.Y < 0 || pt.Y >= Height || pt.X < 0 || pt.X >= Width) return -1;
-        return pt.X < BtnWidth ? 0 : 1;
+        if (pt.X < BtnWidth) return 0;
+        return pt.X < BtnWidth * 2 ? 1 : 2;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -957,7 +985,8 @@ public sealed class WindowsCaptionButtonsControl : Control
         if (e.Button == MouseButtons.Left && hit == pressed)
         {
             if (hit == 0) MinimizeClicked?.Invoke(this, EventArgs.Empty);
-            else if (hit == 1) CloseClicked?.Invoke(this, EventArgs.Empty);
+            else if (hit == 1) MaximizeClicked?.Invoke(this, EventArgs.Empty);
+            else if (hit == 2) CloseClicked?.Invoke(this, EventArgs.Empty);
         }
         base.OnMouseUp(e);
     }
@@ -966,35 +995,52 @@ public sealed class WindowsCaptionButtonsControl : Control
     {
         var g = e.Graphics;
         var p = AppleTheme.Current;
+        Color iconColor = p.IsDark ? Color.FromArgb(236, 236, 240) : Color.FromArgb(28, 28, 30);
 
-        var minRect = new Rectangle(0, 0, BtnWidth, Height);
-        if (_hoverIndex == 0)
+        for (int i = 0; i < 3; i++)
         {
-            Color bg = _pressedIndex == 0
-                ? (p.IsDark ? Color.FromArgb(42, 255, 255, 255) : Color.FromArgb(26, 0, 0, 0))
-                : (p.IsDark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(14, 0, 0, 0));
-            using var b = new SolidBrush(bg);
-            g.FillRectangle(b, minRect);
+            var rect = new Rectangle(BtnWidth * i, 0, BtnWidth, Height);
+            if (_hoverIndex == i)
+            {
+                Color bg = i == 2
+                    ? (_pressedIndex == 2 ? Color.FromArgb(178, 43, 30) : Color.FromArgb(196, 43, 28))
+                    : (_pressedIndex == i
+                        ? (p.IsDark ? Color.FromArgb(42, 255, 255, 255) : Color.FromArgb(26, 0, 0, 0))
+                        : (p.IsDark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(14, 0, 0, 0)));
+                using var b = new SolidBrush(bg);
+                g.FillRectangle(b, rect);
+            }
         }
+
+        Color minMaxIcon = _hoverIndex == 0 || _hoverIndex == 1 ? (p.IsDark ? Color.White : iconColor) : iconColor;
 
         g.SmoothingMode = SmoothingMode.None;
-        Color minIconColor = p.IsDark ? Color.FromArgb(236, 236, 240) : Color.FromArgb(28, 28, 30);
+        var minRect = new Rectangle(0, 0, BtnWidth, Height);
         int mx = minRect.X + (minRect.Width - 10) / 2;
-        int my = minRect.Y + minRect.Height / 2;
-        using (var minPen = new Pen(minIconColor, 1f))
+        int my = minRect.Height / 2;
+        using (var minPen = new Pen(minMaxIcon, 1f))
             g.DrawLine(minPen, mx, my, mx + 10, my);
 
-        var closeRect = new Rectangle(BtnWidth, 0, Width - BtnWidth, Height);
-        bool closeHover = _hoverIndex == 1;
-        if (closeHover)
+        var maxRect = new Rectangle(BtnWidth, 0, BtnWidth, Height);
+        int mxx = maxRect.X + (maxRect.Width - 10) / 2;
+        int myy = maxRect.Height / 2 - 5;
+        if (_isMaximized)
         {
-            Color closeBg = _pressedIndex == 1 ? Color.FromArgb(178, 43, 30) : Color.FromArgb(196, 43, 28);
-            using var cb = new SolidBrush(closeBg);
-            g.FillRectangle(cb, closeRect);
+            using var maxPen = new Pen(minMaxIcon, 1f);
+            g.DrawRectangle(maxPen, mxx + 1, myy, 9, 9);
+            g.SmoothingMode = SmoothingMode.None;
+            g.DrawRectangle(maxPen, mxx, myy + 2, 8, 8);
+        }
+        else
+        {
+            using var maxPen = new Pen(minMaxIcon, 1f);
+            g.DrawRectangle(maxPen, mxx, myy, 10, 10);
         }
 
+        var closeRect = new Rectangle(BtnWidth * 2, 0, Width - BtnWidth * 2, Height);
+        bool closeHover = _hoverIndex == 2;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        Color closeIconColor = closeHover ? Color.White : minIconColor;
+        Color closeIconColor = closeHover ? Color.White : iconColor;
         float cx = closeRect.X + (closeRect.Width - 10f) / 2f;
         float cy = closeRect.Y + (closeRect.Height - 10f) / 2f;
         using (var closePen = new Pen(closeIconColor, 1.15f))
@@ -1416,10 +1462,12 @@ public sealed class ApplePluginRow : Control
     private bool _selected;
     private bool _hovered;
     private bool _checkPressed;
+    private bool _rowPressed;
 
     public event EventHandler? SelectedChanged;
     public event EventHandler<bool>? EnabledToggled;
     public event EventHandler? ActionClicked;
+    public event EventHandler? RowClicked;
 
     private readonly AppleToggleSwitch _toggle;
     private readonly AppleButton _btnAction;
@@ -1521,16 +1569,33 @@ public sealed class ApplePluginRow : Control
     protected override void OnMouseLeave(EventArgs e) { _hovered = false; _checkPressed = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left && Enabled && e.X < (_toggle.Visible ? _toggle.Left - 4 : _btnAction.Left - 4))
+        if (e.Button == MouseButtons.Left && Enabled)
         {
-            _checkPressed = true;
-            Invalidate();
+            int controlsLeft = _toggle.Visible ? _toggle.Left - 4 : _btnAction.Left - 4;
+            if (e.X < 44)
+            {
+                _checkPressed = true;
+                Invalidate();
+            }
+            else if (e.X < controlsLeft)
+            {
+                _rowPressed = true;
+            }
         }
         base.OnMouseDown(e);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        if (_rowPressed && e.Button == MouseButtons.Left)
+        {
+            _rowPressed = false;
+            if (ClientRectangle.Contains(e.Location) && Enabled)
+                RowClicked?.Invoke(this, EventArgs.Empty);
+            base.OnMouseUp(e);
+            return;
+        }
+
         if (_checkPressed && e.Button == MouseButtons.Left)
         {
             _checkPressed = false;

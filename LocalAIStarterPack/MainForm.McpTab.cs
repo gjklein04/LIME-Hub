@@ -7,40 +7,18 @@ namespace LocalAIStarterPack;
 
 public sealed partial class MainForm
 {
-    // ==================== TAB 3: MCP SERVERS FOR DEEPSEEK HARNESS ====================
+    // ==================== TAB 3: MCP SERVERS & DISCOVER HUB FOR DEEPSEEK HARNESS ====================
     private void BuildMcpTab()
     {
         int y = 0;
 
-        // 1. Header Card
+        // 1. Header Card (clean, uncluttered — mirrors Skills Hub)
         var headerCard = new AppleCardPanel
         {
             Location = new Point(0, y),
             Size = new Size(CardWidth, 70),
             DrawRowDividers = false,
         };
-        headerCard.Paint += (_, e) =>
-        {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            int tx = 68;
-            int maxW = CardWidth - tx - 374;
-            using var hf = AppleTheme.MakeFont(10.4f, FontStyle.Bold);
-            TextRenderer.DrawText(g, "DeepSeek Harness MCP Servers", hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            int pendingMcp = _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
-            string sub = pendingMcp > 0
-                ? $"{_mcpSnap.ActiveCount} active  •  {pendingMcp} staged change{(pendingMcp == 1 ? "" : "s")} — press Apply & Save to install prerequisites & save"
-                : $"{_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}'  •  Auto-installs Node/npx, uv/uvx & packages on Apply & Save";
-            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), pendingMcp > 0 ? p.Orange : p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        };
-
-        headerCard.Controls.Add(new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) });
 
         var btnAddCustom = new AppleButton
         {
@@ -48,8 +26,8 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 8f,
             FontSizePt = 8.2f,
-            Size = new Size(112, 30),
-            Location = new Point(CardWidth - 126, 20),
+            Size = new Size(114, 30),
+            Location = new Point(CardWidth - 128, 20),
             Enabled = !_isBusy,
         };
         btnAddCustom.Click += (_, _) => OpenMcpEditorDialog(existing: null);
@@ -87,14 +65,68 @@ public sealed partial class MainForm
         };
         headerCard.Controls.Add(pillProfile);
 
-        _contentHost.Controls.Add(headerCard);
-        y = headerCard.Bottom + 10;
+        headerCard.Controls.Add(new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) });
 
-        // 2. Scrollable MCP Directory (including any newly staged custom MCPs!)
-        var scroll = new ScrollableContentPanel
+        headerCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            int tx = 68;
+            int maxW = Math.Max(120, pillProfile.Left - tx - 10);
+            using var hf = AppleTheme.MakeFont(10.4f, FontStyle.Bold);
+            TextRenderer.DrawText(g, "DeepSeek Harness MCP Servers", hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            int pendingMcp = _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
+            string sub = pendingMcp > 0
+                ? $"{_mcpSnap.ActiveCount} active  •  {pendingMcp} staged change{(pendingMcp == 1 ? "" : "s")} — press Apply & Save"
+                : $"{_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}'  •  Auto-installs Node/npx & uv/uvx on Apply & Save";
+            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), pendingMcp > 0 ? p.Orange : p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+
+        _contentHost.Controls.Add(headerCard);
+        y = headerCard.Bottom + 1;
+
+        var safetyLabel = CreateSafetyLabel();
+        safetyLabel.Location = new Point(2, y);
+        safetyLabel.Size = new Size(CardWidth - 4, 17);
+        _contentHost.Controls.Add(safetyLabel);
+        y += 19;
+
+        // 2. Sub-tab switcher: Installed & Studio MCPs vs Discover (MCP Hub) — mirrors Skills Hub
+        var subTabs = new AppleSegmentedControl
         {
             Location = new Point(0, y),
-            Size = new Size(CardWidth, _contentHost.Height - y),
+            Size = new Size(CardWidth, 30),
+            Items = [$"⬡ Installed & Studio MCPs ({_mcpSnap.ActiveCount})", "🌐 Discover & Install (MCP Hub)"],
+            SelectedIndex = _mcpSubTabIndex,
+        };
+        subTabs.SelectedIndexChanged += async (_, _) =>
+        {
+            _mcpSubTabIndex = subTabs.SelectedIndex;
+            RebuildActiveMainTab();
+            if (_mcpSubTabIndex == 1 && !_mcpHubLoaded && !_mcpHubLoading)
+                await EnsureMcpHubLoadedAsync(forceRefresh: false);
+        };
+        _contentHost.Controls.Add(subTabs);
+        y = subTabs.Bottom + 10;
+
+        if (_mcpSubTabIndex == 0)
+            BuildInstalledMcpView(y);
+        else
+            BuildDiscoverMcpView(y);
+    }
+
+    private void BuildInstalledMcpView(int startY)
+    {
+        var scroll = new ScrollableContentPanel
+        {
+            Location = new Point(0, startY),
+            Size = new Size(CardWidth, _contentHost.Height - startY),
             AutoScroll = true,
             BackColor = AppleTheme.Current.WindowBackground,
         };
@@ -102,7 +134,7 @@ public sealed partial class MainForm
         var builtIns = _mcpSnap.Servers.Where(s => s.IsBuiltInPreset).ToList();
         var customs = _mcpSnap.Servers.Where(s => !s.IsBuiltInPreset).ToList();
 
-        // Also surface any newly created staged custom MCPs not yet written to disk
+        // Also surface any newly created / hub-staged MCPs not yet written to disk
         var existingNames = new HashSet<string>(_mcpSnap.Servers.Select(s => s.Config.ServerName), StringComparer.OrdinalIgnoreCase);
         foreach (var kv in _pendingMcpUpserts)
         {
@@ -112,7 +144,7 @@ public sealed partial class MainForm
                 Config = kv.Value.Clone(),
                 IsInDsh = false,
                 IsBuiltInPreset = false,
-                LocalDetectNote = "New custom MCP (staged)",
+                LocalDetectNote = "Staged from MCP Hub / Custom",
             });
         }
 
@@ -146,7 +178,7 @@ public sealed partial class MainForm
 
         if (customs.Count > 0)
         {
-            var lblCustom = CreateSectionLabel($"CUSTOM & IMPORTED MCP SERVERS ({customs.Count})", 440);
+            var lblCustom = CreateSectionLabel($"CUSTOM, HUB & IMPORTED MCP SERVERS ({customs.Count})", 440);
             lblCustom.Location = new Point(6, cy);
             scroll.Controls.Add(lblCustom);
             cy += 20;
@@ -170,6 +202,245 @@ public sealed partial class MainForm
         }
 
         _contentHost.Controls.Add(scroll);
+    }
+
+    private void BuildDiscoverMcpView(int startY)
+    {
+        var p = AppleTheme.Current;
+        int y = startY;
+
+        // Search bar card (identical UX to Skills Hub Discover)
+        var searchCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(CardWidth, 46),
+            DrawRowDividers = false,
+        };
+
+        var inputHost = new Panel
+        {
+            Location = new Point(12, 8),
+            Size = new Size(CardWidth - 224, 30),
+            BackColor = p.IsDark ? Color.FromArgb(30, 30, 34) : Color.FromArgb(242, 242, 247),
+        };
+        inputHost.Paint += (_, e) =>
+        {
+            using var pen = new Pen(p.CardBorder, 1f);
+            e.Graphics.DrawRectangle(pen, 0, 0, inputHost.Width - 1, inputHost.Height - 1);
+        };
+
+        _mcpSearchBox = new TextBox
+        {
+            BorderStyle = BorderStyle.None,
+            Location = new Point(10, 6),
+            Size = new Size(inputHost.Width - 20, 20),
+            Font = AppleTheme.MakeFont(8.8f),
+            BackColor = inputHost.BackColor,
+            ForeColor = p.TextPrimary,
+            Text = _mcpSearchQuery,
+            PlaceholderText = "Search MCP Hub (e.g. filesystem, github, git, sqlite, memory, browser, fetch)…",
+        };
+        _mcpSearchBox.KeyDown += (_, ke) =>
+        {
+            if (ke.KeyCode == Keys.Enter)
+            {
+                ke.SuppressKeyPress = true;
+                _mcpSearchQuery = _mcpSearchBox.Text.Trim();
+                RebuildActiveMainTab();
+            }
+        };
+        inputHost.Controls.Add(_mcpSearchBox);
+        searchCard.Controls.Add(inputHost);
+
+        var btnSearch = new AppleButton
+        {
+            Text = "Search",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 7f,
+            FontSizePt = 8.1f,
+            Size = new Size(84, 28),
+            Location = new Point(inputHost.Right + 8, 9),
+            Enabled = !_isBusy && !_mcpHubLoading,
+        };
+        btnSearch.Click += (_, _) =>
+        {
+            _mcpSearchQuery = _mcpSearchBox?.Text.Trim() ?? "";
+            RebuildActiveMainTab();
+        };
+        searchCard.Controls.Add(btnSearch);
+
+        var btnRefreshHub = new AppleButton
+        {
+            Text = _mcpHubLoading ? "Loading…" : "↻ Refresh",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7f,
+            FontSizePt = 8.0f,
+            Size = new Size(100, 28),
+            Location = new Point(btnSearch.Right + 8, 9),
+            Enabled = !_isBusy && !_mcpHubLoading,
+        };
+        btnRefreshHub.Click += async (_, _) => await EnsureMcpHubLoadedAsync(forceRefresh: true);
+        searchCard.Controls.Add(btnRefreshHub);
+
+        _contentHost.Controls.Add(searchCard);
+        y = searchCard.Bottom + 8;
+
+        // Quick topic chips row (mirrors Skills Hub)
+        string[] quickTopics = ["Featured", "filesystem", "github", "git", "memory", "sqlite", "browser", "fetch", "time", "docs"];
+        int qx = 0;
+        foreach (var topic in quickTopics)
+        {
+            string capturedTopic = topic;
+            bool active = (topic == "Featured" && string.IsNullOrWhiteSpace(_mcpSearchQuery)) ||
+                          _mcpSearchQuery.Equals(topic, StringComparison.OrdinalIgnoreCase);
+            int chipW = Math.Max(56, topic.Length * 7 + 22);
+            if (qx + chipW > CardWidth) break;
+            var chip = new AppleButton
+            {
+                Text = topic,
+                Variant = active ? AppleButtonVariant.Success : AppleButtonVariant.Secondary,
+                CornerRadius = 11f,
+                FontSizePt = 7.7f,
+                Size = new Size(chipW, 23),
+                Location = new Point(qx, y),
+                Enabled = !_isBusy && !_mcpHubLoading,
+            };
+            chip.Click += (_, _) =>
+            {
+                _mcpSearchQuery = capturedTopic == "Featured" ? "" : capturedTopic;
+                RebuildActiveMainTab();
+            };
+            _contentHost.Controls.Add(chip);
+            qx = chip.Right + 6;
+        }
+        y += 30;
+
+        // Filter catalog
+        var filtered = FilterMcpCatalog(_mcpHubEntries, _mcpSearchQuery);
+
+        var scroll = new ScrollableContentPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(CardWidth, _contentHost.Height - y),
+            AutoScroll = true,
+            BackColor = p.WindowBackground,
+        };
+
+        const int rowH = 58;
+        int estH = Math.Max(1, filtered.Count) * rowH + 12;
+        int w = InnerWidthFor(scroll, estH);
+
+        var listCard = new AppleCardPanel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(w, filtered.Count > 0 ? filtered.Count * rowH + 8 : 68),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        if (filtered.Count == 0)
+        {
+            listCard.Controls.Add(new Label
+            {
+                Text = _mcpHubLoading
+                    ? "Loading official Model Context Protocol server registry…"
+                    : $"No MCP servers matched \"{_mcpSearchQuery}\". Try another keyword or click '+ Custom MCP'!",
+                Location = new Point(16, 20),
+                Size = new Size(w - 32, 28),
+                Font = AppleTheme.MakeFont(8.5f),
+                ForeColor = p.TextSecondary,
+                BackColor = Color.Transparent,
+            });
+        }
+        else
+        {
+            var activeNames = new HashSet<string>(
+                _mcpSnap.Servers.Where(s => s.IsInDsh).Select(s => s.Config.ServerName),
+                StringComparer.OrdinalIgnoreCase);
+
+            int ry = 4;
+            foreach (var entry in filtered)
+            {
+                var captured = entry;
+                var previewCfg = McpHubService.ToServerConfig(entry);
+                bool isStaged = _pendingMcpUpserts.ContainsKey(previewCfg.ServerName);
+                bool isActive = activeNames.Contains(previewCfg.ServerName) && !_pendingMcpRemovals.ContainsKey(previewCfg.ServerName);
+
+                string badgeText = isStaged
+                    ? "Staged"
+                    : (isActive ? "Active" : (entry.Source.Equals("Curated", StringComparison.OrdinalIgnoreCase) ? "Curated" : entry.RegistryType));
+                AppleBadgeTone badgeTone = isStaged
+                    ? AppleBadgeTone.Orange
+                    : (isActive ? AppleBadgeTone.Green : AppleBadgeTone.Blue);
+
+                var row = new AppleHubItemRow
+                {
+                    Location = new Point(0, ry),
+                    Size = new Size(w, rowH),
+                    Title = string.IsNullOrWhiteSpace(entry.Title) ? entry.Name : entry.Title,
+                    MetaTag = entry.MetaLine,
+                    Subtitle = string.IsNullOrWhiteSpace(entry.Description) ? entry.InstallSpec : entry.Description,
+                    BadgeText = badgeText,
+                    BadgeTone = badgeTone,
+                    ShowBadgeDot = isStaged || isActive,
+                };
+                row.ConfigureActions(
+                    primaryText: isStaged ? "Staged ✓" : (isActive ? "Update" : "+ Add"),
+                    primaryVariant: isStaged ? AppleButtonVariant.Secondary : (isActive ? AppleButtonVariant.Secondary : AppleButtonVariant.Success),
+                    primaryEnabled: !_isBusy && !isStaged);
+                row.PrimaryClicked += (_, _) => StageMcpFromHub(McpHubService.ToServerConfig(captured), switchToInstalled: false);
+                row.RowClicked += (_, _) => ShowHubMcpDetails(captured, isActive, isStaged, row);
+
+                listCard.Controls.Add(row);
+                ry += rowH;
+            }
+        }
+
+        scroll.Controls.Add(listCard);
+        _contentHost.Controls.Add(scroll);
+    }
+
+    private static List<McpCatalogEntry> FilterMcpCatalog(List<McpCatalogEntry> entries, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return entries.Take(80).ToList();
+
+        string q = query.Trim();
+        return entries.Where(e =>
+                e.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                e.Description.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                e.Author.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                e.Identifier.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .Take(80)
+            .ToList();
+    }
+
+    private async Task EnsureMcpHubLoadedAsync(bool forceRefresh)
+    {
+        if (_mcpHubLoading) return;
+        if (forceRefresh && !RequireOnline("MCP Hub refresh")) return;
+
+        _mcpHubLoading = true;
+        if (_mainTabs.SelectedIndex == 3 && _mcpSubTabIndex == 1)
+            RebuildActiveMainTab();
+        _statusBanner.ShowMessage("Loading official MCP Server Registry (registry.modelcontextprotocol.io)…", AppleBadgeTone.Blue);
+
+        try
+        {
+            var (_, entries, note) = await _mcpHubService.FetchCatalogAsync(forceRefresh, AppendLog);
+            _mcpHubEntries = entries;
+            _mcpHubLoaded = true;
+            _statusBanner.ShowMessage(
+                note ?? $"Loaded {entries.Count} MCP servers — click any row for details or '+ Add' to stage.",
+                note is null ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+        }
+        finally
+        {
+            _mcpHubLoading = false;
+            if (_mainTabs.SelectedIndex == 3 && _mcpSubTabIndex == 1)
+                RebuildActiveMainTab();
+        }
     }
 
     private AppleMcpRow CreateMcpRowControl(McpServerRowState item, int width, int top)
@@ -271,6 +542,7 @@ public sealed partial class MainForm
         };
 
         row.EditClicked += (_, _) => OpenMcpEditorDialog(effectiveCfg);
+        row.RowClicked += (_, _) => ShowMcpDetails(effectiveCfg, item, effectiveOn, row);
 
         row.RemoveClicked += (_, _) =>
         {
@@ -319,6 +591,91 @@ public sealed partial class MainForm
             AppleBadgeTone.Orange);
     }
 
+    private void StageMcpFromHub(McpServerConfig cfg, bool switchToInstalled = false)
+    {
+        _pendingMcpRemovals.Remove(cfg.ServerName);
+        _pendingMcpUpserts[cfg.ServerName] = cfg;
+        if (switchToInstalled) _mcpSubTabIndex = 0;
+
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        _statusBanner.ShowMessage(
+            $"Staged MCP '{cfg.DisplayName}' ({cfg.SummaryLine()}) — click '✓ Apply & Save' to install prerequisites, write config & restart DSH.",
+            AppleBadgeTone.Orange);
+    }
+
+    private void ShowHubMcpDetails(McpCatalogEntry entry, bool isActive, bool isStaged, Control anchor)
+    {
+        var cfg = McpHubService.ToServerConfig(entry);
+        var facts = new List<(string, string)>
+        {
+            ("Package / URL", entry.InstallSpec),
+            ("Transport", entry.Transport),
+            ("Source", entry.Source),
+            ("Internet", entry.RequiresInternet ? "Needs internet access" : "Works locally / offline"),
+        };
+        if (entry.RequiredEnv.Count > 0)
+            facts.Add(("Required Env", string.Join(", ", entry.RequiredEnv)));
+        if (!string.IsNullOrWhiteSpace(entry.RepositoryUrl))
+            facts.Add(("Repository", entry.RepositoryUrl));
+
+        ToggleInlineDetail($"mcphub:{entry.Name}", anchor, width =>
+        {
+            var panel = new InlineStoreDetail(
+                width,
+                string.IsNullOrWhiteSpace(entry.Title) ? entry.Name : entry.Title,
+                entry.MetaLine,
+                string.IsNullOrWhiteSpace(entry.Description) ? "No description provided by registry." : entry.Description,
+                facts,
+                [entry.RegistryType, entry.Transport, entry.RequiresInternet ? "online" : "local"],
+                isStaged ? "Staged ✓" : (isActive ? "Update in DSH" : "+ Add to DeepSeek Harness"),
+                primaryEnabled: !_isBusy && !isStaged,
+                primaryNote: "Stages into DeepSeek Harness. Node.js/npx or uv/uvx install on Apply & Save.");
+            panel.PrimaryClicked += (_, _) =>
+            {
+                CollapseInlineDetail();
+                StageMcpFromHub(cfg, switchToInstalled: false);
+            };
+            panel.Dismissed += (_, _) => CollapseInlineDetail();
+            return panel;
+        });
+    }
+
+    private void ShowMcpDetails(McpServerConfig cfg, McpServerRowState rowState, bool effectiveOn, Control anchor)
+    {
+        var facts = new List<(string, string)>
+        {
+            ("Transport", cfg.Transport),
+            ("Endpoint", cfg.SummaryLine()),
+            ("Category", cfg.Category),
+            ("Status", effectiveOn ? "Enabled in DeepSeek Harness" : (rowState.IsSavedDisabled ? "Saved but disabled" : "Not enabled yet")),
+        };
+        if (cfg.Env.Count > 0) facts.Add(("Environment", string.Join(", ", cfg.Env.Keys)));
+        if (cfg.Headers.Count > 0) facts.Add(("Headers", string.Join(", ", cfg.Headers.Keys)));
+        if (!string.IsNullOrWhiteSpace(rowState.LocalDetectNote)) facts.Add(("Local check", rowState.LocalDetectNote));
+
+        ToggleInlineDetail($"mcp:{cfg.ServerName}", anchor, width =>
+        {
+            var panel = new InlineStoreDetail(
+                width,
+                cfg.DisplayName,
+                $"MCP server  •  {cfg.Category}",
+                string.IsNullOrWhiteSpace(cfg.Description) ? "No description for this MCP server." : cfg.Description,
+                facts,
+                [cfg.Transport, rowState.IsBuiltInPreset ? "built-in" : "custom"],
+                rowState.IsManagedByFastshBlock ? "View settings" : "Configure server",
+                primaryEnabled: !_isBusy,
+                primaryNote: "Prerequisites (Node.js/npx or uv/uvx) install on Apply & Save.");
+            panel.PrimaryClicked += (_, _) =>
+            {
+                CollapseInlineDetail();
+                OpenMcpEditorDialog(cfg);
+            };
+            panel.Dismissed += (_, _) => CollapseInlineDetail();
+            return panel;
+        });
+    }
+
     private void ImportMcpsFromOtherClients()
     {
         var found = _mcpService.ScanOtherAiClientMcps();
@@ -341,6 +698,7 @@ public sealed partial class MainForm
             _pendingMcpUpserts[cfg.ServerName] = cfg;
         }
 
+        _mcpSubTabIndex = 0;
         RebuildActiveMainTab();
         UpdateBottomBar();
         _statusBanner.ShowMessage(

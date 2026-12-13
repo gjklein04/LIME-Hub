@@ -149,11 +149,15 @@ public sealed partial class MainForm
     private void WireFeatureInfoButton(AppleCheckBox cb, StrataFeatureDefinition feat)
     {
         cb.ShowInfoButton = true;
-        cb.InfoClicked += (_, _) =>
-        {
-            using var dlg = new StrataFeatureInfoDialog(feat);
-            dlg.ShowDialog(this);
-        };
+        cb.InfoClicked += (_, _) => ToggleInlineDetail(
+            $"strata:{feat.Id}",
+            cb,
+            width =>
+            {
+                var panel = new InlineStrataInfo(width, feat);
+                panel.Dismissed += (_, _) => CollapseInlineDetail();
+                return panel;
+            });
     }
 
     private void RebuildStrataSubTabContent()
@@ -202,9 +206,12 @@ public sealed partial class MainForm
 
         int activeSpeed = speedFeatures.Count(f => _strataService.IsFeatureSupported(f, model) && _workingState.GetFlag(f.Id));
         string stagedTag = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $"  •  STAGED: {_pendingStrataPresetName.ToUpperInvariant()} (PRESS APPLY)" : (HasPendingStrataChanges() ? "  •  UNSAVED" : "");
-        var lblHeader = CreateSectionLabel($"SPEED & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", 430);
-        lblHeader.Location = new Point(6, y + 4);
+        var lblHeader = CreateSectionLabel($"SPEED & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", Math.Max(220, w - 24));
+        lblHeader.Location = new Point(6, y);
         host.Controls.Add(lblHeader);
+
+        // Preset toolbar lives on its own row so it can never overlap the section header or the sub-tabs.
+        y += 24;
 
         var btnStock = new AppleButton
         {
@@ -258,7 +265,7 @@ public sealed partial class MainForm
         btn8GbTurbo.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true);
         host.Controls.Add(btn8GbTurbo);
 
-        y += 28;
+        y += 30;
 
         var card = new AppleCardPanel
         {

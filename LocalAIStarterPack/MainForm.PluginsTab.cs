@@ -96,7 +96,13 @@ public sealed partial class MainForm
         headerCard.Controls.Add(pillSource);
 
         _contentHost.Controls.Add(headerCard);
-        y = headerCard.Bottom + 8;
+        y = headerCard.Bottom + 1;
+
+        var safetyLabel = CreateSafetyLabel();
+        safetyLabel.Location = new Point(2, y);
+        safetyLabel.Size = new Size(CardWidth - 4, 17);
+        _contentHost.Controls.Add(safetyLabel);
+        y += 18;
 
         // 2. Sub-tab switcher: Starter Pack (14) & Injector vs Live DSH Plugin Hub
         string hubLabel = _pluginHubLoaded
@@ -607,6 +613,7 @@ public sealed partial class MainForm
                     primaryVariant: isInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
                     primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled);
                 row.PrimaryClicked += async (_, _) => await InstallHubPluginWithUiAsync(captured);
+                row.RowClicked += (_, _) => ShowPluginHubDetails(captured, isInstalled, row);
                 hubCard.Controls.Add(row);
                 ry += rowH;
             }
@@ -619,6 +626,7 @@ public sealed partial class MainForm
     private async Task EnsurePluginHubLoadedAsync(bool forceRefresh)
     {
         if (_pluginHubLoading) return;
+        if (!RequireOnline("DSH Plugin Hub")) return;
         _pluginHubLoading = true;
         if (_mainTabs.SelectedIndex == 1 && _pluginsSubTabIndex == 1)
             RebuildActiveMainTab();
@@ -652,6 +660,8 @@ public sealed partial class MainForm
     private async Task InstallHubPluginWithUiAsync(PluginHubCatalogEntry entry)
     {
         if (_isBusy) return;
+        if (!RequireOnline("Plugin install")) return;
+        if (!InstallSafety.EnsureAccepted(this)) return;
         if (!ConfirmApplyAndRestart(
             "Install Plugin from DSH Hub",
             [$"Install '{entry.Name}' ({entry.InstallSpec}) into profile '{_dshSnap.ActiveProfile}' (English default + non-English cleanup)"],
@@ -790,6 +800,8 @@ public sealed partial class MainForm
                 await InstallSinglePluginAsync(captured);
         };
 
+        row.RowClicked += (_, _) => ShowStarterPluginDetails(captured, row);
+
         return row;
     }
 
@@ -797,6 +809,8 @@ public sealed partial class MainForm
     private async Task InstallSinglePluginAsync(DshPluginItemState item)
     {
         if (_isBusy) return;
+        if (!RequireOnline("Plugin install")) return;
+        if (!InstallSafety.EnsureAccepted(this)) return;
         if (!ConfirmApplyAndRestart(
             "Install Plugin",
             [$"Install & enable {item.DisplayName} in profile '{_dshSnap.ActiveProfile}' (English default)"],
@@ -879,6 +893,9 @@ public sealed partial class MainForm
             return;
         }
 
+        if (!RequireOnline("Plugin install")) return;
+        if (!InstallSafety.EnsureAccepted(this)) return;
+
         if (!ConfirmApplyAndRestart(
             "Install Starter Pack Plugins",
             [$"Install {queue.Count} DeepSeek Harness plugin{(queue.Count == 1 ? "" : "s")} into '{_dshSnap.ActiveProfile}' (English default + remove non-English files)"],
@@ -954,6 +971,9 @@ public sealed partial class MainForm
     private async Task InjectCustomPluginWithUiAsync(string specOrPath)
     {
         if (_isBusy) return;
+        bool isLocal = File.Exists(specOrPath) || Directory.Exists(specOrPath);
+        if (!isLocal && !RequireOnline("npm/GitHub plugin download")) return;
+        if (!InstallSafety.EnsureAccepted(this)) return;
         if (!ConfirmApplyAndRestart(
             "Inject Custom DSH Plugin",
             [$"Inject '{Path.GetFileName(specOrPath)}' into profile '{_dshSnap.ActiveProfile}' (English default)"],
@@ -985,6 +1005,87 @@ public sealed partial class MainForm
         {
             SetBusy(false);
         }
+    }
+
+    // ==================== INLINE STORE-STYLE DETAIL CARDS ====================
+    private void ShowPluginHubDetails(PluginHubCatalogEntry entry, bool isInstalled, Control anchor)
+    {
+        var facts = new List<(string, string)>
+        {
+            ("Author", string.IsNullOrWhiteSpace(entry.Author) ? "unknown" : entry.Author),
+            ("Category", entry.Category),
+            ("Install", entry.InstallSpec),
+        };
+        if (!string.IsNullOrWhiteSpace(entry.Version)) facts.Add(("Version", entry.Version));
+        if (entry.Stars > 0) facts.Add(("GitHub stars", $"{entry.Stars:N0}"));
+        if (!string.IsNullOrWhiteSpace(entry.Repo)) facts.Add(("Repository", entry.Repo));
+
+        var tags = entry.Tags.Concat(entry.Features)
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(6)
+            .ToList();
+
+        string description = string.IsNullOrWhiteSpace(entry.Description)
+            ? "The author did not provide a description for this plugin."
+            : entry.Description;
+
+        ToggleInlineDetail($"hubplugin:{entry.Name}|{entry.InstallSpec}", anchor, width =>
+        {
+            var panel = new InlineStoreDetail(
+                width,
+                entry.Name,
+                $"by {entry.Author}  •  {entry.Category}",
+                description,
+                facts,
+                tags,
+                isInstalled ? "Reinstall plugin" : "Install plugin",
+                primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
+                primaryNote: "Installs into the active DeepSeek Harness profile, then restarts DSH. English default is enforced.");
+            panel.PrimaryClicked += (_, _) =>
+            {
+                CollapseInlineDetail();
+                _ = InstallHubPluginWithUiAsync(entry);
+            };
+            panel.Dismissed += (_, _) => CollapseInlineDetail();
+            return panel;
+        });
+    }
+
+    private void ShowStarterPluginDetails(DshPluginItemState item, Control anchor)
+    {
+        var facts = new List<(string, string)>
+        {
+            ("Category", item.Category),
+            ("Package", item.PackageName),
+            ("Type", item.Kind == DshPluginKind.NativeFastsh ? "Native accelerator + MCP" : "DeepSeek Harness bundle"),
+        };
+        if (item.IsInstalled) facts.Add(("Status", item.IsEnabled ? "Installed & enabled" : "Installed & disabled"));
+        if (!string.IsNullOrWhiteSpace(item.InstalledVersion)) facts.Add(("Version", item.InstalledVersion));
+        if (!string.IsNullOrWhiteSpace(item.RecommendedSpec)) facts.Add(("Source", item.RecommendedSpec));
+
+        ToggleInlineDetail($"starter:{item.PackageName}", anchor, width =>
+        {
+            var panel = new InlineStoreDetail(
+                width,
+                item.DisplayName,
+                $"Starter Pack  •  {item.Category}",
+                string.IsNullOrWhiteSpace(item.Description) ? "No description provided." : item.Description,
+                facts,
+                item.IsInstalled ? ["installed"] : ["not installed"],
+                item.IsInstalled ? "Installed" : "Install plugin",
+                primaryEnabled: !item.IsInstalled && !_isBusy && _dshSnap.IsDshInstalled,
+                primaryNote: item.IsInstalled
+                    ? "Use the toggle or the Remove button on the plugin row to manage this plugin."
+                    : "Installs this Starter Pack plugin into your DeepSeek Harness profile.");
+            panel.PrimaryClicked += (_, _) =>
+            {
+                CollapseInlineDetail();
+                _ = InstallSinglePluginAsync(item);
+            };
+            panel.Dismissed += (_, _) => CollapseInlineDetail();
+            return panel;
+        });
     }
 
     private async Task LaunchOrRestartDshDesktopAsync()

@@ -152,6 +152,9 @@ public sealed class SkillsHubService
         if (string.IsNullOrWhiteSpace(q))
             return (true, FeaturedSkills.ToList(), null);
 
+        if (NetworkGuard.OfflineMode)
+            return (false, FeaturedSkills.ToList(), NetworkGuard.OfflineMessage);
+
         try
         {
             var json = await Http.GetStringAsync(SkillsShSearchUrl + Uri.EscapeDataString(q), ct);
@@ -200,6 +203,9 @@ public sealed class SkillsHubService
     /// </summary>
     public async Task<OperationResult> InstallFromSkillsShAsync(RemoteSkillCatalogItem item, Action<string>? onLog = null, CancellationToken ct = default)
     {
+        if (!NetworkGuard.AllowNetwork("skills.sh download", out string offlineReason))
+            return new OperationResult(false, offlineReason);
+
         var parts = item.Source.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 2 || string.IsNullOrWhiteSpace(item.SkillId))
             return new OperationResult(false, $"Invalid skill source '{item.Source}/{item.SkillId}'.");

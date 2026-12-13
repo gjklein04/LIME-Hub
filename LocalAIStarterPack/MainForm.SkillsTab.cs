@@ -68,7 +68,13 @@ public sealed partial class MainForm
         headerCard.Controls.Add(btnFolder);
 
         _contentHost.Controls.Add(headerCard);
-        y = headerCard.Bottom + 10;
+        y = headerCard.Bottom + 1;
+
+        var safetyLabel = CreateSafetyLabel();
+        safetyLabel.Location = new Point(2, y);
+        safetyLabel.Size = new Size(CardWidth - 4, 17);
+        _contentHost.Controls.Add(safetyLabel);
+        y += 19;
 
         // 2. Sub-tab switcher: Installed Skills vs Discover (skills.sh)
         var subTabs = new AppleSegmentedControl
@@ -159,6 +165,7 @@ public sealed partial class MainForm
                 row.PrimaryClicked += (_, _) => OpenSkillEditorDialog(captured);
                 row.SecondaryClicked += (_, _) => OpenFolderSafe(captured.DirectoryPath);
                 row.DangerClicked += (_, _) => DeleteSkillWithConfirm(captured);
+                row.RowClicked += (_, _) => ShowInstalledSkillDetails(captured, row);
 
                 card.Controls.Add(row);
                 ry += rowH;
@@ -318,6 +325,7 @@ public sealed partial class MainForm
                     primaryVariant: alreadyInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
                     primaryEnabled: !_isBusy);
                 row.PrimaryClicked += async (_, _) => await InstallRemoteSkillWithUiAsync(captured);
+                row.RowClicked += (_, _) => ShowRemoteSkillDetails(captured, alreadyInstalled, row);
                 listCard.Controls.Add(row);
                 ry += rowH;
             }
@@ -330,7 +338,9 @@ public sealed partial class MainForm
     private async Task SearchSkillsShWithUiAsync(string query)
     {
         if (_skillsSearching) return;
-        _skillsSearchQuery = query.Trim();
+        string requested = query.Trim();
+        if (!string.IsNullOrWhiteSpace(requested) && !RequireOnline("skills.sh search")) return;
+        _skillsSearchQuery = requested;
         _skillsSearching = true;
         _statusBanner.ShowMessage(
             string.IsNullOrWhiteSpace(_skillsSearchQuery)
@@ -366,6 +376,10 @@ public sealed partial class MainForm
     private async Task InstallRemoteSkillWithUiAsync(RemoteSkillCatalogItem item)
     {
         if (_isBusy) return;
+        if (!RequireOnline("skills.sh download")) return;
+        if (!InstallSafety.EnsureAccepted(this)) return;
+
+        // The skill card shows the full risk warning inline, so install starts right away.
         SetBusy(true, $"Installing skill '{item.Name}' from skills.sh…", indeterminate: true);
         try
         {
@@ -378,6 +392,79 @@ public sealed partial class MainForm
         {
             SetBusy(false);
         }
+    }
+
+    // ==================== INLINE SKILL DETAIL CARDS ====================
+    private void ShowInstalledSkillDetails(InstalledSkillInfo skill, Control anchor)
+    {
+        string preview = string.IsNullOrWhiteSpace(skill.BodyMarkdown) ? "" : skill.BodyMarkdown.Trim();
+        if (preview.Length > 3500) preview = preview[..3500] + "\n…";
+
+        var facts = new List<(string, string)>
+        {
+            ("Scope", skill.ScopeLabel),
+            ("Folder", skill.DirectoryPath),
+            ("Files", $"{skill.FileCount}"),
+            ("Updated", skill.LastWriteUtc.ToLocalTime().ToString("g")),
+        };
+        if (!string.IsNullOrWhiteSpace(skill.WhenToUse)) facts.Add(("Use when", skill.WhenToUse));
+
+        ToggleInlineDetail($"skill:{skill.DirectoryPath}", anchor, width =>
+        {
+            var panel = new InlineStoreDetail(
+                width,
+                $"/{skill.Slug}",
+                $"Local skill  •  {skill.ScopeLabel}",
+                string.IsNullOrWhiteSpace(skill.Description) ? "Custom local AI skill." : skill.Description,
+                facts,
+                ["SKILL.md", "local"],
+                "Edit skill",
+                primaryEnabled: !_isBusy,
+                primaryNote: "Opens the SKILL.md editor and saves immediately.",
+                extraBody: string.IsNullOrWhiteSpace(preview) ? null : preview);
+            panel.PrimaryClicked += (_, _) =>
+            {
+                CollapseInlineDetail();
+                OpenSkillEditorDialog(skill);
+            };
+            panel.Dismissed += (_, _) => CollapseInlineDetail();
+            return panel;
+        });
+    }
+
+    private void ShowRemoteSkillDetails(RemoteSkillCatalogItem item, bool alreadyInstalled, Control anchor)
+    {
+        string slug = SkillsHubService.SanitizeSlug(item.SkillId);
+        var facts = new List<(string, string)>
+        {
+            ("Source", item.Source),
+            ("Skill ID", item.SkillId),
+            ("Installs", $"{item.Installs:N0}"),
+            ("Installs to", Path.Combine(SkillsHubService.GlobalAgentsSkillsDir, slug)),
+        };
+
+        ToggleInlineDetail($"remote:{item.SkillId}", anchor, width =>
+        {
+            var panel = new InlineStoreDetail(
+                width,
+                item.Name,
+                $"skills.sh  •  {item.Source}",
+                string.IsNullOrWhiteSpace(item.Description) ? $"Install /{slug} from {item.Source}." : item.Description,
+                facts,
+                ["skills.sh", alreadyInstalled ? "installed" : "not installed"],
+                alreadyInstalled ? "Reinstall skill" : "Install skill",
+                primaryEnabled: !_isBusy && NetworkGuard.IsOnline,
+                primaryNote: NetworkGuard.IsOnline
+                    ? "Downloads into ~/.agents/skills for DeepSeek Harness."
+                    : "Offline Mode is ON — turn it off to download.");
+            panel.PrimaryClicked += (_, _) =>
+            {
+                CollapseInlineDetail();
+                _ = InstallRemoteSkillWithUiAsync(item);
+            };
+            panel.Dismissed += (_, _) => CollapseInlineDetail();
+            return panel;
+        });
     }
 
     private void OpenSkillEditorDialog(InstalledSkillInfo? existing)

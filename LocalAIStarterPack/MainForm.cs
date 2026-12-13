@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.Text;
 using LocalAIStarterPack.Controls;
 using LocalAIStarterPack.Services;
@@ -11,11 +12,12 @@ public sealed partial class MainForm : Form
 {
     public const string GitHubRepoUrl = "https://github.com/gjklein04/LIME-Hub";
 
-    private const int FormWidth = 860;
-    private const int FormHeight = 776;
+    private const int DefaultFormWidth = 860;
+    private const int DefaultFormHeight = 776;
     private const int TitleBarHeight = 42;
     private const int SidePad = 18;
-    private const int CardWidth = FormWidth - SidePad * 2; // 824
+
+    private int CardWidth => Math.Max(420, ClientSize.Width - SidePad * 2);
 
     private readonly StrataService _strataService = new();
     private readonly DshPluginService _dshService = new();
@@ -23,6 +25,41 @@ public sealed partial class MainForm : Form
     private readonly SkillsHubService _skillsService = new();
     private readonly AppInstallerService _appInstaller = new();
     private readonly UserPreferences _prefs;
+    private readonly AppUpdateService _updateService = new();
+    private readonly System.Windows.Forms.Timer _layoutTimer;
+    private Size _lastLaidOutClientSize;
+    private LimeUpdateInfo? _limeUpdate;
+    private DateTime? _limeUpdateCheckedAt;
+    private string? _limeUpdateError;
+    private bool _relayoutAfterBusy;
+    private bool _isFullscreen;
+    internal bool IsFullscreenMode => _isFullscreen;
+    private Rectangle _restoreBounds;
+    private bool _updatingSelf;
+    private bool _inSizeMove;
+    private int _lastBuiltTabIndex = -1;
+    private string _lastBuiltSubKey = "";
+
+    // Inline expansion state (details grow inside the current tab, never in a new window)
+    private sealed class InlineExpansionState
+    {
+        public required Control Anchor { get; init; }
+        public required AppleCardPanel Card { get; init; }
+        public required Panel Detail { get; init; }
+        public required string Key { get; init; }
+        public List<Control> PushedSiblings { get; init; } = [];
+    }
+
+    private InlineExpansionState? _inlineExpansion;
+
+    // MCP Discover Hub state (mirrors Skills Hub)
+    private readonly McpHubService _mcpHubService = new();
+    private int _mcpSubTabIndex; // 0 = Installed & Studio MCPs, 1 = Discover (MCP Hub)
+    private List<McpCatalogEntry> _mcpHubEntries = McpHubService.CuratedCatalog.ToList();
+    private bool _mcpHubLoaded;
+    private bool _mcpHubLoading;
+    private string _mcpSearchQuery = "";
+    private TextBox? _mcpSearchBox;
 
     private StrataEnvironmentSnapshot _strataSnap = new();
     private DshEnvironmentSnapshot _dshSnap = new();
@@ -74,6 +111,7 @@ public sealed partial class MainForm : Form
     private readonly WindowsCaptionButtonsControl _winCaption;
     private readonly AppleButton _btnTheme;
     private readonly AppleButton _btnRefresh;
+    private readonly AppleButton _btnUpdate;
     private readonly AppleBadge _titleHardwareBadge;
 
     // Body & Navigation
@@ -104,15 +142,19 @@ public sealed partial class MainForm : Form
         int clampedMain = Math.Clamp(initialMainTab, 0, 5);
         if (clampedMain == 1) _pluginsSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 2) _skillsSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
+        else if (clampedMain == 3) _mcpSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 4) _strataSubTabIndex = Math.Clamp(initialSubTab, 0, 3);
 
         Text = "LIME Hub — Local AI Model Environment";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
-        MaximizeBox = false;
+        MaximizeBox = true;
+        MinimizeBox = true;
+        MinimumSize = new Size(820, 700);
+        KeyPreview = true;
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(FormWidth, FormHeight);
+        ClientSize = new Size(DefaultFormWidth, DefaultFormHeight);
         Icon = IconGenerator.CreateAppIcon();
         AllowDrop = true;
 
@@ -130,17 +172,18 @@ public sealed partial class MainForm : Form
         _titleBar = new DoubleBufferedPanel
         {
             Location = new Point(0, 0),
-            Size = new Size(FormWidth, TitleBarHeight),
+            Size = new Size(DefaultFormWidth, TitleBarHeight),
         };
         _titleBar.Paint += TitleBar_Paint;
         _titleBar.MouseDown += TitleBar_MouseDown;
 
         _winCaption = new WindowsCaptionButtonsControl
         {
-            Location = new Point(FormWidth - 92, 0),
-            Size = new Size(92, TitleBarHeight - 1),
+            Location = new Point(DefaultFormWidth - 138, 0),
+            Size = new Size(138, TitleBarHeight - 1),
         };
         _winCaption.MinimizeClicked += (_, _) => WindowState = FormWindowState.Minimized;
+        _winCaption.MaximizeClicked += (_, _) => ToggleMaximize();
         _winCaption.CloseClicked += (_, _) => Close();
         _titleBar.Controls.Add(_winCaption);
 
@@ -157,8 +200,9 @@ public sealed partial class MainForm : Form
         {
             RefreshAllState(showToast: true, allowAutoSelect: true);
             await RefreshOnlineReleasesAsync(silent: true);
+            await CheckForLimeUpdateAsync(silent: true);
         };
-        _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware");
+        _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware and check GitHub for a new LIME Hub release");
         _titleBar.Controls.Add(_btnRefresh);
 
         _btnTheme = new AppleButton
@@ -178,6 +222,20 @@ public sealed partial class MainForm : Form
         };
         _titleBar.Controls.Add(_btnTheme);
 
+        _btnUpdate = new AppleButton
+        {
+            Text = "⬆ Update",
+            Variant = AppleButtonVariant.Success,
+            CornerRadius = 7f,
+            FontSizePt = 8.1f,
+            Size = new Size(88, 24),
+            Visible = false,
+            Location = new Point(0, 9),
+        };
+        _btnUpdate.Click += async (_, _) => await RunLimeUpdateAsync();
+        _toolTip.SetToolTip(_btnUpdate, "Click to check GitHub again, then download and auto-update when a newer LIME Hub release exists");
+        _titleBar.Controls.Add(_btnUpdate);
+
         _titleHardwareBadge = new AppleBadge
         {
             Text = "Scanning PC…",
@@ -192,7 +250,7 @@ public sealed partial class MainForm : Form
         _bodyPanel = new DoubleBufferedPanel
         {
             Location = new Point(0, TitleBarHeight),
-            Size = new Size(FormWidth, FormHeight - TitleBarHeight),
+            Size = new Size(DefaultFormWidth, DefaultFormHeight - TitleBarHeight),
         };
         Controls.Add(_bodyPanel);
 
@@ -211,6 +269,8 @@ public sealed partial class MainForm : Form
             ShowDefaultBannerForActiveTab();
             if (_mainTabs.SelectedIndex == 1 && _pluginsSubTabIndex == 1 && !_pluginHubLoaded && !_pluginHubLoading)
                 await EnsurePluginHubLoadedAsync(forceRefresh: false);
+            else if (_mainTabs.SelectedIndex == 3 && _mcpSubTabIndex == 1 && !_mcpHubLoaded && !_mcpHubLoading)
+                await EnsureMcpHubLoadedAsync(forceRefresh: false);
         };
         _bodyPanel.Controls.Add(_mainTabs);
 
@@ -266,7 +326,7 @@ public sealed partial class MainForm : Form
             Text = "Auto-Setup Everything",
             Variant = AppleButtonVariant.Primary,
             Size = new Size(224, 32),
-            Location = new Point(FormWidth - SidePad - 224, 674),
+            Location = new Point(DefaultFormWidth - SidePad - 224, 674),
         };
         _btnBottomPrimary.Click += BtnBottomPrimary_Click;
         _bodyPanel.Controls.Add(_btnBottomPrimary);
@@ -277,7 +337,7 @@ public sealed partial class MainForm : Form
             Location = new Point(SidePad + 2, 710),
             Size = new Size(440, 20),
             RepoDisplayText = "github.com/gjklein04/LIME-Hub",
-            AppVersionText = "v1.0.2",
+            AppVersionText = "v1.0.3",
         };
         _devWatermark.Click += DevWatermark_Click;
         _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");
@@ -285,7 +345,7 @@ public sealed partial class MainForm : Form
 
         _lblVersionFooter = new Label
         {
-            Location = new Point(FormWidth - SidePad - 340, 710),
+            Location = new Point(DefaultFormWidth - SidePad - 340, 710),
             Size = new Size(340, 20),
             TextAlign = ContentAlignment.MiddleRight,
             BackColor = Color.Transparent,
@@ -296,6 +356,32 @@ public sealed partial class MainForm : Form
 
         AppleTheme.ThemeChanged += (_, _) => ApplyTheme();
 
+        _layoutTimer = new System.Windows.Forms.Timer { Interval = 120 };
+        _layoutTimer.Tick += (_, _) =>
+        {
+            _layoutTimer.Stop();
+            if (_isBusy || !IsHandleCreated || _inSizeMove) return;
+            if (ClientSize == _lastLaidOutClientSize) return;
+            RebuildActiveMainTab();
+            UpdateBottomBar();
+        };
+
+        Resize += (_, _) =>
+        {
+            if (_bodyPanel is null || !IsHandleCreated) return;
+            _winCaption.IsMaximized = WindowState == FormWindowState.Maximized || _isFullscreen;
+            LayoutChrome();
+            // While actively dragging a border, keep outer chrome 60fps and reflow inner cards once on WM_EXITSIZEMOVE.
+            if (_inSizeMove) return;
+            if (_isBusy)
+            {
+                _relayoutAfterBusy = true;
+                return;
+            }
+            _layoutTimer.Stop();
+            _layoutTimer.Start();
+        };
+
         _liveTimer = new System.Windows.Forms.Timer { Interval = 1500 };
         _liveTimer.Tick += (_, _) => PollLiveEnvironment();
         _liveTimer.Start();
@@ -304,6 +390,7 @@ public sealed partial class MainForm : Form
             _selectedPluginPackages.Add(def.PackageName);
 
         AppendLog("LIME Hub (Local AI Model Environment) initialized.");
+        LayoutChrome();
         ApplyTheme();
         RefreshAllState(showToast: false, allowAutoSelect: true);
 
@@ -312,11 +399,281 @@ public sealed partial class MainForm : Form
             if (!_checkedOnlineReleasesOnce)
             {
                 _checkedOnlineReleasesOnce = true;
-                await RefreshOnlineReleasesAsync(silent: true);
+                if (NetworkGuard.IsOnline)
+                {
+                    await RefreshOnlineReleasesAsync(silent: true);
+                    await CheckForLimeUpdateAsync(silent: true);
+                }
                 if (_mainTabs.SelectedIndex == 1 && _pluginsSubTabIndex == 1 && !_pluginHubLoaded)
                     await EnsurePluginHubLoadedAsync(forceRefresh: false);
+                if (_mainTabs.SelectedIndex == 3 && _mcpSubTabIndex == 1 && !_mcpHubLoaded)
+                    await EnsureMcpHubLoadedAsync(forceRefresh: false);
             }
         };
+    }
+
+    private const int WM_NCHITTEST = 0x0084;
+    private const int WM_NCCALCSIZE = 0x0083;
+    private const int WM_GETMINMAXINFO = 0x0024;
+    private const int WM_ENTERSIZEMOVE = 0x0231;
+    private const int WM_EXITSIZEMOVE = 0x0232;
+    private const int HTTRANSPARENT = -1;
+    private const int HTCLIENT = 1;
+    private const int HTLEFT = 10;
+    private const int HTRIGHT = 11;
+    private const int HTTOP = 12;
+    private const int HTTOPLEFT = 13;
+    private const int HTTOPRIGHT = 14;
+    private const int HTBOTTOM = 15;
+    private const int HTBOTTOMLEFT = 16;
+    private const int HTBOTTOMRIGHT = 17;
+    private const int ResizeGrip = 7;
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hWnd);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NCCALCSIZE_PARAMS
+    {
+        public RECT rgrc0;
+        public RECT rgrc1;
+        public RECT rgrc2;
+        public IntPtr lppos;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            // A popup frame has no caption band; adding the resizable frame keeps native
+            // snap, the DWM drop shadow and the OS sizing loop. WM_NCCALCSIZE below removes
+            // the non-client area, so the client fills the window and no black strip shows.
+            cp.Style |= unchecked((int)0x80000000); // WS_POPUP
+            cp.Style &= ~0x00C00000;                // never WS_CAPTION
+            cp.Style |= 0x00040000; // WS_THICKFRAME
+            cp.Style |= 0x00020000; // WS_MINIMIZEBOX
+            cp.Style |= 0x00010000; // WS_MAXIMIZEBOX
+            return cp;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public Point Reserved;
+        public Point MaxSize;
+        public Point MaxPosition;
+        public Point MinTrackSize;
+        public Point MaxTrackSize;
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        MaximizedBounds = Screen.FromControl(this).WorkingArea;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+        {
+            // When maximized on Windows, WS_THICKFRAME inflates the window off-screen by ~8px per side.
+            // Clamp rgrc0 to the monitor's WorkingArea so title bar, Close button and footer stay flush!
+            if (IsZoomed(Handle) && !_isFullscreen)
+            {
+                try
+                {
+                    var ncp = Marshal.PtrToStructure<NCCALCSIZE_PARAMS>(m.LParam);
+                    var wa = Screen.FromHandle(Handle).WorkingArea;
+                    ncp.rgrc0 = new RECT { Left = wa.Left, Top = wa.Top, Right = wa.Right, Bottom = wa.Bottom };
+                    Marshal.StructureToPtr(ncp, m.LParam, false);
+                }
+                catch { }
+            }
+            m.Result = IntPtr.Zero;
+            return;
+        }
+
+        if (m.Msg == WM_GETMINMAXINFO)
+        {
+            base.WndProc(ref m);
+            try
+            {
+                var screen = Screen.FromHandle(Handle);
+                var info = Marshal.PtrToStructure<MINMAXINFO>(m.LParam);
+                // Maximize to the working area only, so the taskbar is never covered.
+                info.MaxPosition = new Point(screen.WorkingArea.X - screen.Bounds.X, screen.WorkingArea.Y - screen.Bounds.Y);
+                info.MaxSize = new Point(screen.WorkingArea.Width, screen.WorkingArea.Height);
+                info.MinTrackSize = new Point(MinimumSize.Width, MinimumSize.Height);
+                Marshal.StructureToPtr(info, m.LParam, false);
+            }
+            catch
+            {
+                // Keep the default bounds if Windows sends an unexpected structure.
+            }
+            return;
+        }
+
+        if (m.Msg == WM_ENTERSIZEMOVE)
+        {
+            _inSizeMove = true;
+            _layoutTimer.Stop();
+        }
+        else if (m.Msg == WM_EXITSIZEMOVE)
+        {
+            _inSizeMove = false;
+            _layoutTimer.Stop();
+            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+            LayoutChrome();
+            if (ClientSize != _lastLaidOutClientSize)
+            {
+                if (_isBusy) _relayoutAfterBusy = true;
+                else
+                {
+                    RebuildActiveMainTab();
+                    UpdateBottomBar();
+                }
+            }
+        }
+
+        if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal && !_isFullscreen)
+        {
+            base.WndProc(ref m);
+            if (m.Result == (IntPtr)HTCLIENT)
+            {
+                long lp = m.LParam.ToInt64();
+                var screenPoint = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
+                var pt = PointToClient(screenPoint);
+                bool left = pt.X <= ResizeGrip;
+                bool right = pt.X >= ClientSize.Width - ResizeGrip;
+                bool top = pt.Y <= ResizeGrip;
+                bool bottom = pt.Y >= ClientSize.Height - ResizeGrip;
+
+                if (top && left) m.Result = (IntPtr)HTTOPLEFT;
+                else if (top && right) m.Result = (IntPtr)HTTOPRIGHT;
+                else if (bottom && left) m.Result = (IntPtr)HTBOTTOMLEFT;
+                else if (bottom && right) m.Result = (IntPtr)HTBOTTOMRIGHT;
+                else if (left) m.Result = (IntPtr)HTLEFT;
+                else if (right) m.Result = (IntPtr)HTRIGHT;
+                else if (top) m.Result = (IntPtr)HTTOP;
+                else if (bottom) m.Result = (IntPtr)HTBOTTOM;
+            }
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.F11)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+        }
+        else if (e.KeyCode == Keys.Escape && _isFullscreen)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+        }
+        base.OnKeyDown(e);
+    }
+
+    private void ToggleMaximize()
+    {
+        if (_isFullscreen)
+        {
+            ToggleFullscreen();
+            return;
+        }
+        MaximizedBounds = Screen.FromControl(this).WorkingArea;
+        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        _winCaption.IsMaximized = WindowState == FormWindowState.Maximized;
+
+        // Let Windows finish the state change, then lay out once. The resize debounce is skipped
+        // so the tab never shows clipped content for a moment while it switches size.
+        BeginInvoke(() =>
+        {
+            _layoutTimer.Stop();
+            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+            LayoutChrome();
+            RebuildActiveMainTab();
+            UpdateBottomBar();
+        });
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullscreen)
+        {
+            _isFullscreen = true;
+            _restoreBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            WindowState = FormWindowState.Normal;
+            Bounds = Screen.FromControl(this).Bounds;
+            _winCaption.IsMaximized = true;
+        }
+        else
+        {
+            _isFullscreen = false;
+            Bounds = _restoreBounds;
+            _winCaption.IsMaximized = WindowState == FormWindowState.Maximized;
+        }
+        LayoutChrome();
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+    }
+
+    private void LayoutChrome()
+    {
+        if (_titleBar is null || _bodyPanel is null || _contentHost is null || _winCaption is null) return;
+
+        int w = ClientSize.Width;
+        int bodyH = Math.Max(360, ClientSize.Height - TitleBarHeight);
+
+        _titleBar.Size = new Size(w, TitleBarHeight);
+        _winCaption.Location = new Point(w - _winCaption.Width, 0);
+        _btnRefresh.Location = new Point(_winCaption.Left - 36, 9);
+        _btnTheme.Location = new Point(_btnRefresh.Left - 70, 9);
+        _btnUpdate.Location = new Point(_btnTheme.Left - _btnUpdate.Width - 8, 9);
+        int badgeRight = _btnUpdate.Visible ? _btnUpdate.Left : _btnTheme.Left;
+        _titleHardwareBadge.Location = new Point(badgeRight - _titleHardwareBadge.Width - 8, 10);
+
+        _bodyPanel.Location = new Point(0, TitleBarHeight);
+        _bodyPanel.Size = new Size(w, bodyH);
+
+        int cw = Math.Max(420, w - SidePad * 2);
+        _mainTabs.Location = new Point(SidePad, 10);
+        _mainTabs.Size = new Size(cw, 32);
+
+        int progressY = bodyH - 112;
+        int bannerY = bodyH - 100;
+        int buttonsY = bodyH - 60;
+        int footerY = bodyH - 24;
+
+        _contentHost.Location = new Point(SidePad, 50);
+        _contentHost.Size = new Size(cw, Math.Max(180, progressY - 54));
+
+        _progressBar.Location = new Point(SidePad, progressY);
+        _progressBar.Size = new Size(cw, 7);
+        _statusBanner.Location = new Point(SidePad, bannerY);
+        _statusBanner.Size = new Size(cw, 34);
+
+        _btnBottomLeft1.Location = new Point(SidePad, buttonsY);
+        _btnBottomLeft1.Size = new Size(136, 32);
+        _btnBottomLeft2.Location = new Point(SidePad + 144, buttonsY);
+        _btnBottomLeft2.Size = new Size(156, 32);
+        _btnBottomPrimary.Location = new Point(w - SidePad - 224, buttonsY);
+        _btnBottomPrimary.Size = new Size(224, 32);
+
+        _devWatermark.Location = new Point(SidePad + 2, footerY);
+        _lblVersionFooter.Location = new Point(w - SidePad - 340, footerY);
+        _lblVersionFooter.Size = new Size(340, 20);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -347,8 +704,13 @@ public sealed partial class MainForm : Form
 
     private void TitleBar_MouseDown(object? sender, MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left)
-            DwmHelper.BeginWindowDrag(Handle);
+        if (e.Button != MouseButtons.Left) return;
+        if (e.Clicks == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
+        DwmHelper.BeginWindowDrag(Handle);
     }
 
     private void TitleBar_Paint(object? sender, PaintEventArgs e)
@@ -462,6 +824,8 @@ public sealed partial class MainForm : Form
 
         bool realStrataDiskChange = strataChanged && _activeModel is { IsVirtualCatalogProfile: false };
         bool dshDiskChange = pluginsChanged || mcpChanged;
+
+        if ((pluginsChanged || mcpChanged) && !InstallSafety.EnsureAccepted(this)) return;
 
         if (!ConfirmApplyAndRestart(
             "Apply & Save Changes",
@@ -616,11 +980,13 @@ public sealed partial class MainForm : Form
         _titleHardwareBadge.Tone = _hardware.PrimaryGpu.VramGb >= 15.0
             ? AppleBadgeTone.Green
             : (_hardware.PrimaryGpu.VramGb >= 7.5 ? AppleBadgeTone.Blue : AppleBadgeTone.Orange);
-        _titleHardwareBadge.Location = new Point(_btnTheme.Left - _titleHardwareBadge.Width - 8, 10);
+        int badgeAnchor = _btnUpdate.Visible ? _btnUpdate.Left : _btnTheme.Left;
+        _titleHardwareBadge.Location = new Point(badgeAnchor - _titleHardwareBadge.Width - 8, 10);
 
         string sVer = _appsSnap.StrataInstalled ? $"Strata v{_appsSnap.StrataVersion ?? "?"}" : "Strata: Not Installed";
         string dVer = _appsSnap.DshInstalled ? $"DSH v{_appsSnap.DshVersion ?? "?"}" : "DSH: Not Installed";
-        _lblVersionFooter.Text = $"{sVer}  •  {dVer}  •  {_mcpSnap.ActiveCount} MCP  •  {_installedSkills.Count} Skills";
+        _lblVersionFooter.Text = $"{sVer}  •  {dVer}  •  {_mcpSnap.ActiveCount} MCP  •  {_installedSkills.Count} Skills" +
+                               (NetworkGuard.OfflineMode ? "  •  OFFLINE" : "");
 
         RebuildActiveMainTab();
         UpdateBottomBar();
@@ -639,6 +1005,12 @@ public sealed partial class MainForm : Form
 
     private async Task RefreshOnlineReleasesAsync(bool silent)
     {
+        if (!NetworkGuard.AllowNetwork("Release check", out string offlineReason))
+        {
+            if (!silent) _statusBanner.ShowMessage(offlineReason, AppleBadgeTone.Orange);
+            return;
+        }
+
         if (!silent)
             _statusBanner.ShowMessage("Checking latest official Strata & DeepSeek Harness releases…", AppleBadgeTone.Blue);
 
@@ -664,15 +1036,398 @@ public sealed partial class MainForm : Form
         }
     }
 
+    // ==================== LIME HUB SELF-UPDATE ====================
+    /// <summary>
+    /// Asks the GitHub releases API for the newest LIME Hub build and refreshes the
+    /// title-bar update button. Returns the release plus the check error, if any.
+    /// </summary>
+    private async Task<(LimeUpdateInfo? Info, string? Error)> FetchLimeReleaseAsync()
+    {
+        var result = await _updateService.CheckForUpdateResultAsync(AppendLog);
+        var info = result.Info;
+        string? error = result.Error;
+        _limeUpdateCheckedAt = DateTime.Now;
+        _limeUpdateError = error;
+
+        // Keep a known update on screen when GitHub is temporarily unreachable.
+        if (error is null) _limeUpdate = info;
+        bool show = _limeUpdate is not null;
+        string text = show ? $"⬆ v{_limeUpdate!.Version}" : "⬆ Update";
+        if (_btnUpdate.Visible != show || _btnUpdate.Text != text)
+        {
+            _btnUpdate.Text = text;
+            _btnUpdate.Visible = show;
+            LayoutChrome();
+        }
+
+        return (info, error);
+    }
+
+    private static string LimeUpdateErrorText(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return "GitHub update check failed.";
+        return message.Replace("[Update] ", "", StringComparison.Ordinal).Trim();
+    }
+
+    private string BuildLimeUpdateStatusLine()
+    {
+        if (_limeUpdate is { } ready)
+        {
+            string when = _limeUpdateCheckedAt is { } t0 ? $" • checked {t0:HH:mm}" : "";
+            return $"GitHub: LIME Hub v{ready.Version} is ready to download{when}.";
+        }
+        if (_limeUpdateError is not null)
+            return $"GitHub check issue: {LimeUpdateErrorText(_limeUpdateError)}";
+        if (_limeUpdateCheckedAt is { } t)
+            return $"GitHub: v{AppUpdateService.CurrentVersion} is the newest release • checked {t:HH:mm}.";
+        return "GitHub release check runs at startup and when you press Check & Update.";
+    }
+
+    /// <summary>
+    /// Checks GitHub now. With autoApplyIfFound, a newer release is downloaded and
+    /// applied right away (used by the 'Check & Update' button). No popup window.
+    /// </summary>
+    private async Task CheckForLimeUpdateAsync(bool silent, bool autoApplyIfFound = false)
+    {
+        if (!NetworkGuard.AllowNetwork("LIME Hub update check", out string offlineReason))
+        {
+            _limeUpdateCheckedAt = DateTime.Now;
+            _limeUpdateError = offlineReason;
+            if (!silent) _statusBanner.ShowMessage(offlineReason, AppleBadgeTone.Orange);
+            return;
+        }
+
+        bool showBusy = !silent && !_isBusy;
+        if (showBusy)
+            SetBusy(true, "Checking GitHub for LIME Hub releases…", indeterminate: true);
+
+        var (info, error) = await FetchLimeReleaseAsync();
+
+        if (info is not null && autoApplyIfFound)
+        {
+            await DownloadAndApplyLimeUpdateAsync(info);
+            return;
+        }
+
+        if (showBusy) SetBusy(false);
+        if (_mainTabs.SelectedIndex == 0) RebuildActiveMainTab();
+
+        if (info is null)
+        {
+            if (!silent)
+                _statusBanner.ShowMessage(
+                    error is not null ? LimeUpdateErrorText(error) : $"LIME Hub v{AppUpdateService.CurrentVersion} is up to date.",
+                    error is not null ? AppleBadgeTone.Red : AppleBadgeTone.Blue);
+            return;
+        }
+
+        if (!silent)
+            _statusBanner.ShowMessage(
+                $"New LIME Hub release v{info.Version} found — click '⬆ v{info.Version}' in the title bar to download and auto-update.",
+                AppleBadgeTone.Green);
+    }
+
+    /// <summary>
+    /// The update button always asks GitHub first, so it never installs a stale cached release.
+    /// When a newer release exists it downloads it and restarts into the new build.
+    /// </summary>
+    private async Task RunLimeUpdateAsync()
+    {
+        if (_isBusy || _updatingSelf) return;
+        if (!NetworkGuard.AllowNetwork("LIME Hub auto-update", out string offlineReason))
+        {
+            _statusBanner.ShowMessage(offlineReason, AppleBadgeTone.Orange);
+            return;
+        }
+
+        SetBusy(true, "Checking GitHub for LIME Hub releases…", indeterminate: true);
+        var (info, error) = await FetchLimeReleaseAsync();
+
+        if (info is null)
+        {
+            SetBusy(false);
+            if (_mainTabs.SelectedIndex == 0) RebuildActiveMainTab();
+            _statusBanner.ShowMessage(
+                error is not null ? LimeUpdateErrorText(error) : $"LIME Hub v{AppUpdateService.CurrentVersion} is up to date.",
+                error is not null ? AppleBadgeTone.Red : AppleBadgeTone.Blue);
+            return;
+        }
+
+        await DownloadAndApplyLimeUpdateAsync(info);
+    }
+
+    private async Task DownloadAndApplyLimeUpdateAsync(LimeUpdateInfo info)
+    {
+        if (_updatingSelf) return;
+        if (!NetworkGuard.AllowNetwork("LIME Hub auto-update", out string offlineReason))
+        {
+            SetBusy(false);
+            _statusBanner.ShowMessage(offlineReason, AppleBadgeTone.Orange);
+            return;
+        }
+
+        // The update button is the confirmation — no extra popup window.
+        SetBusy(true, $"Downloading LIME Hub v{info.Version} ({info.AssetName})…", progressPct: 1f);
+        _updatingSelf = true;
+        try
+        {
+            var res = await _updateService.DownloadAndApplyAsync(
+                info,
+                (pct, msg) => UpdateProgressSafe(pct, msg),
+                AppendLog);
+
+            if (!res.Success)
+            {
+                _updatingSelf = false;
+                _statusBanner.ShowMessage(res.Message, AppleBadgeTone.Red);
+                return;
+            }
+
+            _statusBanner.ShowMessage(res.Message, AppleBadgeTone.Green);
+            Close();
+        }
+        finally
+        {
+            if (!_updatingSelf) SetBusy(false);
+        }
+    }
+
+    // ==================== OFFLINE MODE ====================
+    private static readonly string[] NetworkPluginPackages = ["dsh-plugin", "dsh-pocket", "dsh-free-search"];
+
+    private bool RequireOnline(string feature)
+    {
+        if (NetworkGuard.AllowNetwork(feature, out string reason)) return true;
+        _statusBanner.ShowMessage(reason, AppleBadgeTone.Orange);
+        return false;
+    }
+
+    private async Task SetOfflineModeAsync(bool offline)
+    {
+        if (_isBusy || offline == NetworkGuard.OfflineMode) return;
+
+        if (offline)
+        {
+            var bullets = new List<string>
+            {
+                "Blocks all outbound internet requests from LIME Hub (no online Plugin/Skills/MCP Hub browsing or GitHub update checks).",
+                "Disables internet/Wi-Fi plugins in DeepSeek Harness (Plugin Hub, Phone Access / Pocket, Free Web Search).",
+                "Runs fully local using Strata Desktop (127.0.0.1) — DeepSeek cloud sign-in is not required.",
+                "If DeepSeek Harness is currently running, it will be restarted so disabled network plugins take effect.",
+            };
+            bool confirmed = ConfirmApplyAndRestart(
+                "Enable True Offline Mode?",
+                bullets,
+                affectsStrata: false,
+                affectsDsh: AppInstallerService.IsProcessRunning("DeepSeek Harness"),
+                confirmButtonText: "Enable Offline Mode");
+            if (!confirmed)
+            {
+                RebuildActiveMainTab();
+                return;
+            }
+        }
+
+        SetBusy(true, offline ? "Enabling Offline Mode…" : "Leaving Offline Mode…", indeterminate: true);
+        try
+        {
+            NetworkGuard.SetOfflineMode(offline);
+            _prefs.OfflineMode = offline;
+            UserPrefsService.Save(_prefs);
+
+            if (offline)
+            {
+                _limeUpdate = null;
+                _btnUpdate.Visible = false;
+                _pluginHubEntries = [];
+                _pluginHubLoaded = false;
+                LayoutChrome();
+                string pluginNote = await ApplyOfflinePluginPolicyAsync();
+                _statusBanner.ShowMessage($"Offline Mode ON — no internet access. {pluginNote}", AppleBadgeTone.Orange);
+            }
+            else
+            {
+                _statusBanner.ShowMessage("Offline Mode OFF — internet features are enabled again. Network plugins stay off until you turn them on.", AppleBadgeTone.Green);
+                await CheckForLimeUpdateAsync(silent: true);
+            }
+        }
+        finally
+        {
+            SetBusy(false);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+        }
+    }
+
+    private async Task<string> ApplyOfflinePluginPolicyAsync()
+    {
+        var targets = _dshSnap.Plugins
+            .Where(p => p.IsInstalled && p.IsEnabled && NetworkPluginPackages.Contains(p.PackageName, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+
+        if (targets.Count == 0)
+            return "Network plugins were already disabled.";
+
+        var disabled = new List<string>();
+        foreach (var pl in targets)
+        {
+            var res = _dshService.SetPluginEnabled(pl, _dshSnap, false);
+            AppendLog($"[Offline] {res.Message}");
+            if (res.Success) disabled.Add(pl.DisplayName);
+        }
+
+        RefreshAllState(showToast: false, allowAutoSelect: false);
+
+        if (disabled.Count > 0 && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+        {
+            var restart = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+            AppendLog($"[Offline] {restart.Message}");
+            _dshNeedsRestart = false;
+        }
+
+        return disabled.Count > 0
+            ? $"Disabled network plugin{(disabled.Count == 1 ? "" : "s")}: {string.Join(", ", disabled)}."
+            : "Network plugins were already disabled.";
+    }
+
+    private static Label CreateSafetyLabel() => new()
+    {
+        Text = InstallSafety.ShortWarning,
+        AutoSize = false,
+        Height = 17,
+        Font = AppleTheme.MakeFont(7.4f),
+        ForeColor = AppleTheme.Current.Orange,
+        BackColor = Color.Transparent,
+        UseMnemonic = false,
+        AutoEllipsis = true,
+    };
+
+    // ==================== INLINE EXPANSION (NO NEW WINDOWS) ====================
+    /// <summary>
+    /// Opens a detail card directly under a row inside the current tab. Clicking the same
+    /// row again, or the card's Collapse button, removes it again. No Form is ever created.
+    /// </summary>
+    private void ToggleInlineDetail(string key, Control anchor, Func<int, Panel?> buildDetail)
+    {
+        bool sameCard = _inlineExpansion?.Key == key;
+        CollapseInlineDetail();
+        if (sameCard || anchor.IsDisposed || anchor.Parent is not AppleCardPanel card) return;
+
+        var detail = buildDetail(card.Width);
+        if (detail is null) return;
+
+        int insertY = anchor.Bottom;
+        int grow = Math.Max(0, detail.Height);
+
+        card.SuspendLayout();
+        foreach (Control sibling in card.Controls.Cast<Control>().ToList())
+        {
+            if (sibling.Top >= insertY) sibling.Top += grow;
+        }
+        detail.Location = new Point(0, insertY);
+        detail.Width = card.Width;
+        card.Controls.Add(detail);
+        card.Height += grow;
+        card.ResumeLayout(true);
+        card.Invalidate();
+
+        // Strata stacks several cards in one scroll host: push the cards below down too,
+        // otherwise the expanded card would cover them.
+        var pushed = new List<Control>();
+        int cardBottomBefore = card.Bottom - grow;
+        if (card.Parent is { } cardParent)
+        {
+            foreach (Control sibling in cardParent.Controls.Cast<Control>().ToList())
+            {
+                if (sibling != card && sibling.Top >= cardBottomBefore)
+                {
+                    sibling.Top += grow;
+                    pushed.Add(sibling);
+                }
+            }
+        }
+
+        _inlineExpansion = new InlineExpansionState
+        {
+            Anchor = anchor,
+            Card = card,
+            Detail = detail,
+            Key = key,
+            PushedSiblings = pushed,
+        };
+
+        var scroll = FindScrollableAncestor(card);
+        scroll?.PerformLayout();
+        // Keep the clicked row on screen; the detail grows underneath it.
+        scroll?.ScrollControlIntoView(anchor);
+    }
+
+    private void CollapseInlineDetail()
+    {
+        var state = _inlineExpansion;
+        _inlineExpansion = null;
+        if (state is null || state.Card.IsDisposed || state.Detail.IsDisposed) return;
+
+        int detailBottom = state.Detail.Bottom;
+        int shrink = state.Detail.Height;
+
+        state.Card.SuspendLayout();
+        state.Card.Controls.Remove(state.Detail);
+        foreach (Control sibling in state.Card.Controls.Cast<Control>().ToList())
+        {
+            if (sibling.Top >= detailBottom) sibling.Top -= shrink;
+        }
+        state.Card.Height -= shrink;
+        state.Detail.Dispose();
+        state.Card.ResumeLayout(true);
+        state.Card.Invalidate();
+
+        foreach (Control sibling in state.PushedSiblings)
+        {
+            if (!sibling.IsDisposed) sibling.Top -= shrink;
+        }
+
+        var scroll = FindScrollableAncestor(state.Card);
+        if (scroll is not null)
+        {
+            scroll.PerformLayout();
+            scroll.ScrollControlIntoView(state.Anchor);
+        }
+    }
+
+    private static ScrollableContentPanel? FindScrollableAncestor(Control control)
+    {
+        for (var parent = control.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is ScrollableContentPanel scroll) return scroll;
+        }
+        return null;
+    }
+
     private void RebuildActiveMainTab()
     {
+        if (_contentHost is null || _contentHost.IsDisposed) return;
         _suppressEvents = true;
         _contentHost.SuspendLayout();
+
+        int previousTab = _lastBuiltTabIndex;
+        string previousSubKey = _lastBuiltSubKey;
+        int scrollY = 0;
+        var oldScroll = _contentHost.Controls.OfType<ScrollableContentPanel>().FirstOrDefault();
+        if (oldScroll is { IsHandleCreated: true })
+            scrollY = Math.Max(0, -oldScroll.AutoScrollPosition.Y);
+
+        // The builder recreates every row, so any open inline card is disposed here too.
+        _inlineExpansion = null;
+
         try
         {
             _activeLogTextBox = null;
             _customPluginInput = null;
             _visibleStrataCheckBoxes.Clear();
+            // Drop tooltip links to controls that are about to be disposed, otherwise a ghost
+            // tooltip box can stay on screen over the Strata tab (the overlay reported by users).
+            _toolTip.RemoveAll();
+            ReapplyChromeToolTips();
 
             foreach (Control c in _contentHost.Controls)
                 c.Dispose();
@@ -693,6 +1448,44 @@ public sealed partial class MainForm : Form
             _contentHost.ResumeLayout(true);
             _suppressEvents = false;
         }
+
+        int tab = _mainTabs.SelectedIndex;
+        string subKey = tab switch
+        {
+            1 => $"p{_pluginsSubTabIndex}",
+            2 => $"s{_skillsSubTabIndex}",
+            3 => $"m{_mcpSubTabIndex}",
+            4 => $"t{_strataSubTabIndex}",
+            _ => "",
+        };
+
+        if (scrollY > 0 && previousTab == tab && previousSubKey == subKey)
+        {
+            var newScroll = _contentHost.Controls.OfType<ScrollableContentPanel>().FirstOrDefault();
+            if (newScroll is not null)
+                newScroll.AutoScrollPosition = new Point(0, scrollY);
+        }
+
+        _lastBuiltTabIndex = tab;
+        _lastBuiltSubKey = subKey;
+        _lastLaidOutClientSize = ClientSize;
+    }
+
+    private void ReapplyChromeToolTips()
+    {
+        _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware and check GitHub for a new LIME Hub release");
+        _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");
+        if (_btnUpdate.Visible)
+            _toolTip.SetToolTip(_btnUpdate, "Click to check GitHub again, then download and auto-update when a newer LIME Hub release exists");
+    }
+
+    private bool IsEverythingGreen()
+    {
+        bool allPluginsInstalled = _dshSnap.InstalledStarterCount >= _dshSnap.TotalStarterCount && _dshSnap.TotalStarterCount > 0;
+        return _appsSnap.StrataInstalled
+            && _appsSnap.DshInstalled
+            && _appsSnap.StrataBridgeConfigured
+            && allPluginsInstalled;
     }
 
     private void UpdateBottomBar()
@@ -723,7 +1516,7 @@ public sealed partial class MainForm : Form
         if (tab == 0) // Setup
         {
             _btnBottomLeft1.Visible = true;
-            _btnBottomLeft1.Text = "Check Updates";
+            _btnBottomLeft1.Text = "Check & Update";
             _btnBottomLeft1.Variant = AppleButtonVariant.Secondary;
             _btnBottomLeft1.Enabled = !_isBusy;
 
@@ -732,9 +1525,24 @@ public sealed partial class MainForm : Form
             _btnBottomLeft2.Variant = AppleButtonVariant.Success;
             _btnBottomLeft2.Enabled = !_isBusy;
 
-            _btnBottomPrimary.Text = pendingCount > 0 ? $"✓ Apply & Save ({pendingCount})" : "✦ Auto-Setup Everything";
-            _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
-            _btnBottomPrimary.Enabled = !_isBusy;
+            if (pendingCount > 0)
+            {
+                _btnBottomPrimary.Text = $"✓ Apply & Save ({pendingCount})";
+                _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+                _btnBottomPrimary.Enabled = !_isBusy;
+            }
+            else if (IsEverythingGreen())
+            {
+                _btnBottomPrimary.Text = "✓ All Set Up";
+                _btnBottomPrimary.Variant = AppleButtonVariant.Success;
+                _btnBottomPrimary.Enabled = false;
+            }
+            else
+            {
+                _btnBottomPrimary.Text = "✦ Auto-Setup Everything";
+                _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+                _btnBottomPrimary.Enabled = !_isBusy;
+            }
         }
         else if (tab == 1) // Plugins & Hub
         {
@@ -816,7 +1624,10 @@ public sealed partial class MainForm : Form
         switch (_mainTabs.SelectedIndex)
         {
             case 0:
-                await RefreshOnlineReleasesAsync(silent: false);
+                // Check all official GitHub releases. A newer LIME Hub build downloads
+                // and updates itself right away, then restarts.
+                await RefreshOnlineReleasesAsync(silent: true);
+                await CheckForLimeUpdateAsync(silent: false, autoApplyIfFound: true);
                 break;
             case 1:
                 OpenFolderSafe(_dshSnap.ProfileDir);
@@ -973,6 +1784,16 @@ public sealed partial class MainForm : Form
         {
             _progressBar.Indeterminate = false;
             _progressBar.Visible = false;
+            if (_relayoutAfterBusy && IsHandleCreated)
+            {
+                _relayoutAfterBusy = false;
+                BeginInvoke(() =>
+                {
+                    if (_isBusy || IsDisposed) return;
+                    RebuildActiveMainTab();
+                    UpdateBottomBar();
+                });
+            }
         }
 
         if (!string.IsNullOrEmpty(statusMessage))
@@ -1129,7 +1950,7 @@ public sealed partial class MainForm : Form
         };
     }
 
-    private static ScrollableContentPanel CreateScrollHost(int height) => new()
+    private ScrollableContentPanel CreateScrollHost(int height) => new()
     {
         Location = new Point(0, 0),
         Size = new Size(CardWidth, height),
@@ -1137,7 +1958,7 @@ public sealed partial class MainForm : Form
         BackColor = AppleTheme.Current.WindowBackground,
     };
 
-    private static int InnerWidthFor(ScrollableContentPanel host, int estContentH) =>
+    private int InnerWidthFor(ScrollableContentPanel host, int estContentH) =>
         estContentH > host.Height
             ? host.Width - SystemInformation.VerticalScrollBarWidth - 4
             : host.Width;
@@ -1147,6 +1968,7 @@ public sealed partial class MainForm : Form
         if (disposing)
         {
             _liveTimer.Dispose();
+            _layoutTimer.Dispose();
             _toolTip.Dispose();
         }
         base.Dispose(disposing);
@@ -1162,6 +1984,23 @@ public sealed partial class MainForm : Form
                 ControlStyles.UserPaint |
                 ControlStyles.ResizeRedraw,
                 true);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_NCHITTEST && FindForm() is MainForm mf &&
+                mf.WindowState == FormWindowState.Normal && !mf.IsFullscreenMode)
+            {
+                long lp = m.LParam.ToInt64();
+                var pt = mf.PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+                if (pt.X <= ResizeGrip || pt.X >= mf.ClientSize.Width - ResizeGrip ||
+                    pt.Y <= ResizeGrip || pt.Y >= mf.ClientSize.Height - ResizeGrip)
+                {
+                    m.Result = (IntPtr)HTTRANSPARENT;
+                    return;
+                }
+            }
+            base.WndProc(ref m);
         }
     }
 

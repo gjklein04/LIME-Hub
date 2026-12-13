@@ -143,6 +143,7 @@ public sealed class AppInstallerService
 
     public async Task<ReleaseAssetInfo?> FetchLatestStrataReleaseAsync(CancellationToken ct = default)
     {
+        if (NetworkGuard.OfflineMode) return null;
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -198,6 +199,7 @@ public sealed class AppInstallerService
 
     public async Task<ReleaseAssetInfo?> FetchLatestDshReleaseAsync(CancellationToken ct = default)
     {
+        if (NetworkGuard.OfflineMode) return null;
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -244,6 +246,8 @@ public sealed class AppInstallerService
         Action<string>? onLog = null,
         CancellationToken ct = default)
     {
+        if (!NetworkGuard.AllowNetwork("Strata download", out string offlineReason))
+            return new OperationResult(false, offlineReason);
         release ??= await FetchLatestStrataReleaseAsync(ct);
         if (release is null || string.IsNullOrWhiteSpace(release.DownloadUrl))
             return new OperationResult(false, "Could not fetch Strata Desktop release info. Check your internet connection.");
@@ -305,6 +309,8 @@ public sealed class AppInstallerService
         Action<string>? onLog = null,
         CancellationToken ct = default)
     {
+        if (!NetworkGuard.AllowNetwork("DeepSeek Harness download", out string offlineReason))
+            return new OperationResult(false, offlineReason);
         release ??= await FetchLatestDshReleaseAsync(ct);
         if (release is null || string.IsNullOrWhiteSpace(release.DownloadUrl))
             return new OperationResult(false, "Could not fetch DeepSeek Harness release feed. Check your internet connection.");

@@ -12,6 +12,9 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
         var prefs = UserPrefsService.Load();
+        bool offlineArg = args.Any(a => a.Equals("--offline", StringComparison.OrdinalIgnoreCase));
+        NetworkGuard.Initialize(offlineArg || prefs.OfflineMode);
+
         if (args.Any(a => a.Equals("--light", StringComparison.OrdinalIgnoreCase)))
             AppleTheme.SetDarkMode(false);
         else if (args.Any(a => a.Equals("--dark", StringComparison.OrdinalIgnoreCase)))
@@ -49,6 +52,11 @@ internal static class Program
                     break;
                 case "mcp" or "mcps" or "servers" or "3":
                     mainTabIndex = 3;
+                    subTabIndex = 0;
+                    break;
+                case "mcp-discover" or "mcphub":
+                    mainTabIndex = 3;
+                    subTabIndex = 1;
                     break;
                 case "strata" or "tweaks" or "speed" or "4":
                     mainTabIndex = 4;

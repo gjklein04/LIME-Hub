@@ -11,7 +11,7 @@ public sealed partial class MainForm
     private void BuildSetupTab()
     {
         var scroll = CreateScrollHost(_contentHost.Height);
-        int estH = 76 + 14 + 20 + (58 * 5 + 8) + 14 + 24 + 172 + 12;
+        int estH = 76 + 14 + 20 + 19 + (58 * 5 + 8) + 14 + 24 + 172 + 12 + 320;
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
 
@@ -43,23 +43,116 @@ public sealed partial class MainForm
         var heroGlyph = new AppGlyphBox { Location = new Point(14, 16), Size = new Size(44, 44) };
         heroCard.Controls.Add(heroGlyph);
 
+        bool everythingGreen = IsEverythingGreen();
         var btnAutoSetup = new AppleButton
         {
-            Text = "✦ Auto-Setup All",
-            Variant = AppleButtonVariant.Primary,
+            Text = everythingGreen ? "✓ All Set Up" : "✦ Auto-Setup All",
+            Variant = everythingGreen ? AppleButtonVariant.Success : AppleButtonVariant.Primary,
             CornerRadius = 9f,
             FontSizePt = 8.9f,
             Size = new Size(162, 36),
             Location = new Point(w - 176, 20),
-            Enabled = !_isBusy,
+            Enabled = !_isBusy && !everythingGreen,
         };
         btnAutoSetup.Click += async (_, _) => await RunUltimateAutoSetupAsync();
         heroCard.Controls.Add(btnAutoSetup);
 
         scroll.Controls.Add(heroCard);
-        y = heroCard.Bottom + 14;
+        y = heroCard.Bottom + 12;
 
-        // 2. Core Local AI Stack Card
+        // 2. Offline Mode toggle (homescreen) — blocks all internet access.
+        var offlineCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 58),
+            DrawRowDividers = false,
+        };
+        var cbOffline = new AppleCheckBox
+        {
+            Location = new Point(4, 3),
+            Size = new Size(w - 8, 52),
+            Title = "Offline Mode — block all internet access",
+            Subtitle = NetworkGuard.OfflineMode
+                ? "ON — no release checks, no hubs, no network plugins. DeepSeek sign-in is not required; local Strata models only."
+                : "OFF — LIME Hub may check releases and load online hubs; Wi-Fi plugins can connect.",
+            BadgeText = NetworkGuard.OfflineMode ? "ON" : "OFF",
+            BadgeTone = NetworkGuard.OfflineMode ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+            Enabled = !_isBusy,
+        };
+        cbOffline.SetCheckedSilent(NetworkGuard.OfflineMode);
+        cbOffline.CheckedChanged += async (_, _) =>
+        {
+            if (_suppressEvents || _isBusy) return;
+            await SetOfflineModeAsync(cbOffline.Checked);
+        };
+        offlineCard.Controls.Add(cbOffline);
+        scroll.Controls.Add(offlineCard);
+        y = offlineCard.Bottom + 10;
+
+        // 3. LIME Hub self-update card — only when a newer release exists.
+        if (_limeUpdate is { } update)
+        {
+            var updateCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(w, 58),
+                DrawRowDividers = false,
+            };
+            updateCard.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                using var tf = AppleTheme.MakeFont(9.2f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
+                TextRenderer.DrawText(g, $"LIME Hub update available — v{update.Version}", tf, new Rectangle(16, 9, w - 190, 20), AppleTheme.Current.Green,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, $"You have v{AppUpdateService.CurrentVersion}. Update replaces LIME Hub.exe from the official GitHub release and restarts.", sf,
+                    new Rectangle(16, 31, w - 190, 18), AppleTheme.Current.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            var btnUpdateNow = new AppleButton
+            {
+                Text = $"⬆ Update to v{update.Version}",
+                Variant = AppleButtonVariant.Success,
+                CornerRadius = 8f,
+                FontSizePt = 8.2f,
+                Size = new Size(158, 30),
+                Location = new Point(w - 172, 14),
+                Enabled = !_isBusy && NetworkGuard.IsOnline,
+            };
+            btnUpdateNow.Click += async (_, _) => await RunLimeUpdateAsync();
+            updateCard.Controls.Add(btnUpdateNow);
+            scroll.Controls.Add(updateCard);
+            y = updateCard.Bottom + 10;
+        }
+
+        // 4. Show release status line ONLY if there was an error (hide completely when up to date).
+        if (_limeUpdate is null && _limeUpdateError is not null && NetworkGuard.IsOnline)
+        {
+            var updateStatus = new Label
+            {
+                Text = BuildLimeUpdateStatusLine(),
+                Location = new Point(2, y),
+                Size = new Size(w - 4, 17),
+                AutoSize = false,
+                UseMnemonic = false,
+                AutoEllipsis = true,
+                BackColor = Color.Transparent,
+                Font = AppleTheme.MakeFont(7.6f),
+                ForeColor = AppleTheme.Current.Orange,
+            };
+            scroll.Controls.Add(updateStatus);
+            y += 19;
+        }
+
+        // 5. Safety disclaimer for community content.
+        var safety = CreateSafetyLabel();
+        safety.Location = new Point(2, y);
+        safety.Size = new Size(w - 4, 17);
+        scroll.Controls.Add(safety);
+        y += 22;
+
+        // 5. Core Local AI Stack Card
         var lblCore = CreateSectionLabel("CORE LOCAL AI SUITE (AUTO-INSTALL, BRIDGE & HUBS)", 500);
         lblCore.Location = new Point(6, y);
         scroll.Controls.Add(lblCore);
@@ -304,6 +397,7 @@ public sealed partial class MainForm
     private async Task InstallOrUpdateStrataAsync()
     {
         if (_isBusy) return;
+        if (!RequireOnline("Strata download")) return;
         SetBusy(true, "Fetching latest Strata Desktop release…", indeterminate: true);
         try
         {
@@ -320,6 +414,7 @@ public sealed partial class MainForm
     private async Task InstallOrUpdateDshAsync()
     {
         if (_isBusy) return;
+        if (!RequireOnline("DeepSeek Harness download")) return;
         SetBusy(true, "Fetching latest DeepSeek Harness release…", indeterminate: true);
         try
         {
@@ -418,6 +513,7 @@ public sealed partial class MainForm
     private async Task RunUltimateAutoSetupAsync()
     {
         if (_isBusy) return;
+        if (!RequireOnline("Auto-Setup (downloads Strata, DSH and plugins)")) return;
 
         if (!ConfirmApplyAndRestart(
             "Run LIME Hub Auto-Setup",

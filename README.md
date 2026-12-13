@@ -27,6 +27,17 @@
 | **⚡ Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to see whether it makes your model **faster**, **slower**, or boosts reliability — plus VRAM & quality impact. Freely switch **`🚀 8GB Turbo`**, **`✦ Best for My PC`**, **`⚡ Max Speed`**, and **`Stock`** without greying out until you click **`✓ Apply & Save`**. |
 | **◉ Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 
+### New in this build
+
+- **Self-update** — LIME Hub checks its own GitHub releases at start, and the title-bar **↻** button checks again on every rescan. Press **Check & Update** on the Setup tab, or the **⬆ Update** button when it appears, to ask GitHub for the newest release. A newer build downloads the official release, replaces `LIME Hub.exe` and restarts the app automatically. On the current version it reports that LIME Hub is up to date.
+- **MCP Hub** — browse and search the official Model Context Protocol registry inside LIME Hub. Click a server for its full store page, then **Add to DeepSeek Harness**. Prerequisites (Node.js/npx or uv/uvx) install when you press **Apply & Save**.
+- **Store pages** — click any plugin, skill or MCP server to expand its full details inline with description, author, version, install source and tags. No extra window opens.
+- **Offline Mode** — one toggle on the Setup tab stops all LIME Hub internet access (release checks, auto-update, Plugin Hub, Skills Hub, MCP Hub) and disables network plugins: DSH Plugin Hub, DSH Pocket phone access and DSH Free Web Search. No DeepSeek account sign-in is needed in Offline Mode; only the local Strata bridge is used.
+- **Window controls** — borderless window supports resize from every edge, and the page re-lays out live while you drag. There is a maximize/restore button, double-click the title bar, and **F11** full screen (Esc to exit). The hidden non-client frame that caused a black strip at the top is gone.
+- **Full feature text** — the `?` feature popup now scrolls and sizes to the text, so no description is cut off.
+
+> ⚠ **Install everything at your own risk.** Plugins, skills and MCP servers come from third parties. LIME Hub does not verify or sandbox them and cannot protect you from malware. Only install content from authors you trust.
+
 ---
 
 ## 📸 Screenshots

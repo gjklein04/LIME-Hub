@@ -537,6 +537,18 @@ public sealed class DshMcpService
                 return new OperationResult(true, $"{cfg.DisplayName} HTTP endpoint ready.");
             }
 
+            if (NetworkGuard.OfflineMode)
+            {
+                string offlineCmd = Path.GetFileName((cfg.Command ?? "").Trim()).ToLowerInvariant();
+                bool needsDownload = offlineCmd is "npx" or "npx.cmd" or "node" or "node.exe"
+                    ? FindExecutableOnSystem("npx.cmd", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "npx.cmd")) is null
+                    : offlineCmd is "uvx" or "uvx.exe" or "uv" or "uv.exe" ? FindUvxExecutable() is null : false;
+
+                if (needsDownload)
+                    return new OperationResult(false,
+                        $"{cfg.DisplayName}: Offline Mode blocks runtime downloads. Install Node.js or uv first, or turn Offline Mode off.");
+            }
+
             string cmd = (cfg.Command ?? "").Trim();
             string cmdLower = Path.GetFileName(cmd).ToLowerInvariant();
             var installedNotes = new List<string>();
