@@ -338,7 +338,7 @@ public sealed partial class MainForm : Form
             Location = new Point(SidePad + 2, 710),
             Size = new Size(440, 20),
             RepoDisplayText = "github.com/gjklein04/LIME-Hub",
-            AppVersionText = "v1.0.5",
+            AppVersionText = "v1.0.6",
         };
         _devWatermark.Click += DevWatermark_Click;
         _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");
@@ -1236,13 +1236,13 @@ public sealed partial class MainForm : Form
         {
             var bullets = new List<string>
             {
-                "Blocks all outbound internet requests from LIME Hub (no online Plugin/Skills/MCP Hub browsing or GitHub update checks).",
+                "Pauses all outbound internet requests from LIME Hub (no online Plugin/Skills/MCP Hub browsing or GitHub update checks).",
                 "Disables internet/Wi-Fi plugins in DeepSeek Harness (Plugin Hub, Phone Access / Pocket, Free Web Search).",
-                "Runs fully local using Strata Desktop (127.0.0.1) — DeepSeek cloud sign-in is not required.",
+                "Does not modify DeepSeek account login or authentication — only disables LIME Hub online features and network plugins.",
                 "If DeepSeek Harness is currently running, it will be restarted so disabled network plugins take effect.",
             };
             bool confirmed = ConfirmApplyAndRestart(
-                "Enable True Offline Mode?",
+                "Enable Offline Mode?",
                 bullets,
                 affectsStrata: false,
                 affectsDsh: AppInstallerService.IsProcessRunning("DeepSeek Harness"),

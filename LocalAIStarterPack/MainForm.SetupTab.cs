@@ -73,7 +73,7 @@ public sealed partial class MainForm
             Size = new Size(w - 8, 52),
             Title = "Offline Mode — block all internet access",
             Subtitle = NetworkGuard.OfflineMode
-                ? "ON — no release checks, no hubs, no network plugins. DeepSeek sign-in is not required; local Strata models only."
+                ? "ON — pauses LIME Hub release checks, online hubs, and internet-using DSH plugins (Plugin Hub, Pocket, Free Web Search)."
                 : "OFF — LIME Hub may check releases and load online hubs; Wi-Fi plugins can connect.",
             BadgeText = NetworkGuard.OfflineMode ? "ON" : "OFF",
             BadgeTone = NetworkGuard.OfflineMode ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
