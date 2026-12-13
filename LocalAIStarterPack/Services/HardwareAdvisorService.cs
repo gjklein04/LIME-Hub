@@ -388,14 +388,14 @@ public static class HardwareAdvisorService
             ? $"RAM: {ram:0.#} GB detected (≥32 GB) → Enabling --ple-io ram to pin PLE n-gram tables in fast DDR RAM (eliminates SSD stalls)."
             : $"RAM: {ram:0.#} GB detected (<32 GB) → Keeping --ple-io mmap so Windows never triggers pagefile thrashing.");
         hw.Rationale.Add(hw.IsLowVramProfile
-            ? $"8 GB / Low-VRAM Turbo → 640 MiB VRAM reserve + Dynamic KV Grow + 4-bit MTP + Route Prior 1.5 + Tail Skip Rank {hw.RecommendedTailSkipRank} + Async Expert Prefetch + Main Engine Qwen4 (2–3× faster spill)."
+            ? $"Small Cards Auto-Optimize → 640 MiB VRAM reserve + Dynamic KV Grow + 4-bit MTP + Route Prior 1.5 + Tail Skip Rank {hw.RecommendedTailSkipRank} + Async Expert Prefetch + Main Engine Qwen4 (2–3× faster spill)."
             : (hw.RecommendRoutePrior
                 ? "VRAM ≤12 GB → Enabling STRATA_ROUTE_PRIOR=1.5 + Tail Skip Rank " + hw.RecommendedTailSkipRank + " to minimize CPU/GPU expert spills."
-                : $"VRAM ≥16 GB → Tail Skip Rank {hw.RecommendedTailSkipRank} + Async VRAM Swaps + Adaptive Fetch=2 + Dynamic KV Grow (STRATA_ROUTE_PRIOR off for max accuracy)."));
+                : "VRAM ≥16 GB → 100% lossless routing (Tail Skip & Route Prior off for max accuracy) + Async VRAM Swaps + Adaptive Fetch=2 + Dynamic KV Grow + GPU Vision."));
         if (vendor == GpuVendor.Nvidia && !hw.IsLowVramProfile)
-            hw.Rationale.Add("CUDA GPU (≥12 GB VRAM) → Enabling Inkling Pre-Alloc KV + 4-bit MTP projections + Coupled Draft Sampling.");
+            hw.Rationale.Add("CUDA GPU (≥12 GB VRAM) → Enabling Inkling Pre-Alloc KV + 4-bit MTP projections + Coupled Draft Sampling + synced user_args.");
         else if (vendor == GpuVendor.Nvidia)
-            hw.Rationale.Add("8 GB CUDA GPU → Disabling Inkling Full KV Pre-Alloc (prevents VRAM starvation) and enabling Inkling turbo-max + DFlash 2 + 4-bit MTP.");
+            hw.Rationale.Add("Small VRAM CUDA GPU → Disabling Inkling Full KV Pre-Alloc (prevents VRAM starvation) and enabling Inkling turbo-max + DFlash 2 + 4-bit MTP.");
         else if (hw.PrimaryGpu.IsRadeonR9700)
             hw.Rationale.Add("Supported HIP workstation GPU detected → Enabling STRATA_INK_FAST_KERNELS=1 fast HIP kernel pack.");
         hw.Rationale.Add("DeepSeek Harness Local AI Ready → Enabling Reasoning Loop Recovery, Auto-Close Stuck Thinking, Prevent Sleep, & Agent Compaction Cache.");
@@ -426,7 +426,7 @@ public static class HardwareAdvisorService
         };
         turbo.Gpus.Add(new GpuInfo
         {
-            Name = actual.PrimaryGpu.VramGb <= 9.0 ? actual.PrimaryGpu.Name : $"{actual.PrimaryGpu.Name} [8GB Turbo Profile]",
+            Name = actual.PrimaryGpu.VramGb <= 9.0 ? actual.PrimaryGpu.Name : $"{actual.PrimaryGpu.Name} [Small Cards Profile]",
             Vendor = actual.PrimaryGpu.Vendor == GpuVendor.Unknown ? GpuVendor.Nvidia : actual.PrimaryGpu.Vendor,
             VramGb = 8.0,
             DriverVersion = actual.PrimaryGpu.DriverVersion,
@@ -452,7 +452,8 @@ public static class HardwareAdvisorService
         // Core speed features matched to hardware
         SetIfSupported("speed_qwen4_on_main", true);
         SetIfSupported("speed_kva", true);
-        SetIfSupported("speed_tail_skip", true);
+        // Only enable lossy tail-skip on small/mid cards (<= 12 GB); high-VRAM GPUs keep 100% exact routing
+        SetIfSupported("speed_tail_skip", hw.PrimaryGpu.VramGb <= 12.5);
         next.TailSkipRank = hw.RecommendedTailSkipRank;
 
         SetIfSupported("speed_adapt_async", hw.PrimaryGpu.VramGb >= 6.0);

@@ -696,7 +696,7 @@ public sealed partial class MainForm : Form
             new("Run Stack Doctor (Health Check)", "Check Strata API, bridge YAML, MCP runtimes & plugin compat", "Action", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 0; await RunDoctorCheckAsync(); }),
             new("Launch Local AI Stack (Strata + DSH)", "Starts Strata, waits for API ready, then launches DeepSeek Harness", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
             new("Stage Lossless Fast Preset", "All lossless Strata speedups ON, zero routing approximation", "Preset", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyLosslessFastToActiveModelAsync(); }),
-            new("Stage 8GB Turbo Preset", "Tight 8 GB VRAM + 32 GB RAM Strata preset", "Preset", VectorIconKind.Rocket, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); }),
+            new("Stage Auto-Optimize for Small Cards", "Tight 6–8 GB VRAM Strata preset for small GPUs", "Preset", VectorIconKind.Rocket, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); }),
             new("Stage Best for My PC Preset", $"Hardware-tuned Strata preset for {_hardware.PrimaryGpu.Name}", "Preset", VectorIconKind.Sparkles, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); }),
             new("Customize LIME Style UI Theme", "Change accent color, wordmark or logo on standalone dsh-lime-style", "Theme", VectorIconKind.Blocks, () => OpenLimeThemeCustomizer()),
             new("Export Shareable Setup (.limeprofile.zip)", "Export plugins, scrubbed MCPs, Strata presets & skills for friends", "Share", VectorIconKind.Download, () => ExportProfileBundleWithUi()),
@@ -1087,7 +1087,10 @@ public sealed partial class MainForm : Form
         {
             var pl = _dshSnap.Plugins.FirstOrDefault(x => x.PackageName.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
             string name = pl?.DisplayName ?? kv.Key;
-            summary.Add($"DSH Plugin → {(kv.Value ? "Enable" : "Disable")} {name}");
+            string verb = kv.Value
+                ? (pl is { IsInstalled: false } ? "Install & Enable" : "Enable")
+                : "Disable";
+            summary.Add($"DSH Plugin → {verb} {name}");
         }
         foreach (var kv in _pendingMcpUpserts)
         {
@@ -1148,20 +1151,31 @@ public sealed partial class MainForm : Form
                 _pendingMcpRemovals.Clear();
             }
 
-            // 2. Apply staged DSH Plugin toggles + English cleanup
+            // 2. Apply staged DSH Plugin toggles (enabling an uninstalled plugin auto-installs it!)
             if (pluginsChanged)
             {
                 foreach (var kv in _pendingPluginToggles.ToList())
                 {
                     var pl = _dshSnap.Plugins.FirstOrDefault(x => x.PackageName.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
                     if (pl is null) continue;
-                    var res = _dshService.SetPluginEnabled(pl, _dshSnap, kv.Value);
+
+                    OperationResult res;
+                    if (kv.Value && !pl.IsInstalled)
+                    {
+                        _statusBanner.ShowMessage($"Installing & enabling {pl.DisplayName}…", AppleBadgeTone.Blue);
+                        res = await _dshService.InstallStarterPluginAsync(pl, _dshSnap, _prefs.PluginInstallSource, AppendLog);
+                    }
+                    else
+                    {
+                        res = _dshService.SetPluginEnabled(pl, _dshSnap, kv.Value);
+                    }
+
                     AppendLog($"[DSH Plugin] {res.Message}");
                     if (res.Success) results.Add($"{pl.DisplayName} {(kv.Value ? "ON" : "OFF")}");
                     else errors.Add(res.Message);
                 }
                 _pendingPluginToggles.Clear();
-                DshPluginService.EnforceEnglishAndCleanNonEnglishFiles(_dshSnap.ProfileDir, AppendLog);
+                DshPluginService.RepairLimeStyleComposerGlitch(_dshSnap.ProfileDir, AppendLog);
             }
 
             // 3. Apply staged Strata Tweaks (and hardware args if preset was staged!)
@@ -1987,7 +2001,7 @@ public sealed partial class MainForm : Form
             _btnBottomLeft1.Enabled = !_isBusy;
 
             _btnBottomLeft2.Visible = true;
-            _btnBottomLeft2.Text = _pluginsSubTabIndex == 1 ? "↻ Refresh Hub" : "Install All 14";
+            _btnBottomLeft2.Text = _pluginsSubTabIndex == 1 ? "↻ Refresh Hub" : "✦ Enable All";
             _btnBottomLeft2.Variant = _pluginsSubTabIndex == 1 ? AppleButtonVariant.Secondary : AppleButtonVariant.Success;
             _btnBottomLeft2.Enabled = !_isBusy && (_pluginsSubTabIndex == 1 || _dshSnap.IsDshInstalled);
 
@@ -2043,7 +2057,7 @@ public sealed partial class MainForm : Form
             _btnBottomLeft1.Enabled = !_isBusy;
 
             _btnBottomLeft2.Visible = true;
-            _btnBottomLeft2.Text = "🚀 Apply 8GB Turbo";
+            _btnBottomLeft2.Text = "🚀 Small Cards";
             _btnBottomLeft2.Variant = AppleButtonVariant.Success;
             _btnBottomLeft2.Enabled = !_isBusy;
 
@@ -2120,7 +2134,7 @@ public sealed partial class MainForm : Form
                 break;
             case 1:
                 if (_pluginsSubTabIndex == 1) await EnsurePluginHubLoadedAsync(forceRefresh: true);
-                else await InstallAllStarterPluginsAsync();
+                else StageEnableAllStarterPlugins(enable: true);
                 break;
             case 2:
                 _skillsSubTabIndex = 1;

@@ -220,12 +220,12 @@ public sealed partial class MainForm
         y += 28;
 
         // VODKA-style sleek horizontal segmented preset pill row (LIME Green active pill!)
-        string[] presetLabels = ["Lossless Fast", "Best for My PC", "8GB Turbo", "Max Speed", "Stock"];
+        string[] presetLabels = ["Lossless Fast", "Best for My PC", "Small Cards", "Max Speed", "Stock"];
         int selectedPresetIdx = _pendingStrataPresetName switch
         {
             "Lossless Fast" => 0,
             "Best for My PC" => 1,
-            "8GB Turbo" => 2,
+            "Small Cards" => 2,
             "Max Speed" => 3,
             "Stock" => 4,
             _ => activeSpeed == 0 ? 4 : -1,
@@ -292,11 +292,11 @@ public sealed partial class MainForm
                 using var bf = AppleTheme.MakeFont(7.8f, FontStyle.Bold);
                 using var sf = AppleTheme.MakeFont(7.5f, FontStyle.Regular);
                 TextRenderer.DrawText(g,
-                    $"High-VRAM Guardrail: Your GPU has {_hardware.PrimaryGpu.VramGb:0.#} GB VRAM (8GB Turbo is built for 8 GB cards)",
+                    $"High-VRAM Guardrail: Your GPU has {_hardware.PrimaryGpu.VramGb:0.#} GB VRAM (Small Cards preset is built for 6–8 GB GPUs)",
                     bf, new Rectangle(34, 5, w - 46, 17), pal.Orange,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 TextRenderer.DrawText(g,
-                    "8GB Turbo caps GPU KV residency at 8,192 tokens & adds routing bias — Lossless Fast or Best for My PC is faster & more accurate on this GPU.",
+                    "Small Cards caps GPU KV residency at 8,192 tokens & adds routing bias — Lossless Fast or Best for My PC is faster & more accurate on this GPU.",
                     sf, new Rectangle(34, 23, w - 46, 17), pal.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
@@ -1192,18 +1192,18 @@ public sealed partial class MainForm
         var model = _activeModel;
         if (_isBusy || model is null) return Task.CompletedTask;
 
-        // Instant in-memory switch — users can freely click 8GB Turbo / Best for My PC / Max Speed / Stock without greying out!
+        // Instant in-memory switch — users can freely click Small Cards / Best for My PC / Max Speed / Stock without greying out!
         _showHighVram8GbNotice = use8GbTurbo && _hardware.PrimaryGpu.VramGb >= 15.0;
         var profile = use8GbTurbo ? HardwareAdvisorService.BuildLowVram8GbProfile(_hardware) : _hardware;
         _pendingStrataHwProfile = profile;
-        _pendingStrataPresetName = use8GbTurbo ? "8GB Turbo" : "Best for My PC";
+        _pendingStrataPresetName = use8GbTurbo ? "Small Cards" : "Best for My PC";
         _workingState = HardwareAdvisorService.BuildOptimalTweakState(_strataService, model, profile, _workingState);
 
         if (model.IsVirtualCatalogProfile && model.Family == StrataModelFamily.Qwen4Strata)
             model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
 
         string label = use8GbTurbo
-            ? "Staged 8GB Turbo (640 MiB reserve, int8 KV 8192, Route Prior 1.5, Tail Skip 5)"
+            ? "Staged Auto-Optimize for Small Cards (640 MiB reserve, int8 KV 8192, Route Prior, Tail Skip 5)"
             : $"Staged Best for My PC ({profile.PrimaryGpu.Name}, {profile.RecommendedVramReserveMib} MiB reserve)";
         return CommitStrataWorkingStateAsync(label);
     }

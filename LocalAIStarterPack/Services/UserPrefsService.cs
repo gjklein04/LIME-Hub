@@ -30,10 +30,16 @@ public sealed class AppProfileSettings
 {
     public Dictionary<string, string> StrataModelConfigs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> EnabledPluginPackages { get; set; } = [];
+    public string DshAgentPreset { get; set; } = "qwen38"; // "qwen38" | "minimal"
 
     public AppProfileSettings Clone()
     {
-        var copy = new AppProfileSettings();
+        var copy = new AppProfileSettings
+        {
+            DshAgentPreset = DshAgentPreset,
+            EnabledPluginPackages = EnabledPluginPackages.ToList(),
+        };
         foreach (var kv in StrataModelConfigs)
             copy.StrataModelConfigs[kv.Key] = kv.Value;
         foreach (var kv in SavedCatalogPresets)
@@ -144,10 +150,13 @@ public static class UserPrefsService
                 profile.StrataModelConfigs = new Dictionary<string, string>(profile.StrataModelConfigs, StringComparer.OrdinalIgnoreCase);
                 profile.SavedCatalogPresets ??= new Dictionary<string, ModelTweakState>(StringComparer.OrdinalIgnoreCase);
                 profile.SavedCatalogPresets = new Dictionary<string, ModelTweakState>(profile.SavedCatalogPresets, StringComparer.OrdinalIgnoreCase);
+                profile.EnabledPluginPackages ??= [];
+                if (string.IsNullOrWhiteSpace(profile.DshAgentPreset))
+                    profile.DshAgentPreset = "qwen38";
             }
-            // Ship with a single default profile ("desktop") and System Default language unless customized.
+            // Ship with Default & Max Speed built-in profiles (+ any custom profiles user creates on Setup).
             loaded.PreferredDshProfile = "desktop";
-            if (!string.Equals(loaded.ActiveSetupProfile, "max-speed", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(loaded.ActiveSetupProfile))
                 loaded.ActiveSetupProfile = "default";
             loaded.PreferredLanguage = LocalizationService.NormalizeCode(loaded.PreferredLanguage);
             if (string.IsNullOrWhiteSpace(loaded.PluginInstallSource))

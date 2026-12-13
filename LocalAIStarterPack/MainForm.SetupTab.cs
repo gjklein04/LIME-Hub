@@ -72,42 +72,94 @@ public sealed partial class MainForm
         scroll.Controls.Add(_setupHeroMetrics);
         y = _setupHeroMetrics.Bottom + 16;
 
-        // 2. Built-in Profile Selector (ONLY on Setup tab: Default vs Max Speed)
-        bool isMaxSpeedProfile = string.Equals(_prefs.ActiveSetupProfile, "max-speed", StringComparison.OrdinalIgnoreCase);
+        // 2. Profile Selector & Creator (ONLY on Setup tab: Default, Max Speed + user-created custom profiles)
+        string activeProf = string.IsNullOrWhiteSpace(_prefs.ActiveSetupProfile) ? "default" : _prefs.ActiveSetupProfile;
+        bool isBuiltIn = activeProf.Equals("default", StringComparison.OrdinalIgnoreCase) ||
+                         activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase);
+
+        var profileOptions = new List<(string Value, string Display)>
+        {
+            ("default", "Default"),
+            ("max-speed", "Max Speed"),
+        };
+        foreach (var key in _prefs.AppProfiles.Keys
+            .Where(k => !k.Equals("default", StringComparison.OrdinalIgnoreCase) &&
+                        !k.Equals("max-speed", StringComparison.OrdinalIgnoreCase) &&
+                        !k.Equals("desktop", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+        {
+            profileOptions.Add((key, key));
+        }
+
         var profileCard = new AppleCardPanel
         {
             Location = new Point(0, y),
             Size = new Size(w, 60),
             DrawRowDividers = false,
         };
-        var pillProfileMode = new LimePillGroupControl
+
+        int rightCursor = w - 14;
+        if (!isBuiltIn)
         {
-            Items = ["Default", "Max Speed"],
-            SelectedIndex = isMaxSpeedProfile ? 1 : 0,
-            Size = new Size(216, 32),
-            Location = new Point(w - 230, 14),
+            var btnDelProfile = new AppleButton
+            {
+                Text = "✕",
+                Variant = AppleButtonVariant.Danger,
+                CornerRadius = 8f,
+                FontSizePt = 8.4f,
+                Size = new Size(30, 28),
+                Location = new Point(rightCursor - 30, 16),
+                Enabled = !_isBusy,
+            };
+            btnDelProfile.Click += (_, _) => DeleteCustomSetupProfile(activeProf);
+            profileCard.Controls.Add(btnDelProfile);
+            rightCursor = btnDelProfile.Left - 6;
+        }
+
+        var btnNewSetupProfile = new AppleButton
+        {
+            Text = "+ New Profile",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 8.5f,
+            FontSizePt = 8.0f,
+            Size = new Size(106, 28),
+            Location = new Point(rightCursor - 106, 16),
             Enabled = !_isBusy,
         };
-        pillProfileMode.ItemClicked += async (_, idx) =>
+        btnNewSetupProfile.Click += (_, _) => OpenCreateCustomSetupProfileDialog();
+        profileCard.Controls.Add(btnNewSetupProfile);
+        rightCursor = btnNewSetupProfile.Left - 8;
+
+        var pillSetupProfile = new AppleOptionPill
         {
-            bool wantMax = idx == 1;
-            if (wantMax == isMaxSpeedProfile) return;
-            await SwitchBuiltInSetupProfileAsync(wantMax);
+            LabelPrefix = "Profile",
+            SelectedValue = activeProf,
+            Options = profileOptions.ToArray(),
+            Enabled = !_isBusy,
         };
-        profileCard.Controls.Add(pillProfileMode);
+        pillSetupProfile.Location = new Point(rightCursor - pillSetupProfile.Width, 17);
+        pillSetupProfile.ValueSelected += async (_, val) =>
+        {
+            if (val.Equals(activeProf, StringComparison.OrdinalIgnoreCase)) return;
+            await SwitchSetupProfileByKeyAsync(val);
+        };
+        profileCard.Controls.Add(pillSetupProfile);
+
         profileCard.Paint += (_, e) =>
         {
             var g = e.Graphics;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             var p = AppleTheme.Current;
-            int maxW = Math.Max(140, pillProfileMode.Left - 24);
+            int maxW = Math.Max(140, pillSetupProfile.Left - 24);
             using var tf = AppleTheme.MakeFont(9.4f, FontStyle.Bold);
             using var sf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
             TextRenderer.DrawText(g, "Profile", tf, new Rectangle(16, 9, maxW, 20), p.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            string desc = isMaxSpeedProfile
-                ? "Max Speed — Strata Max Speed ON, token-slowing DSH plugins disabled."
-                : "Default — All shipped plugins enabled with your saved Strata settings.";
+            string desc = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
+                ? "Max Speed — Strata Max Speed, DSH Minimal context & speed-safe plugins only."
+                : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase)
+                    ? "Default — All shipped plugins + Qwen38 context preset & saved Strata settings."
+                    : $"Custom profile '{activeProf}' — stores its own Strata tweaks, plugins & DSH context.");
             TextRenderer.DrawText(g, desc, sf, new Rectangle(16, 31, maxW, 18), p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
@@ -310,14 +362,14 @@ public sealed partial class MainForm
             Size = new Size(w, rowH),
             Glyph = "✦",
             GlyphColor = AppleTheme.Current.Orange,
-            Title = "DSH Starter Pack (14) & Live Plugin Hub",
-            Subtitle = "LIME Style UI, Better Sidebar, Free Search, Ops, Hub, Pocket, Qwen QoL, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
+            Title = $"DSH Starter Pack ({_dshSnap.TotalStarterCount}) & Live Plugin Hub",
+            Subtitle = "LIME Style UI, Save Token, Context, Qwen QoL, Ops, Better Sidebar, Free Search, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
             BadgeText = $"{_dshSnap.InstalledStarterCount} / {_dshSnap.TotalStarterCount} Active",
             BadgeTone = allPluginsInstalled ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
             ShowBadgeDot = true,
         };
         rowPack.ConfigureButtons(
-            primaryText: allPluginsInstalled ? "Plugin Hub" : "Install All 14",
+            primaryText: allPluginsInstalled ? "Plugin Hub" : "Enable All",
             primaryVariant: allPluginsInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
             primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
             secondaryText: "Manage",
@@ -364,7 +416,7 @@ public sealed partial class MainForm
         y = coreCard.Bottom + 14;
 
         // 3. Smart Strata Hardware Auto-Optimizer Card
-        var lblOpt = CreateSectionLabel("SMART STRATA HARDWARE AUTO-OPTIMIZER", 360);
+        var lblOpt = CreateSectionLabel("SMART STRATA HARDWARE AUTO-OPTIMIZER", Math.Max(220, w - 406));
         lblOpt.Location = new Point(6, y);
         scroll.Controls.Add(lblOpt);
 
@@ -383,12 +435,12 @@ public sealed partial class MainForm
 
         var btn8GbTurbo = new AppleButton
         {
-            Text = "🚀 8GB VRAM Turbo",
+            Text = "🚀 Auto-Optimize for Small Cards",
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 7f,
             FontSizePt = 7.9f,
-            Size = new Size(134, 24),
-            Location = new Point(btnOptimizeNow.Left - 142, y - 3),
+            Size = new Size(210, 24),
+            Location = new Point(btnOptimizeNow.Left - 216, y - 3),
             Enabled = !_isBusy,
         };
         btn8GbTurbo.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
@@ -704,7 +756,7 @@ public sealed partial class MainForm
     {
         if (_isBusy) return;
         var profile = use8GbTurbo ? HardwareAdvisorService.BuildLowVram8GbProfile(_hardware) : _hardware;
-        string label = use8GbTurbo ? "8 GB VRAM + 32 GB RAM Turbo" : profile.PrimaryGpu.Name;
+        string label = use8GbTurbo ? "Auto-Optimize for Small Cards (6–8 GB VRAM)" : profile.PrimaryGpu.Name;
 
         if (!ConfirmApplyAndRestart(
             $"Apply {label} to Strata",
@@ -925,67 +977,190 @@ public sealed partial class MainForm
         }
     }
 
-    // Plugins that stay enabled in Max Speed because they add zero prompt/tool/hook latency.
-    private static readonly HashSet<string> ZeroOverheadSpeedPlugins = new(StringComparer.OrdinalIgnoreCase)
+    // Plugins that speed up sessions or add zero prompt/tool/hook token overhead in Max Speed:
+    private static readonly HashSet<string> SpeedSafeAndAcceleratorPlugins = new(StringComparer.OrdinalIgnoreCase)
     {
-        "dsh-lime-style",
+        "dsh-lime-style",        // Pure CSS UI skin (0 token overhead)
+        "dsh-plugin-save-token", // Reversible tool-output compressor (cuts prompt tokens & speeds up TTFT)
+        "dsh-ops",               // Rust-powered fast file search/read & shell tools
+        "dsh-context",           // Context insight & /context pruning to keep KV cache slim
     };
 
-    private async Task SwitchBuiltInSetupProfileAsync(bool enableMaxSpeed)
+    private void SaveCurrentStateIntoProfile(string profileKey)
+    {
+        CaptureCurrentAppProfileSettings(profileKey);
+        var snap = GetOrCreateAppProfileSettings(profileKey);
+        snap.EnabledPluginPackages = _dshSnap.Plugins
+            .Where(p => p.IsInstalled && p.IsEnabled && p.Kind != DshPluginKind.NativeFastsh)
+            .Select(p => p.PackageName)
+            .ToList();
+        snap.DshAgentPreset = profileKey.Equals("max-speed", StringComparison.OrdinalIgnoreCase) ? "minimal" : "qwen38";
+        UserPrefsService.Save(_prefs);
+    }
+
+    private void OpenCreateCustomSetupProfileDialog()
+    {
+        if (_isBusy) return;
+        using var dlg = new Form
+        {
+            Text = "Create Profile",
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false,
+            Size = new Size(420, 178),
+            BackColor = AppleTheme.Current.WindowBackground,
+            KeyPreview = true,
+        };
+        var p = AppleTheme.Current;
+        dlg.HandleCreated += (_, _) => DwmHelper.ApplyModernBorderWindow(dlg.Handle, p.IsDark, p.WindowBorder);
+        dlg.Paint += (_, e) =>
+        {
+            using var pen = new Pen(p.WindowBorder, 1f);
+            e.Graphics.DrawRectangle(pen, 0, 0, dlg.Width - 1, dlg.Height - 1);
+            using var tf = AppleTheme.MakeFont(11.0f, FontStyle.Bold);
+            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+            TextRenderer.DrawText(e.Graphics, "Create Custom Profile", tf, new Rectangle(20, 16, 380, 24), p.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(e.Graphics, "Clones your current Strata settings, enabled plugins & DSH context preset.", sf, new Rectangle(20, 42, 380, 18), p.TextSecondary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        };
+
+        var wrap = new AppleRoundedInputPanel { Location = new Point(20, 72), Size = new Size(380, 32), CornerRadius = 9f, FillColor = p.CardBackground };
+        var tb = new TextBox { Location = new Point(11, 7), Size = new Size(358, 20), Font = AppleTheme.MakeFont(9.0f), PlaceholderText = "e.g. Coding, Game Dev, Ultra Quality…" };
+        wrap.AttachTextBox(tb);
+        dlg.Controls.Add(wrap);
+
+        var btnCancel = new AppleButton { Text = "Cancel", Variant = AppleButtonVariant.Secondary, CornerRadius = 8f, Size = new Size(92, 32), Location = new Point(204, 124) };
+        btnCancel.Click += (_, _) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+        var btnCreate = new AppleButton { Text = "Create", Variant = AppleButtonVariant.Primary, CornerRadius = 8f, Size = new Size(98, 32), Location = new Point(302, 124) };
+        btnCreate.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(tb.Text)) return;
+            dlg.DialogResult = DialogResult.OK;
+            dlg.Close();
+        };
+        dlg.KeyDown += (_, ke) =>
+        {
+            if (ke.KeyCode == Keys.Escape) { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); }
+            else if (ke.KeyCode == Keys.Enter && !string.IsNullOrWhiteSpace(tb.Text)) { dlg.DialogResult = DialogResult.OK; dlg.Close(); }
+        };
+        dlg.Controls.Add(btnCancel);
+        dlg.Controls.Add(btnCreate);
+
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        string cleanName = tb.Text.Trim();
+        if (cleanName.Equals("default", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Equals("max-speed", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Equals("max speed", StringComparison.OrdinalIgnoreCase))
+        {
+            _statusBanner.ShowMessage("Choose a custom name other than Default or Max Speed.", AppleBadgeTone.Orange);
+            return;
+        }
+
+        // Snapshot current active profile first, then clone into the new named profile
+        SaveCurrentStateIntoProfile(_prefs.ActiveSetupProfile);
+        SaveCurrentStateIntoProfile(cleanName);
+        _prefs.ActiveSetupProfile = cleanName;
+        UserPrefsService.Save(_prefs);
+        RebuildActiveMainTab();
+        _statusBanner.ShowMessage($"Created and activated profile '{cleanName}'.", AppleBadgeTone.Green);
+    }
+
+    private void DeleteCustomSetupProfile(string profileName)
+    {
+        if (_isBusy) return;
+        if (profileName.Equals("default", StringComparison.OrdinalIgnoreCase) ||
+            profileName.Equals("max-speed", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _prefs.AppProfiles.Remove(profileName);
+        _prefs.ActiveSetupProfile = "default";
+        UserPrefsService.Save(_prefs);
+        RebuildActiveMainTab();
+        _statusBanner.ShowMessage($"Deleted custom profile '{profileName}' and returned to Default.", AppleBadgeTone.Blue);
+    }
+
+    private async Task SwitchSetupProfileByKeyAsync(string targetKey)
     {
         if (_isBusy) return;
 
-        string targetName = enableMaxSpeed ? "Max Speed" : "Default";
+        bool isMaxSpeed = targetKey.Equals("max-speed", StringComparison.OrdinalIgnoreCase);
+        bool isDefault = targetKey.Equals("default", StringComparison.OrdinalIgnoreCase);
+        string targetDisplay = isMaxSpeed ? "Max Speed" : (isDefault ? "Default" : targetKey);
+
         var dshBundles = _dshSnap.Plugins
             .Where(p => p.IsInstalled && p.Kind != DshPluginKind.NativeFastsh)
             .ToList();
 
-        var toDisable = enableMaxSpeed
-            ? dshBundles.Where(p => p.IsEnabled && !ZeroOverheadSpeedPlugins.Contains(p.PackageName)).ToList()
-            : [];
-        var toEnable = !enableMaxSpeed
-            ? dshBundles.Where(p => !p.IsEnabled).ToList()
-            : [];
+        List<DshPluginItemState> toDisable;
+        List<DshPluginItemState> toEnable;
+        string targetDshPreset;
 
-        var summary = new List<string>();
-        if (enableMaxSpeed)
+        if (isMaxSpeed)
         {
-            summary.Add($"Strata → Enable Max Speed tweaks across {_strataSnap.Models.Count} installed model(s)");
-            summary.Add(toDisable.Count > 0
-                ? $"DeepSeek Harness → Disable {toDisable.Count} plugin(s) that add prompt/tool/hook overhead (keeps LIME Style UI)"
-                : "DeepSeek Harness → Token-slowing plugins already disabled");
+            toDisable = dshBundles.Where(p => p.IsEnabled && !SpeedSafeAndAcceleratorPlugins.Contains(p.PackageName)).ToList();
+            toEnable = dshBundles.Where(p => !p.IsEnabled && SpeedSafeAndAcceleratorPlugins.Contains(p.PackageName)).ToList();
+            targetDshPreset = "minimal";
+        }
+        else if (isDefault)
+        {
+            toDisable = [];
+            toEnable = dshBundles.Where(p => !p.IsEnabled).ToList();
+            targetDshPreset = "qwen38";
         }
         else
         {
+            _prefs.AppProfiles.TryGetValue(targetKey, out var customSnap);
+            var desired = new HashSet<string>(customSnap?.EnabledPluginPackages ?? [], StringComparer.OrdinalIgnoreCase);
+            toDisable = customSnap is not null && customSnap.EnabledPluginPackages.Count > 0
+                ? dshBundles.Where(p => p.IsEnabled && !desired.Contains(p.PackageName)).ToList()
+                : [];
+            toEnable = customSnap is not null && customSnap.EnabledPluginPackages.Count > 0
+                ? dshBundles.Where(p => !p.IsEnabled && desired.Contains(p.PackageName)).ToList()
+                : [];
+            targetDshPreset = string.IsNullOrWhiteSpace(customSnap?.DshAgentPreset) ? "qwen38" : customSnap.DshAgentPreset;
+        }
+
+        var summary = new List<string>();
+        if (isMaxSpeed)
+        {
+            summary.Add($"Strata → Enable Max Speed tweaks across {_strataSnap.Models.Count} installed model(s)");
+            summary.Add("DeepSeek Harness → Switch default context preset to 'minimal'");
+            summary.Add(toDisable.Count > 0
+                ? $"Plugins → Disable {toDisable.Count} token-slowing plugin(s); keep LIME Style, Save Token, Ops & Context"
+                : "Plugins → Speed-safe plugins active");
+        }
+        else if (isDefault)
+        {
             summary.Add("Strata → Restore saved Default model settings");
+            summary.Add("DeepSeek Harness → Keep Qwen38 plugin enabled & set default context preset to 'qwen38'");
             summary.Add(toEnable.Count > 0
-                ? $"DeepSeek Harness → Re-enable all {toEnable.Count} shipped plugin(s)"
-                : "DeepSeek Harness → All shipped plugins already enabled");
+                ? $"Plugins → Enable all {toEnable.Count} shipped starter plugin(s)"
+                : "Plugins → All shipped plugins already enabled");
+        }
+        else
+        {
+            summary.Add($"Strata → Restore saved settings for custom profile '{targetDisplay}'");
+            summary.Add($"DeepSeek Harness → Set context preset to '{targetDshPreset}' & apply saved plugin list");
         }
 
         if (!ConfirmApplyAndRestart(
-            $"Switch to {targetName} Profile",
+            $"Switch to {targetDisplay} Profile",
             summary,
             affectsStrata: _strataSnap.Models.Count > 0,
-            affectsDsh: toDisable.Count > 0 || toEnable.Count > 0,
-            confirmButtonText: $"Apply {targetName}"))
+            affectsDsh: true,
+            confirmButtonText: $"Apply {targetDisplay}"))
         {
             RebuildActiveMainTab();
             return;
         }
 
-        SetBusy(true, $"Applying {targetName} profile…", indeterminate: true);
+        SetBusy(true, $"Applying {targetDisplay} profile…", indeterminate: true);
         try
         {
-            if (enableMaxSpeed)
-            {
-                // Snapshot Default Strata configs before overwriting with Max Speed so Default restores cleanly!
-                if (!string.Equals(_prefs.ActiveSetupProfile, "max-speed", StringComparison.OrdinalIgnoreCase))
-                {
-                    CaptureCurrentAppProfileSettings("default");
-                    UserPrefsService.Save(_prefs);
-                }
+            // Snapshot current active profile before switching away
+            SaveCurrentStateIntoProfile(_prefs.ActiveSetupProfile);
 
+            if (isMaxSpeed)
+            {
                 // 1. Apply Max Speed tweaks to every installed Strata model
                 foreach (var model in _strataSnap.Models)
                 {
@@ -999,45 +1174,43 @@ public sealed partial class MainForm
                     var twRes = _strataService.ApplyTweakState(model, maxState, _strataSnap);
                     AppendLog($"[Max Speed Profile] {twRes.Message}");
                 }
-
-                // 2. Disable all DSH plugins that add prompt/tool/hook token overhead
-                foreach (var pl in toDisable)
-                {
-                    var res = _dshService.SetPluginEnabled(pl, _dshSnap, enabled: false);
-                    AppendLog($"[Max Speed Profile] {res.Message}");
-                }
-
-                _prefs.ActiveSetupProfile = "max-speed";
-                UserPrefsService.Save(_prefs);
             }
-            else
+            else if (_prefs.AppProfiles.TryGetValue(targetKey, out var savedSnap) && savedSnap.StrataModelConfigs.Count > 0)
             {
-                // 1. Restore saved Default Strata model snapshots if available
-                if (_prefs.AppProfiles.TryGetValue("default", out var defaultSnap) && defaultSnap.StrataModelConfigs.Count > 0)
+                foreach (var model in _strataSnap.Models)
                 {
-                    foreach (var model in _strataSnap.Models)
+                    var full = Path.GetFullPath(model.FilePath);
+                    if (savedSnap.StrataModelConfigs.TryGetValue(full, out var rawJson))
                     {
-                        var full = Path.GetFullPath(model.FilePath);
-                        if (defaultSnap.StrataModelConfigs.TryGetValue(full, out var rawJson))
-                        {
-                            var res = _strataService.ApplyProfileConfigSnapshot(model, rawJson);
-                            AppendLog($"[Default Profile] {res.Message}");
-                        }
+                        var res = _strataService.ApplyProfileConfigSnapshot(model, rawJson);
+                        AppendLog($"[{targetDisplay} Profile] {res.Message}");
                     }
                 }
-
-                // 2. Re-enable all shipped starter plugins
-                foreach (var pl in toEnable)
-                {
-                    var res = _dshService.SetPluginEnabled(pl, _dshSnap, enabled: true);
-                    AppendLog($"[Default Profile] {res.Message}");
-                }
-
-                _prefs.ActiveSetupProfile = "default";
-                UserPrefsService.Save(_prefs);
             }
 
-            // 3. Restart running apps cleanly so new speed & plugin states take effect
+            // 2. Apply plugin enable/disable states
+            foreach (var pl in toDisable)
+            {
+                var res = _dshService.SetPluginEnabled(pl, _dshSnap, enabled: false);
+                AppendLog($"[{targetDisplay} Profile] {res.Message}");
+            }
+            foreach (var pl in toEnable)
+            {
+                var res = _dshService.SetPluginEnabled(pl, _dshSnap, enabled: true);
+                AppendLog($"[{targetDisplay} Profile] {res.Message}");
+            }
+
+            // 3. Apply DSH default context preset ("minimal" for Max Speed, "qwen38" for Default) & repair LIME Style composer
+            if (!string.IsNullOrWhiteSpace(_dshSnap.ProfileDir))
+            {
+                DshPluginService.SetDshAgentPresetDefault(_dshSnap.ProfileDir, targetDshPreset, AppendLog);
+                DshPluginService.RepairLimeStyleComposerGlitch(_dshSnap.ProfileDir, AppendLog);
+            }
+
+            _prefs.ActiveSetupProfile = targetKey;
+            UserPrefsService.Save(_prefs);
+
+            // 4. Restart running apps cleanly
             if (_strataSnap.Models.Count > 0 && AppInstallerService.IsProcessRunning("strata-desktop"))
             {
                 _statusBanner.ShowMessage("Restarting Strata Desktop…", AppleBadgeTone.Blue);
@@ -1045,7 +1218,7 @@ public sealed partial class MainForm
                 AppendLog($"[Profile] {sr.Message}");
             }
 
-            if ((toDisable.Count > 0 || toEnable.Count > 0) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+            if (AppInstallerService.IsProcessRunning("DeepSeek Harness"))
             {
                 _statusBanner.ShowMessage("Restarting DeepSeek Harness…", AppleBadgeTone.Blue);
                 var dr = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
@@ -1057,9 +1230,11 @@ public sealed partial class MainForm
             _pendingStrataPresetName = null;
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(
-                enableMaxSpeed
-                    ? $"Max Speed active — Strata Max Speed ON, {toDisable.Count} token-slowing plugin(s) disabled."
-                    : $"Default active — all shipped plugins enabled & Default Strata settings restored.",
+                isMaxSpeed
+                    ? $"Max Speed active — Strata Max Speed, DSH 'minimal' context & {toDisable.Count} slow plugin(s) off."
+                    : (isDefault
+                        ? $"Default active — Qwen38 context + all shipped plugins enabled & Default Strata restored."
+                        : $"Switched to custom profile '{targetDisplay}'."),
                 AppleBadgeTone.Green);
         }
         finally

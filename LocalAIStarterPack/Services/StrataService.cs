@@ -2272,7 +2272,8 @@ public sealed class StrataService
                 }
             }
 
-            // Apply VRAM reserve & int8 KV + KV resident window for strata.exe / q4_lite models
+            // Apply VRAM reserve, worker threads, int8 KV, and KV resident window to BOTH args and user_args
+            // so stale small-card flags (e.g. --kv-resident 8192) never silently override Auto-Optimize on launch!
             bool runsMainOrQ4 = model.RunsOnMainStrataExe || model.Family == StrataModelFamily.Qwen4Strata || optimalState.GetFlag("speed_qwen4_on_main");
             if (runsMainOrQ4)
             {
@@ -2280,21 +2281,17 @@ public sealed class StrataService
                 root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
                 root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
 
-                if (HasAnyFlag(args, "--pool-workers") || hw.IsLowVramProfile || model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift)
-                    UpsertFlag("--pool-workers", hw.RecommendedPoolWorkers.ToString(), alsoInUserArgs: hw.IsLowVramProfile);
+                UpsertFlag("--pool-workers", hw.RecommendedPoolWorkers.ToString(), alsoInUserArgs: true);
+                UpsertFlag("--kv", "int8", alsoInUserArgs: true);
+                UpsertFlag("--kv-resident", hw.RecommendedKvResident.ToString(), alsoInUserArgs: true);
 
-                if (HasAnyFlag(args, "--kv") || hw.IsLowVramProfile)
-                    UpsertFlag("--kv", "int8", alsoInUserArgs: hw.IsLowVramProfile);
-
-                if (HasAnyFlag(args, "--kv-resident") || hw.IsLowVramProfile)
-                    UpsertFlag("--kv-resident", hw.RecommendedKvResident.ToString(), alsoInUserArgs: hw.IsLowVramProfile);
-
+                // Clean any stale --max-context from user_args and apply hardware-appropriate context ceiling
+                userArgs = StripFlags(userArgs, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--max-context" });
                 if (HasAnyFlag(args, "--max-context") || hw.IsLowVramProfile)
                 {
-                    // Cap context to hardware-recommended ceiling (keep lower if model config explicitly uses smaller)
                     var existingCtxStr = GetFlagValue(args, "--max-context");
                     int targetCtx = hw.RecommendedMaxContext;
-                    if (int.TryParse(existingCtxStr, out int curCtx) && curCtx > 0 && curCtx < targetCtx)
+                    if (!hw.IsLowVramProfile && int.TryParse(existingCtxStr, out int curCtx) && curCtx > 0 && curCtx < targetCtx)
                         targetCtx = curCtx;
                     UpsertFlag("--max-context", targetCtx.ToString(), alsoInUserArgs: false);
                 }
@@ -2303,6 +2300,18 @@ public sealed class StrataService
             {
                 root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
                 root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
+                if (HasAnyFlag(args, "--vram-experts-gb"))
+                {
+                    double expertsGb = Math.Round(Math.Clamp(hw.PrimaryGpu.VramGb - 2.6, 3.5, 20.0), 2);
+                    UpsertFlag("--vram-experts-gb", expertsGb.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), alsoInUserArgs: false);
+                }
+            }
+
+            // Tune vision sidecar threads & GPU offload based on VRAM headroom
+            if (root["vision"] is JsonObject visionObj)
+            {
+                visionObj["threads"] = hw.RecommendedPoolWorkers;
+                visionObj["gpu"] = hw.PrimaryGpu.VramGb >= 20.0 && !hw.IsLowVramProfile;
             }
 
             root["ui_resource_profile"] = hw.RecommendedResourceProfile;
@@ -2318,7 +2327,7 @@ public sealed class StrataService
             File.Move(tmpPath, model.FilePath, overwrite: true);
 
             int activeCount = CountActiveSupportedFeatures(model, optimalState);
-            return new OperationResult(true, $"Auto-optimized {model.DisplayName} for {hw.PrimaryGpu.Name} ({activeCount} tweaks, {hw.RecommendedVramReserveMib} MiB reserve).");
+            return new OperationResult(true, $"Auto-optimized {model.DisplayName} ({activeCount} tweaks, {hw.RecommendedPoolWorkers} workers, {hw.RecommendedKvResident:N0} KV, {hw.RecommendedVramReserveMib} MiB reserve).");
         }
         catch (Exception ex)
         {

@@ -1716,15 +1716,20 @@ public sealed class ApplePluginRow : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowBadgeDot { get; set; }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool ShowSelectionCheckbox { get; set; }
+
     public void ConfigureControls(bool showToggle, bool toggleOn, string actionText, AppleButtonVariant actionVariant, bool busy)
     {
         _toggle.Visible = showToggle;
         _toggle.SetCheckedImmediate(toggleOn);
         _toggle.Enabled = !busy;
 
-        _btnAction.Text = actionText;
+        bool hasAction = !string.IsNullOrEmpty(actionText);
+        _btnAction.Visible = hasAction;
+        _btnAction.Text = actionText ?? "";
         _btnAction.Variant = actionVariant;
-        _btnAction.Enabled = !busy;
+        _btnAction.Enabled = !busy && hasAction;
         LayoutChildControls();
         Invalidate();
     }
@@ -1739,8 +1744,11 @@ public sealed class ApplePluginRow : Control
     {
         if (_btnAction is null || _toggle is null) return;
         int right = Width - 12;
-        _btnAction.Location = new Point(right - _btnAction.Width, (Height - _btnAction.Height) / 2);
-        right = _btnAction.Left - 8;
+        if (_btnAction.Visible)
+        {
+            _btnAction.Location = new Point(right - _btnAction.Width, (Height - _btnAction.Height) / 2);
+            right = _btnAction.Left - 8;
+        }
         if (_toggle.Visible)
         {
             _toggle.Location = new Point(right - _toggle.Width, (Height - _toggle.Height) / 2);
@@ -1753,8 +1761,10 @@ public sealed class ApplePluginRow : Control
     {
         if (e.Button == MouseButtons.Left && Enabled)
         {
-            int controlsLeft = _toggle.Visible ? _toggle.Left - 4 : _btnAction.Left - 4;
-            if (e.X < 44)
+            int controlsLeft = _toggle.Visible
+                ? _toggle.Left - 4
+                : (_btnAction.Visible ? _btnAction.Left - 4 : Width - 12);
+            if (ShowSelectionCheckbox && e.X < 44)
             {
                 _checkPressed = true;
                 Invalidate();
@@ -1804,13 +1814,20 @@ public sealed class ApplePluginRow : Control
             g.FillPath(br, path);
         }
 
-        // Left selection checkbox
-        const float boxSize = 18f;
-        float boxX = 14f;
-        float boxY = (Height - boxSize) / 2f;
-        AppleCheckBox.DrawCheckGlyph(g, new RectangleF(boxX, boxY, boxSize, boxSize), _selected, _hovered, _checkPressed, Enabled);
+        // Left selection checkbox (optional — omitted for clean toggle-only plugin rows)
+        int textLeft = 16;
+        if (ShowSelectionCheckbox)
+        {
+            const float boxSize = 18f;
+            float boxX = 14f;
+            float boxY = (Height - boxSize) / 2f;
+            AppleCheckBox.DrawCheckGlyph(g, new RectangleF(boxX, boxY, boxSize, boxSize), _selected, _hovered, _checkPressed, Enabled);
+            textLeft = (int)(boxX + boxSize + 12);
+        }
 
-        int rightLimit = _toggle.Visible ? _toggle.Left - 8 : _btnAction.Left - 8;
+        int rightLimit = _toggle.Visible
+            ? _toggle.Left - 8
+            : (_btnAction.Visible ? _btnAction.Left - 8 : Width - 14);
 
         // Status badge immediately to the left of toggle/action button
         if (!string.IsNullOrEmpty(BadgeText))
@@ -1824,7 +1841,6 @@ public sealed class ApplePluginRow : Control
             rightLimit = (int)pillRect.Left - 8;
         }
 
-        int textLeft = (int)(boxX + boxSize + 12);
         int textW = Math.Max(80, rightLimit - textLeft);
 
         using var tFont = AppleTheme.MakeFont(9.2f, FontStyle.Bold);

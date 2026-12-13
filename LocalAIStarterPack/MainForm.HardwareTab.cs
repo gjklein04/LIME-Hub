@@ -168,19 +168,19 @@ public sealed partial class MainForm
         scroll.Controls.Add(whyCard);
         y = whyCard.Bottom + 12;
 
-        // 3. Dedicated 8 GB VRAM + 32 GB RAM Speed-Up Guide!
-        var lbl8Gb = CreateSectionLabel("8 GB VRAM + 32 GB RAM SPEED-UP GUIDE (8 GB GPUS)", 560);
+        // 3. Dedicated Small VRAM Card Speed-Up Guide!
+        var lbl8Gb = CreateSectionLabel("SMALL VRAM GPU SPEED-UP GUIDE (6–8 GB CARDS)", 440);
         lbl8Gb.Location = new Point(6, y + 3);
         scroll.Controls.Add(lbl8Gb);
 
         var btnApply8Gb = new AppleButton
         {
-            Text = "🚀 Apply 8GB Turbo",
+            Text = "🚀 Auto-Optimize for Small Cards",
             Variant = AppleButtonVariant.Success,
             CornerRadius = 6.5f,
             FontSizePt = 7.9f,
-            Size = new Size(134, 23),
-            Location = new Point(w - 134, y),
+            Size = new Size(214, 24),
+            Location = new Point(w - 214, y),
             Enabled = !_isBusy,
         };
         btnApply8Gb.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);

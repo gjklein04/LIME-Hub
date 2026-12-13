@@ -244,81 +244,40 @@ public sealed partial class MainForm
             y = compatCard.Bottom + 8;
         }
 
-        // Batch Action Header Row
-        int selectedCount = _dshSnap.Plugins.Count(pl => !pl.IsCustomThirdParty && _selectedPluginPackages.Contains(pl.PackageName));
-        var lblList = CreateSectionLabel($"CURATED STARTER PACK ({_dshSnap.InstalledStarterCount} OF {_dshSnap.TotalStarterCount})", 330);
+        // Batch Action Header Row — toggle plugins directly (enabling an uninstalled plugin auto-installs it on Apply!)
+        int activeStarterCount = _dshSnap.Plugins.Count(pl => !pl.IsCustomThirdParty &&
+            (_pendingPluginToggles.TryGetValue(pl.PackageName, out bool pv) ? pv : (pl.IsInstalled && pl.IsEnabled)));
+        var lblList = CreateSectionLabel($"CURATED STARTER PACK ({activeStarterCount} OF {_dshSnap.TotalStarterCount} ENABLED)", 380);
         lblList.Location = new Point(6, y + 3);
         _contentHost.Controls.Add(lblList);
 
-        var btnInstallAll = new AppleButton
+        var btnEnableAll = new AppleButton
         {
-            Text = "✦ Install All 14",
-            Variant = AppleButtonVariant.Success,
-            CornerRadius = 6.5f,
+            Text = "✦ Enable All",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 7.5f,
             FontSizePt = 7.9f,
-            Size = new Size(112, 24),
-            Location = new Point(CardWidth - 112, y),
+            Size = new Size(106, 25),
+            Location = new Point(CardWidth - 106, y),
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
-        btnInstallAll.Click += async (_, _) => await InstallAllStarterPluginsAsync();
-        _contentHost.Controls.Add(btnInstallAll);
+        btnEnableAll.Click += (_, _) => StageEnableAllStarterPlugins(enable: true);
+        _contentHost.Controls.Add(btnEnableAll);
 
-        var btnInstallSel = new AppleButton
+        var btnDisableAll = new AppleButton
         {
-            Text = $"Install Selected ({selectedCount})",
-            Variant = AppleButtonVariant.Primary,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.8f,
-            Size = new Size(122, 24),
-            Location = new Point(btnInstallAll.Left - 128, y),
-            Enabled = !_isBusy && _dshSnap.IsDshInstalled && selectedCount > 0,
-        };
-        btnInstallSel.Click += async (_, _) => await InstallSelectedStarterPluginsAsync();
-        _contentHost.Controls.Add(btnInstallSel);
-
-        var btnSelMissing = new AppleButton
-        {
-            Text = "Missing",
+            Text = "Disable All",
             Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.8f,
-            Size = new Size(56, 24),
-            Location = new Point(btnInstallSel.Left - 62, y),
-            Enabled = !_isBusy,
+            CornerRadius = 7.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(92, 25),
+            Location = new Point(btnEnableAll.Left - 98, y),
+            Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
-        btnSelMissing.Click += (_, _) =>
-        {
-            _selectedPluginPackages.Clear();
-            foreach (var pl in _dshSnap.Plugins.Where(x => !x.IsCustomThirdParty && !x.IsInstalled))
-                _selectedPluginPackages.Add(pl.PackageName);
-            RebuildActiveMainTab();
-        };
-        _contentHost.Controls.Add(btnSelMissing);
+        btnDisableAll.Click += (_, _) => StageEnableAllStarterPlugins(enable: false);
+        _contentHost.Controls.Add(btnDisableAll);
 
-        var btnSelAll = new AppleButton
-        {
-            Text = "All",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.8f,
-            Size = new Size(40, 24),
-            Location = new Point(btnSelMissing.Left - 46, y),
-            Enabled = !_isBusy,
-        };
-        btnSelAll.Click += (_, _) =>
-        {
-            bool allSel = _dshSnap.Plugins.Where(x => !x.IsCustomThirdParty).All(x => _selectedPluginPackages.Contains(x.PackageName));
-            _selectedPluginPackages.Clear();
-            if (!allSel)
-            {
-                foreach (var pl in _dshSnap.Plugins.Where(x => !x.IsCustomThirdParty))
-                    _selectedPluginPackages.Add(pl.PackageName);
-            }
-            RebuildActiveMainTab();
-        };
-        _contentHost.Controls.Add(btnSelAll);
-
-        y += 28;
+        y += 30;
 
         // Scrollable Plugin List
         var listScroll = new ScrollableContentPanel
@@ -693,6 +652,36 @@ public sealed partial class MainForm
             AppleBadgeTone.Green);
     }
 
+    private void StageEnableAllStarterPlugins(bool enable)
+    {
+        if (_isBusy) return;
+        foreach (var pl in _dshSnap.Plugins.Where(x => !x.IsCustomThirdParty))
+        {
+            bool curOn = pl.IsInstalled && pl.IsEnabled;
+            if (enable == curOn)
+                _pendingPluginToggles.Remove(pl.PackageName);
+            else if (enable || pl.IsInstalled)
+                _pendingPluginToggles[pl.PackageName] = enable;
+        }
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        int pending = CountTotalPendingChanges();
+        if (pending > 0)
+        {
+            _statusBanner.ShowMessage(
+                enable
+                    ? $"Staged all starter plugins ON ({pending} change{(pending == 1 ? "" : "s")}) — press Apply & Save to auto-install & enable."
+                    : $"Staged all installed plugins OFF ({pending} change{(pending == 1 ? "" : "s")}) — press Apply & Save.",
+                AppleBadgeTone.Orange);
+        }
+        else
+        {
+            _statusBanner.ShowMessage(
+                enable ? "All starter plugins are already installed & enabled!" : "All starter plugins are already disabled.",
+                AppleBadgeTone.Green);
+        }
+    }
+
     private ApplePluginRow CreatePluginRowControl(DshPluginItemState item, int width, int top)
     {
         var captured = item;
@@ -753,6 +742,12 @@ public sealed partial class MainForm
                 tone = AppleBadgeTone.Orange;
             }
         }
+        else if (hasPendingToggle && pendingVal)
+        {
+            badge = "Will Install & Enable";
+            tone = AppleBadgeTone.Orange;
+            dot = true;
+        }
         else
         {
             badge = item.Category;
@@ -768,27 +763,22 @@ public sealed partial class MainForm
             BadgeText = badge,
             BadgeTone = tone,
             ShowBadgeDot = dot,
+            ShowSelectionCheckbox = false,
         };
-        row.SetSelectedSilent(_selectedPluginPackages.Contains(item.PackageName));
+        bool currentOn = item.IsInstalled && item.IsEnabled;
         row.ConfigureControls(
-            showToggle: item.IsInstalled && item.Kind != DshPluginKind.NativeFastsh,
-            toggleOn: effectiveEnabled,
-            actionText: item.IsInstalled ? "Remove" : "Install",
-            actionVariant: item.IsInstalled ? AppleButtonVariant.Danger : AppleButtonVariant.Secondary,
+            showToggle: true,
+            toggleOn: hasPendingToggle ? pendingVal : currentOn,
+            actionText: item.IsInstalled ? "Remove" : "",
+            actionVariant: AppleButtonVariant.Danger,
             busy: _isBusy || !_dshSnap.IsDshInstalled);
-
-        row.SelectedChanged += (_, _) =>
-        {
-            if (row.Selected) _selectedPluginPackages.Add(captured.PackageName);
-            else _selectedPluginPackages.Remove(captured.PackageName);
-            if (!_isBusy) RebuildActiveMainTab();
-        };
 
         row.EnabledToggled += (_, isOn) =>
         {
             if (_suppressEvents || _isBusy) return;
-            // Stage toggle in memory — never writes package.json or restarts DSH until Apply & Save!
-            if (isOn == captured.IsEnabled)
+            // Stage toggle in memory — enabling an uninstalled plugin auto-installs it on Apply & Save!
+            bool curState = captured.IsInstalled && captured.IsEnabled;
+            if (isOn == curState)
                 _pendingPluginToggles.Remove(captured.PackageName);
             else
                 _pendingPluginToggles[captured.PackageName] = isOn;

@@ -143,7 +143,7 @@ public sealed class DshPluginService
             "Theme", DshPluginKind.DshBundle, "dsh-lime-style-", "0.23.0", "0.23.0", LocalArchiveOnly: true, PreferLocalArchive: true),
 
         new("free-search", "dsh-free-search", "DSH Free Web Search",
-            "Built-in zero-API-key multi-engine web search + clean page fetcher (English default)",
+            "Built-in zero-API-key multi-engine web search + clean page fetcher",
             "Web Tools", DshPluginKind.DshBundle, "dsh-free-search-", "1.0.11", "1.1.0"),
 
         new("dsh-ops", "dsh-ops", "DSH Ops Toolkit",
@@ -177,6 +177,14 @@ public sealed class DshPluginService
         new("planning-with-files", "dsh-planning-with-files", "Planning with Files (Plugin + Skill)",
             "Persistent task_plan.md / findings.md / progress.md lifecycle hooks + /pwf skill",
             "Workflow", DshPluginKind.DshBundleWithSkill, "planning-with-files-", "1.0.4", "1.0.4"),
+
+        new("save-token", "dsh-plugin-save-token", "DSH Save Token (Speed Compressor)",
+            "Reversibly compresses verbose tool outputs on every request — cuts prompt tokens & speeds up TTFT",
+            "Speed", DshPluginKind.DshBundle, "dsh-plugin-save-token-", "latest", "latest"),
+
+        new("dsh-context", "dsh-context", "DSH Context Inspector (/context)",
+            "Live context dashboard & pruning insights so long sessions stay fast without bloating KV cache",
+            "Speed", DshPluginKind.DshBundle, "dsh-context-", "0.92.0", "0.92.0"),
 
         new("fastsh", "fastsh", "Fastsh Native Accelerator (DSH + Strata)",
             "0.03 ms native Windows command runner, web distiller & MCP server for DSH and Strata",
@@ -1753,6 +1761,95 @@ public sealed class DshPluginService
                 updates[pkg] = ver;
         }
         return updates;
+    }
+
+    /// <summary>
+    /// Sets DeepSeek Harness's default agent preset (e.g. "minimal" for Max Speed, "qwen38" for Default)
+    /// inside cordis.patch.yml cleanly and idempotently with a .bak backup.
+    /// </summary>
+    public static OperationResult SetDshAgentPresetDefault(string profileDir, string presetId, Action<string>? onLog = null)
+    {
+        if (string.IsNullOrWhiteSpace(profileDir) || string.IsNullOrWhiteSpace(presetId))
+            return new OperationResult(false, "Invalid DSH profile directory or preset ID.");
+
+        try
+        {
+            Directory.CreateDirectory(profileDir);
+            string patchPath = Path.Combine(profileDir, "cordis.patch.yml");
+            string existing = File.Exists(patchPath)
+                ? File.ReadAllText(patchPath, Encoding.UTF8)
+                : "# Your patch layer for this dsh profile\n";
+
+            if (File.Exists(patchPath))
+            {
+                try { File.Copy(patchPath, patchPath + ".bak", overwrite: true); } catch { }
+            }
+
+            // Strip any previous LIME-managed agent preset block
+            var managedPattern = new Regex(@"(?ms)\r?\n?# lime-agent-preset:start.*?# lime-agent-preset:end\r?\n?", RegexOptions.Compiled);
+            string cleaned = managedPattern.Replace(existing, "\n").TrimEnd();
+
+            string safeId = presetId.Trim();
+            string block =
+                "\n# lime-agent-preset:start\n" +
+                "- id: agent-preset-registry\n" +
+                "  name: \"@deepseek-ai/dsh-agent-preset-registry\"\n" +
+                "  config:\n" +
+                $"    default: {safeId}\n" +
+                $"    selectedDefault: {safeId}\n" +
+                "# lime-agent-preset:end\n";
+
+            File.WriteAllText(patchPath, cleaned + block, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            onLog?.Invoke($"[DSH Preset] Set DeepSeek Harness default agent preset to '{safeId}' in cordis.patch.yml.");
+            return new OperationResult(true, $"DeepSeek Harness default context preset set to '{safeId}'.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Failed to set DSH agent preset: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Patches dsh-lime-style's client.js if an older copy is installed so enabling other composer plugins
+    /// never causes duplicate/overflowing model pickers in DeepSeek Harness.
+    /// </summary>
+    public static bool RepairLimeStyleComposerGlitch(string profileDir, Action<string>? onLog = null)
+    {
+        try
+        {
+            string clientJs = Path.Combine(profileDir, "node_modules", "dsh-lime-style", "lib", "client.js");
+            if (!File.Exists(clientJs)) return false;
+
+            string text = File.ReadAllText(clientJs, Encoding.UTF8);
+            bool changed = false;
+
+            const string oldCss = "body[data-dsh-lime-style][data-dsh-lime-composer-active] [data-dsh-lime-model-host]{display:none!important}";
+            const string newCss = "body[data-dsh-lime-style] [data-dsh-lime-model-host]{display:none!important}";
+            if (text.Contains(oldCss, StringComparison.Ordinal))
+            {
+                text = text.Replace(oldCss, newCss, StringComparison.Ordinal);
+                changed = true;
+            }
+
+            const string oldJs = "let y=p.querySelector(`:scope > :not([${nr}])`);y!==null&&y.toggleAttribute(\"data-dsh-lime-model-host\",te().effortSlider===!0)";
+            const string newJs = "let y=p.querySelector(`:scope > :not([${nr}]):not([data-slot-item])`);y!==null&&y.toggleAttribute(\"data-dsh-lime-model-host\",te().modelPicker!==!1)";
+            if (text.Contains(oldJs, StringComparison.Ordinal))
+            {
+                text = text.Replace(oldJs, newJs, StringComparison.Ordinal);
+                changed = true;
+            }
+
+            if (changed)
+            {
+                File.WriteAllText(clientJs, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                onLog?.Invoke("[LIME Style] Patched composer model-picker selector to prevent duplicate picker overflow.");
+            }
+            return changed;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string QuoteArg(string arg) =>
