@@ -338,7 +338,7 @@ public sealed partial class MainForm : Form
             Location = new Point(SidePad + 2, 710),
             Size = new Size(440, 20),
             RepoDisplayText = "github.com/gjklein04/LIME-Hub",
-            AppVersionText = "v1.0.4",
+            AppVersionText = "v1.0.5",
         };
         _devWatermark.Click += DevWatermark_Click;
         _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");

@@ -228,6 +228,69 @@ public sealed partial class MainForm
         _contentHost.Controls.Add(injectorCard);
         y = injectorCard.Bottom + 8;
 
+        // DSH Version Compatibility Warning Card (shown whenever any installed plugin doesn't support current DSH version)
+        var incompatPlugins = _dshSnap.Plugins.Where(pl => pl.IsInstalled && pl.IsHostIncompatible).ToList();
+        if (incompatPlugins.Count > 0)
+        {
+            var compatCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(CardWidth, 56),
+                DrawRowDividers = false,
+            };
+
+            var btnCompatUpdate = new AppleButton
+            {
+                Text = "⬆ Update Plugins",
+                Variant = AppleButtonVariant.Success,
+                CornerRadius = 7f,
+                FontSizePt = 7.8f,
+                Size = new Size(124, 28),
+                Location = new Point(CardWidth - 136, 14),
+                Enabled = !_isBusy && NetworkGuard.IsOnline,
+            };
+            btnCompatUpdate.Click += async (_, _) => await UpdateAllInstalledPluginsAsync();
+            compatCard.Controls.Add(btnCompatUpdate);
+
+            var btnDowngradeDsh = new AppleButton
+            {
+                Text = "Downgrade DSH ▾",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 7f,
+                FontSizePt = 7.8f,
+                Size = new Size(118, 28),
+                Location = new Point(btnCompatUpdate.Left - 126, 14),
+                Enabled = !_isBusy,
+            };
+            btnDowngradeDsh.Click += async (_, _) => await ShowDshVersionMenuAsync(btnDowngradeDsh);
+            compatCard.Controls.Add(btnDowngradeDsh);
+
+            string affected = string.Join(", ", incompatPlugins.Take(4).Select(x => x.DisplayName));
+            if (incompatPlugins.Count > 4) affected += $" +{incompatPlugins.Count - 4} more";
+
+            compatCard.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var pal = AppleTheme.Current;
+                VectorIcons.Draw(g, VectorIconKind.AlertTriangle, new RectangleF(14, 18, 20, 20), pal.Orange, 1.75f);
+                int maxW = Math.Max(120, btnDowngradeDsh.Left - 50);
+                using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
+                TextRenderer.DrawText(g,
+                    $"{incompatPlugins.Count} plugin{(incompatPlugins.Count == 1 ? "" : "s")} may not work on DeepSeek Harness v{_dshSnap.DshHostVersion ?? "?"}",
+                    tf, new Rectangle(42, 8, maxW, 20), pal.Orange,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g,
+                    $"{affected} — update plugins or downgrade DeepSeek Harness to a compatible version.",
+                    sf, new Rectangle(42, 29, maxW, 18), pal.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+
+            _contentHost.Controls.Add(compatCard);
+            y = compatCard.Bottom + 8;
+        }
+
         // Batch Action Header Row
         int selectedCount = _dshSnap.Plugins.Count(pl => !pl.IsCustomThirdParty && _selectedPluginPackages.Contains(pl.PackageName));
         var lblList = CreateSectionLabel($"CURATED STARTER PACK ({_dshSnap.InstalledStarterCount} OF {_dshSnap.TotalStarterCount} • ENGLISH DEFAULT)", 330);
@@ -733,12 +796,21 @@ public sealed partial class MainForm
         bool hasPendingToggle = _pendingPluginToggles.TryGetValue(item.PackageName, out bool pendingVal);
         bool effectiveEnabled = hasPendingToggle ? pendingVal : item.IsEnabled;
 
+        if (item.IsHostIncompatible && !string.IsNullOrWhiteSpace(item.IncompatibleReason))
+            sub = $"{item.IncompatibleReason}  •  {sub}";
+
         if (item.IsInstalled)
         {
             string verStr = !string.IsNullOrEmpty(item.InstalledVersion) ? $"v{item.InstalledVersion}" : "Installed";
             if (hasPendingToggle)
             {
                 badge = pendingVal ? "Pending On" : "Pending Off";
+                tone = AppleBadgeTone.Orange;
+                dot = true;
+            }
+            else if (item.IsHostIncompatible)
+            {
+                badge = $"DSH Compat {verStr}";
                 tone = AppleBadgeTone.Orange;
                 dot = true;
             }
@@ -1076,6 +1148,8 @@ public sealed partial class MainForm
         };
         if (item.IsInstalled) facts.Add(("Status", item.IsEnabled ? "Installed & enabled" : "Installed & disabled"));
         if (!string.IsNullOrWhiteSpace(item.InstalledVersion)) facts.Add(("Version", item.InstalledVersion));
+        if (!string.IsNullOrWhiteSpace(item.RequiredDshRange))
+            facts.Add(("DSH Support", item.IsHostIncompatible ? $"{item.IncompatibleReason}" : $"Compatible ({item.RequiredDshRange})"));
         if (!string.IsNullOrWhiteSpace(item.RecommendedSpec)) facts.Add(("Source", item.RecommendedSpec));
 
         ToggleInlineDetail($"starter:{item.PackageName}", anchor, width =>

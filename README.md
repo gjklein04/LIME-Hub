@@ -60,7 +60,7 @@
 ## 🚀 Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v1.0.4-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom Glaude Green Splat theme)* — or **`LIME-Hub-v1.0.4-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v1.0.5-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom Glaude Green Splat theme)* — or **`LIME-Hub-v1.0.5-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **`✦ Auto-Setup All`** on the Setup tab (or switch presets, plugins & MCPs freely and click **`✓ Apply & Save`**).
 

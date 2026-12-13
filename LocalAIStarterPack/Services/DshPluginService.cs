@@ -45,6 +45,9 @@ public sealed class DshPluginItemState
     public string? RecommendedSpec { get; set; }
     public string? LocalArchivePath { get; set; }
     public string? CompatNote { get; set; }
+    public string? RequiredDshRange { get; set; }
+    public bool IsHostIncompatible { get; set; }
+    public string? IncompatibleReason { get; set; }
     public bool IsCustomThirdParty { get; set; }
 }
 
@@ -63,6 +66,7 @@ public sealed class DshEnvironmentSnapshot
     public List<DshPluginItemState> Plugins { get; } = [];
     public int InstalledStarterCount => Plugins.Count(p => !p.IsCustomThirdParty && p.IsInstalled);
     public int TotalStarterCount => Plugins.Count(p => !p.IsCustomThirdParty);
+    public int IncompatibleInstalledCount => Plugins.Count(p => p.IsInstalled && p.IsHostIncompatible);
 }
 
 public sealed class PluginHubCatalogEntry
@@ -300,6 +304,9 @@ public sealed class DshPluginService
 
             bool isInst = installedDeps.TryGetValue(def.PackageName, out var instVer);
             bool isEn = isInst && enabledBundles.Contains(def.PackageName);
+            string? reqRange = isInst ? ReadPluginDshRange(snap.ProfileDir, def.PackageName) : null;
+            bool incompat = isInst && !string.IsNullOrWhiteSpace(reqRange) && !string.IsNullOrWhiteSpace(snap.DshHostVersion) &&
+                            !SatisfiesSemverRange(snap.DshHostVersion, reqRange);
 
             snap.Plugins.Add(new DshPluginItemState
             {
@@ -316,6 +323,11 @@ public sealed class DshPluginService
                 RecommendedSpec = def.LocalArchiveOnly ? (archivePath ?? $"{def.PackageName}@{targetVer}") : $"{def.PackageName}@{targetVer}",
                 LocalArchivePath = archivePath,
                 CompatNote = compatNote,
+                RequiredDshRange = reqRange,
+                IsHostIncompatible = incompat,
+                IncompatibleReason = incompat
+                    ? $"Requires DSH {reqRange} (installed: v{snap.DshHostVersion}) — update plugin or downgrade DSH"
+                    : null,
             });
         }
 
@@ -324,6 +336,10 @@ public sealed class DshPluginService
         {
             if (seenPackages.Contains(kv.Key)) continue;
             if (kv.Key.StartsWith("@deepseek-ai/", StringComparison.OrdinalIgnoreCase)) continue;
+
+            string? reqRange = ReadPluginDshRange(snap.ProfileDir, kv.Key);
+            bool incompat = !string.IsNullOrWhiteSpace(reqRange) && !string.IsNullOrWhiteSpace(snap.DshHostVersion) &&
+                            !SatisfiesSemverRange(snap.DshHostVersion, reqRange);
 
             snap.Plugins.Add(new DshPluginItemState
             {
@@ -335,11 +351,191 @@ public sealed class DshPluginService
                 IsInstalled = true,
                 IsEnabled = enabledBundles.Contains(kv.Key),
                 InstalledVersion = kv.Value,
+                RequiredDshRange = reqRange,
+                IsHostIncompatible = incompat,
+                IncompatibleReason = incompat
+                    ? $"Requires DSH {reqRange} (installed: v{snap.DshHostVersion}) — update plugin or downgrade DSH"
+                    : null,
                 IsCustomThirdParty = true,
             });
         }
 
         return snap;
+    }
+
+    /// <summary>
+    /// Checks all installed plugins in the snapshot against a target DeepSeek Harness host version
+    /// (used both to flag current incompatibilities and to warn BEFORE upgrading/switching DSH!).
+    /// </summary>
+    public static List<(DshPluginItemState Plugin, string RequiredRange)> FindIncompatiblePluginsForDshVersion(
+        DshEnvironmentSnapshot snap,
+        string? targetDshVersion)
+    {
+        var list = new List<(DshPluginItemState, string)>();
+        if (string.IsNullOrWhiteSpace(targetDshVersion)) return list;
+
+        foreach (var pl in snap.Plugins)
+        {
+            if (!pl.IsInstalled || pl.Kind == DshPluginKind.NativeFastsh) continue;
+            if (string.IsNullOrWhiteSpace(pl.RequiredDshRange)) continue;
+            if (!SatisfiesSemverRange(targetDshVersion, pl.RequiredDshRange))
+                list.Add((pl, pl.RequiredDshRange));
+        }
+        return list;
+    }
+
+    private static string? ReadPluginDshRange(string profileDir, string packageName)
+    {
+        try
+        {
+            var pkgJson = Path.Combine(profileDir, "node_modules", packageName.Replace('/', Path.DirectorySeparatorChar), "package.json");
+            if (!File.Exists(pkgJson)) return null;
+            var root = JsonNode.Parse(File.ReadAllText(pkgJson, Encoding.UTF8))?.AsObject();
+            if (root is null) return null;
+
+            string? engDsh = root["engines"]?["dsh"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(engDsh)) return engDsh.Trim();
+
+            if (root["peerDependencies"] is JsonObject peers)
+            {
+                foreach (var kv in peers)
+                {
+                    if (kv.Key.StartsWith("@deepseek-ai/dsh-", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var val = kv.Value?.GetValue<string>()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(val) && val != "*")
+                            return val;
+                    }
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private readonly record struct SemVer(int Major, int Minor, int Patch, string Pre) : IComparable<SemVer>
+    {
+        public int CompareTo(SemVer other)
+        {
+            int c = Major.CompareTo(other.Major);
+            if (c != 0) return c;
+            c = Minor.CompareTo(other.Minor);
+            if (c != 0) return c;
+            c = Patch.CompareTo(other.Patch);
+            if (c != 0) return c;
+
+            bool aPre = !string.IsNullOrEmpty(Pre);
+            bool bPre = !string.IsNullOrEmpty(other.Pre);
+            if (!aPre && !bPre) return 0;
+            if (!aPre) return 1;  // release > prerelease
+            if (!bPre) return -1;
+
+            var ap = Pre.Split('.');
+            var bp = other.Pre.Split('.');
+            int len = Math.Max(ap.Length, bp.Length);
+            for (int i = 0; i < len; i++)
+            {
+                if (i >= ap.Length) return -1;
+                if (i >= bp.Length) return 1;
+                bool ai = int.TryParse(ap[i], out int an);
+                bool bi = int.TryParse(bp[i], out int bn);
+                if (ai && bi) { if (an != bn) return an.CompareTo(bn); }
+                else
+                {
+                    int sc = string.Compare(ap[i], bp[i], StringComparison.OrdinalIgnoreCase);
+                    if (sc != 0) return sc;
+                }
+            }
+            return 0;
+        }
+    }
+
+    private static bool TryParseSemVer(string? raw, out SemVer ver)
+    {
+        ver = default;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var m = Regex.Match(raw.Trim().TrimStart('v', 'V'), @"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?");
+        if (!m.Success) return false;
+        int maj = int.Parse(m.Groups[1].Value);
+        int min = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0;
+        int pat = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0;
+        string pre = m.Groups[4].Success ? m.Groups[4].Value : "";
+        ver = new SemVer(maj, min, pat, pre);
+        return true;
+    }
+
+    /// <summary>
+    /// Evaluates npm-style semver ranges used in DSH plugin package.json (e.g. ">=0.2.2-rc.3 <0.3.0", "^0.2.0-rc.2 || ^0.1.5").
+    /// </summary>
+    public static bool SatisfiesSemverRange(string? hostVersion, string? rangeExpr)
+    {
+        if (string.IsNullOrWhiteSpace(rangeExpr) || rangeExpr.Trim() == "*") return true;
+        if (!TryParseSemVer(hostVersion, out var host)) return true;
+
+        var orClauses = rangeExpr.Split("||", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (orClauses.Length == 0) return true;
+
+        foreach (var clause in orClauses)
+        {
+            var tokens = clause.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            bool allMatch = true;
+            foreach (var rawTok in tokens)
+            {
+                string tok = rawTok.Trim();
+                if (tok == "*" || tok.Equals("x", StringComparison.OrdinalIgnoreCase)) continue;
+
+                if (tok.StartsWith(">="))
+                {
+                    if (TryParseSemVer(tok[2..], out var b) && host.CompareTo(b) < 0) { allMatch = false; break; }
+                }
+                else if (tok.StartsWith("<="))
+                {
+                    if (TryParseSemVer(tok[2..], out var b) && host.CompareTo(b) > 0) { allMatch = false; break; }
+                }
+                else if (tok.StartsWith(">"))
+                {
+                    if (TryParseSemVer(tok[1..], out var b) && host.CompareTo(b) <= 0) { allMatch = false; break; }
+                }
+                else if (tok.StartsWith("<"))
+                {
+                    if (TryParseSemVer(tok[1..], out var b))
+                    {
+                        // In npm semver, `<0.3.0` also excludes `0.3.0-rc.1` (treat release upper bound as `<0.3.0-0`)
+                        var upper = string.IsNullOrEmpty(b.Pre) ? b with { Pre = "0" } : b;
+                        if (host.CompareTo(upper) >= 0) { allMatch = false; break; }
+                    }
+                }
+                else if (tok.StartsWith("^"))
+                {
+                    if (TryParseSemVer(tok[1..], out var b))
+                    {
+                        if (host.CompareTo(b) < 0) { allMatch = false; break; }
+                        var upper = b.Major > 0
+                            ? new SemVer(b.Major + 1, 0, 0, "0")
+                            : (b.Minor > 0 ? new SemVer(0, b.Minor + 1, 0, "0") : new SemVer(0, 0, b.Patch + 1, "0"));
+                        if (host.CompareTo(upper) >= 0) { allMatch = false; break; }
+                    }
+                }
+                else if (tok.StartsWith("~"))
+                {
+                    if (TryParseSemVer(tok[1..], out var b))
+                    {
+                        if (host.CompareTo(b) < 0) { allMatch = false; break; }
+                        var upper = new SemVer(b.Major, b.Minor + 1, 0, "0");
+                        if (host.CompareTo(upper) >= 0) { allMatch = false; break; }
+                    }
+                }
+                else
+                {
+                    string stripped = tok.TrimStart('=');
+                    if (TryParseSemVer(stripped, out var b) && host.CompareTo(b) != 0) { allMatch = false; break; }
+                }
+            }
+
+            if (allMatch) return true;
+        }
+
+        return false;
     }
 
     /// <summary>

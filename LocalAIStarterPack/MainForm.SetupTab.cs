@@ -201,6 +201,21 @@ public sealed partial class MainForm
         // Row 2: DeepSeek Harness Desktop
         bool dshUpdateAvail = _appsSnap.DshInstalled && _appsSnap.DshLatest is not null &&
                               !string.Equals(_appsSnap.DshVersion, _appsSnap.DshLatest.Version, StringComparison.OrdinalIgnoreCase);
+        int currentIncompat = _dshSnap.IncompatibleInstalledCount;
+        var latestIncompat = dshUpdateAvail
+            ? DshPluginService.FindIncompatiblePluginsForDshVersion(_dshSnap, _appsSnap.DshLatest?.Version)
+            : [];
+
+        string dshSub;
+        if (!_appsSnap.DshInstalled)
+            dshSub = $"Not installed — auto-downloads latest DeepSeek Harness v{_appsSnap.DshLatest?.Version ?? "latest"}";
+        else if (currentIncompat > 0)
+            dshSub = $"Installed v{_appsSnap.DshVersion ?? "?"}  •  {currentIncompat} plugin{(currentIncompat == 1 ? "" : "s")} won't work on this version — click Versions ▾ to downgrade";
+        else if (latestIncompat.Count > 0)
+            dshSub = $"Installed v{_appsSnap.DshVersion ?? "?"}  •  {latestIncompat.Count} plugin{(latestIncompat.Count == 1 ? "" : "s")} may not work on v{_appsSnap.DshLatest!.Version} (downgrade anytime)";
+        else
+            dshSub = $"Installed v{_appsSnap.DshVersion ?? "?"}  •  Bundled CLI & profile '{_dshSnap.ActiveProfile}' ready";
+
         var rowDsh = new AppleSetupRow
         {
             Location = new Point(0, 4 + rowH),
@@ -208,13 +223,13 @@ public sealed partial class MainForm
             Glyph = "❖",
             GlyphColor = AppleTheme.Current.Purple,
             Title = "DeepSeek Harness Desktop",
-            Subtitle = _appsSnap.DshInstalled
-                ? $"Installed v{_appsSnap.DshVersion ?? "?"}  •  Bundled CLI & profile '{_dshSnap.ActiveProfile}' ready"
-                : $"Not installed — auto-downloads latest DeepSeek Harness v{_appsSnap.DshLatest?.Version ?? "latest"}",
+            Subtitle = dshSub,
             BadgeText = !_appsSnap.DshInstalled
                 ? "Missing"
-                : (dshUpdateAvail ? $"New v{_appsSnap.DshLatest!.Version}" : (_appsSnap.DshRunning ? "Running" : $"v{_appsSnap.DshVersion ?? "OK"}")),
-            BadgeTone = !_appsSnap.DshInstalled
+                : (currentIncompat > 0
+                    ? $"{currentIncompat} Compat"
+                    : (dshUpdateAvail ? $"New v{_appsSnap.DshLatest!.Version}" : (_appsSnap.DshRunning ? "Running" : $"v{_appsSnap.DshVersion ?? "OK"}"))),
+            BadgeTone = !_appsSnap.DshInstalled || currentIncompat > 0
                 ? AppleBadgeTone.Orange
                 : (dshUpdateAvail ? AppleBadgeTone.Blue : AppleBadgeTone.Green),
             ShowBadgeDot = true,
@@ -421,10 +436,18 @@ public sealed partial class MainForm
     {
         if (_isBusy) return;
         if (!RequireOnline("DeepSeek Harness download")) return;
+
+        var target = _appsSnap.DshLatest ?? await _appInstaller.FetchLatestDshReleaseAsync();
+        if (target is not null && _appsSnap.DshInstalled)
+        {
+            await SwitchDshVersionAsync(target);
+            return;
+        }
+
         SetBusy(true, "Fetching latest DeepSeek Harness release…", indeterminate: true);
         try
         {
-            var res = await _appInstaller.DownloadAndInstallDshAsync(_appsSnap.DshLatest, UpdateProgressSafe, AppendLog);
+            var res = await _appInstaller.DownloadAndInstallDshAsync(target, UpdateProgressSafe, AppendLog);
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -714,14 +737,32 @@ public sealed partial class MainForm
     {
         if (_isBusy) return;
         string current = _appsSnap.DshVersion ?? "unknown";
+        var willBreak = DshPluginService.FindIncompatiblePluginsForDshVersion(_dshSnap, target.Version);
+
+        var bullets = new List<string>
+        {
+            $"Current installed version: v{current}  →  Target version: v{target.Version}",
+        };
+
+        if (willBreak.Count > 0)
+        {
+            string names = string.Join(", ", willBreak.Take(6).Select(x => x.Plugin.DisplayName));
+            if (willBreak.Count > 6) names += $" +{willBreak.Count - 6} more";
+            bullets.Add($"WARNING: {willBreak.Count} installed plugin{(willBreak.Count == 1 ? "" : "s")} may NOT work on DeepSeek Harness v{target.Version}: {names}.");
+            bullets.Add("You can update plugins afterwards in Plugins & Hub, or downgrade DeepSeek Harness back anytime using 'Versions ▾'.");
+        }
+        else
+        {
+            bullets.Add($"All {_dshSnap.Plugins.Count(p => p.IsInstalled)} installed plugin(s) are compatible with DeepSeek Harness v{target.Version}.");
+        }
+
+        bullets.Add("DeepSeek Harness Desktop will close cleanly while the installer runs silently. Your ~/.dsh profiles, plugins, skills & MCPs are preserved.");
+
         bool confirmed = ConfirmApplyAndRestart(
-            $"Switch DeepSeek Harness to v{target.Version}?",
-            [
-                $"Current installed version: v{current}",
-                $"Target version: v{target.Version} (upgrade or downgrade)",
-                "DeepSeek Harness Desktop will close cleanly while the NSIS installer runs silently.",
-                "Your profiles, plugins, skills, and MCP servers in ~/.dsh are preserved.",
-            ],
+            willBreak.Count > 0
+                ? $"Plugin Compatibility Warning — Switch DSH to v{target.Version}?"
+                : $"Switch DeepSeek Harness to v{target.Version}?",
+            bullets,
             affectsStrata: false,
             affectsDsh: true,
             confirmButtonText: $"Install v{target.Version}");
