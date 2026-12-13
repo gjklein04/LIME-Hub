@@ -5,7 +5,8 @@
 <h1 align="center">LIME Hub — Local AI Model Environment</h1>
 
 <p align="center">
-  A sleek dark &amp; light Windows all-in-one companion suite for <strong>Strata Desktop</strong> &amp; <strong>DeepSeek Harness</strong> — featuring 1-click installation, live <strong>DSH Plugin Hub</strong> (7,900+ plugins), <strong>Skills Hub</strong> (install &amp; create skills), <strong>MCP Server Manager &amp; Discover Hub</strong> with prerequisite auto-install, DSH version upgrade/downgrade with plugin compatibility checks, and hardware-smart <strong>8 GB – 24 GB+ VRAM Strata Optimization</strong>.
+  <strong>An all-in-one Windows control center that installs, bridges, tunes, and manages your complete local AI workstation.</strong><br/>
+  Built for <strong>Strata Desktop</strong> (local MoE model engine) and <strong>DeepSeek Harness</strong> (agentic coding &amp; tool workspace) — with 1-click setup, live <strong>DSH Plugin Hub</strong> (7,900+ plugins), <strong>Skills Hub</strong>, <strong>MCP Server Manager &amp; Discover Hub</strong>, DSH version switching with real SemVer compatibility checks, and hardware-aware <strong>Lossless Fast</strong> &amp; <strong>8 GB – 24 GB+ VRAM</strong> optimization.
 </p>
 
 <p align="center">
@@ -19,6 +20,18 @@
     <strong>Download Source Code (.zip)</strong>
   </a>
 </p>
+
+---
+
+## <img src="docs/icons/cpu.svg" width="20" height="20" align="absmiddle" alt="" /> Why LIME Hub Exists (Purpose)
+
+Running a fast, capable local AI setup on Windows usually means juggling half a dozen manual steps: downloading separate desktop engines, hand-editing `cordis.patch.yml` to wire local OpenAI endpoints, figuring out which GPU/VRAM flags speed up Mixture-of-Experts (MoE) models vs. which ones hurt quality, installing Node.js (`npx`) and Python (`uvx`) runtimes for MCP servers, and dealing with plugins breaking after a host update.
+
+**LIME Hub solves all of that in one native Windows app:**
+- **Zero-friction local AI onboarding** — Automatically detects what is missing on your PC, installs **Strata Desktop** and **DeepSeek Harness**, connects them over your local loopback bridge (`http://127.0.0.1:47831/v1`), and sets up 14 curated English-default plugins (including the custom **Glaude Green Splat** theme).
+- **Hardware-smart performance (8 GB to 24 GB+ GPUs)** — Scans your exact GPU VRAM, CPU core count, and system RAM to recommend safe, high-throughput Strata settings. Choose **Lossless Fast** for maximum free speed with 100% exact model routing, or **8GB Turbo** to make large MoE models usable on 8 GB VRAM + 32 GB RAM PCs.
+- **One place for every extension (Plugins, Skills, & MCP Servers)** — Discover and manage 7,900+ DSH plugins, install or author `SKILL.md` skills from `skills.sh`, and toggle Studio/Game Engine MCP servers (**Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal Engine, Fastsh**) or browse the official **MCP Registry** with automatic prerequisite installation.
+- **Safe, non-destructive configuration** — Every toggle and preset stages in memory first, creates `.bak` backups before writing configs, warns you before restarting apps, and checks real SemVer `engines.dsh` compatibility so you always know if a plugin needs an update or a DeepSeek Harness downgrade.
 
 ---
 
