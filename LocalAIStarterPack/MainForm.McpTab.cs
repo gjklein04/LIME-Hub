@@ -38,21 +38,28 @@ public sealed partial class MainForm
 
         var pillProfile = new AppleOptionPill
         {
-            LabelPrefix = "Profile",
+            LabelPrefix = "App Profile",
             SelectedValue = _dshSnap.ActiveProfile,
-            Options = _dshSnap.AvailableProfiles.Select(pr => (pr, pr)).ToArray(),
+            Options = BuildAppProfileOptions(_dshSnap.AvailableProfiles),
             Enabled = !_isBusy,
         };
         pillProfile.Location = new Point(btnImport.Left - pillProfile.Width - 8, 15);
         pillProfile.ValueSelected += (_, val) =>
         {
-            _prefs.PreferredDshProfile = val;
-            UserPrefsService.Save(_prefs);
-            _pendingMcpUpserts.Clear();
-            _pendingMcpRemovals.Clear();
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage($"Switched MCP target profile to '{val}'.", AppleBadgeTone.Blue);
+            _ = SelectAppProfileAsync(val);
         };
+
+        var btnNewProfile = new AppleButton
+        {
+            Text = "+ Profile",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7.5f,
+            FontSizePt = 7.8f,
+            Size = new Size(70, 26),
+            Location = new Point(pillProfile.Left - 76, 14),
+            Enabled = !_isBusy && _dshSnap.IsDshInstalled,
+        };
+        btnNewProfile.Click += (_, _) => OpenCreateDshProfileDialog();
 
         int pendingMcp = _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
         string subText = pendingMcp > 0
@@ -68,6 +75,7 @@ public sealed partial class MainForm
         };
         _contentHost.Controls.Add(pageHeader);
         _contentHost.Controls.Add(pillProfile);
+        _contentHost.Controls.Add(btnNewProfile);
         _contentHost.Controls.Add(btnImport);
         _contentHost.Controls.Add(btnAddCustom);
         y += 60;

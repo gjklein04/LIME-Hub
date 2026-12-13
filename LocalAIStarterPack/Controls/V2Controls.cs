@@ -652,7 +652,7 @@ public sealed class NewDshProfileDialog : Form
 
         Controls.Add(new Label
         {
-            Text = "Create DeepSeek Harness Profile",
+            Text = "Create LIME Hub App Profile",
             Location = new Point(20, 16),
             Size = new Size(380, 24),
             Font = AppleTheme.MakeFont(10.8f, FontStyle.Bold),
@@ -662,7 +662,7 @@ public sealed class NewDshProfileDialog : Form
 
         Controls.Add(new Label
         {
-            Text = "Separate profiles let you switch between a fast minimal setup (~200 tok/s) and a full 14-plugin workstation.",
+            Text = "Each profile keeps its plugins, MCP servers, and Strata settings separate. Clone to start from your current setup.",
             Location = new Point(20, 42),
             Size = new Size(380, 32),
             Font = AppleTheme.MakeFont(7.9f),
@@ -683,7 +683,7 @@ public sealed class NewDshProfileDialog : Form
 
         _chkClone = new CheckBox
         {
-            Text = $"Clone settings & MCP bridge from '{currentProfile}'",
+            Text = $"Clone plugins & MCP settings from '{currentProfile}'",
             Checked = true,
             Location = new Point(20, 116),
             Size = new Size(380, 22),

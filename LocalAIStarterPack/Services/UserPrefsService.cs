@@ -19,8 +19,25 @@ public sealed class UserPreferences
     public string PluginInstallSource { get; set; } = "smart"; // "smart" | "local" | "npm"
     public bool OfflineMode { get; set; }
     public bool MinimizeToTray { get; set; }
+    public Dictionary<string, AppProfileSettings> AppProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, McpServerConfig> SavedMcpServers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class AppProfileSettings
+{
+    public Dictionary<string, string> StrataModelConfigs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public AppProfileSettings Clone()
+    {
+        var copy = new AppProfileSettings();
+        foreach (var kv in StrataModelConfigs)
+            copy.StrataModelConfigs[kv.Key] = kv.Value;
+        foreach (var kv in SavedCatalogPresets)
+            copy.SavedCatalogPresets[kv.Key] = kv.Value.Clone();
+        return copy;
+    }
 }
 
 public sealed class ModelTweakState
@@ -117,6 +134,15 @@ public static class UserPrefsService
 
             loaded.SavedCatalogPresets ??= new Dictionary<string, ModelTweakState>(StringComparer.OrdinalIgnoreCase);
             loaded.SavedMcpServers ??= new Dictionary<string, McpServerConfig>(StringComparer.OrdinalIgnoreCase);
+            loaded.AppProfiles ??= new Dictionary<string, AppProfileSettings>(StringComparer.OrdinalIgnoreCase);
+            loaded.AppProfiles = new Dictionary<string, AppProfileSettings>(loaded.AppProfiles, StringComparer.OrdinalIgnoreCase);
+            foreach (var profile in loaded.AppProfiles.Values)
+            {
+                profile.StrataModelConfigs ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                profile.StrataModelConfigs = new Dictionary<string, string>(profile.StrataModelConfigs, StringComparer.OrdinalIgnoreCase);
+                profile.SavedCatalogPresets ??= new Dictionary<string, ModelTweakState>(StringComparer.OrdinalIgnoreCase);
+                profile.SavedCatalogPresets = new Dictionary<string, ModelTweakState>(profile.SavedCatalogPresets, StringComparer.OrdinalIgnoreCase);
+            }
             if (string.IsNullOrWhiteSpace(loaded.PreferredDshProfile))
                 loaded.PreferredDshProfile = "desktop";
             if (string.IsNullOrWhiteSpace(loaded.PluginInstallSource))

@@ -1259,6 +1259,7 @@ public sealed partial class MainForm : Form
         var prevDshLatest = _appsSnap.DshLatest;
 
         _strataSnap = _strataService.ScanEnvironment();
+        InitializeCurrentAppProfileSettings();
         _dshSnap = _dshService.ScanEnvironment(_prefs.PreferredDshProfile);
         _mcpSnap = _mcpService.ScanProfile(_prefs.PreferredDshProfile, _prefs);
         _installedSkills = _skillsService.ScanInstalledSkills();
@@ -1282,6 +1283,152 @@ public sealed partial class MainForm : Form
         else if (string.IsNullOrEmpty(_statusBanner.Text))
         {
             ShowDefaultBannerForActiveTab();
+        }
+    }
+
+    private static (string Value, string Label)[] BuildAppProfileOptions(IEnumerable<string> profiles) =>
+        profiles.Select(profile => (
+            Value: profile,
+            Label: profile.Equals("desktop", StringComparison.OrdinalIgnoreCase) ? "Default" : profile))
+        .ToArray();
+
+    private AppProfileSettings GetOrCreateAppProfileSettings(string profile)
+    {
+        if (!_prefs.AppProfiles.TryGetValue(profile, out var settings))
+        {
+            settings = new AppProfileSettings();
+            _prefs.AppProfiles[profile] = settings;
+        }
+        return settings;
+    }
+
+    private void CaptureCurrentAppProfileSettings(string profile)
+    {
+        var settings = GetOrCreateAppProfileSettings(profile);
+        foreach (var model in _strataSnap.Models)
+            settings.StrataModelConfigs[Path.GetFullPath(model.FilePath)] = File.ReadAllText(model.FilePath);
+
+        settings.SavedCatalogPresets.Clear();
+        foreach (var preset in _prefs.SavedCatalogPresets)
+            settings.SavedCatalogPresets[preset.Key] = preset.Value.Clone();
+    }
+
+    private void InitializeCurrentAppProfileSettings()
+    {
+        bool changed = false;
+        if (!_prefs.AppProfiles.ContainsKey(_prefs.PreferredDshProfile))
+        {
+            CaptureCurrentAppProfileSettings(_prefs.PreferredDshProfile);
+            changed = true;
+        }
+
+        foreach (var model in _strataSnap.Models)
+        {
+            string path = Path.GetFullPath(model.FilePath);
+            if (_prefs.AppProfiles.Values.All(settings => settings.StrataModelConfigs.ContainsKey(path)))
+                continue;
+
+            string config = File.ReadAllText(model.FilePath);
+            foreach (var settings in _prefs.AppProfiles.Values)
+            {
+                if (settings.StrataModelConfigs.TryAdd(path, config))
+                    changed = true;
+            }
+        }
+
+        if (changed)
+            UserPrefsService.Save(_prefs);
+    }
+
+    private async Task SelectAppProfileAsync(string profile)
+    {
+        if (_isBusy || profile.Equals(_prefs.PreferredDshProfile, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (CountTotalPendingChanges() > 0)
+        {
+            var discard = MessageBox.Show(
+                this,
+                "Switching profiles will discard your staged, unapplied changes. Continue?",
+                "Discard staged changes?",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (discard != DialogResult.Yes)
+                return;
+            DiscardAllPendingChanges();
+        }
+
+        string currentProfile = _prefs.PreferredDshProfile;
+        CaptureCurrentAppProfileSettings(currentProfile);
+        UserPrefsService.Save(_prefs);
+
+        var currentSettings = GetOrCreateAppProfileSettings(currentProfile);
+        if (!_prefs.AppProfiles.TryGetValue(profile, out var targetSettings))
+        {
+            targetSettings = currentSettings.Clone();
+            _prefs.AppProfiles[profile] = targetSettings;
+        }
+
+        var changes = _strataSnap.Models
+            .Where(model => targetSettings.StrataModelConfigs.TryGetValue(Path.GetFullPath(model.FilePath), out var target) &&
+                            !string.Equals(File.ReadAllText(model.FilePath), target, StringComparison.Ordinal))
+            .Select(model => (
+                Model: model,
+                Before: File.ReadAllText(model.FilePath),
+                Target: targetSettings.StrataModelConfigs[Path.GetFullPath(model.FilePath)]))
+            .ToList();
+
+        if (changes.Count > 0 &&
+            !ConfirmApplyAndRestart(
+                "Switch App Profile",
+                changes.Select(change => $"Strata Tweaks → {change.Model.DisplayName}").ToList(),
+                affectsStrata: true,
+                affectsDsh: false,
+                confirmButtonText: "Switch Profile"))
+        {
+            return;
+        }
+
+        SetBusy(true, $"Switching to app profile '{profile}'…", indeterminate: true);
+        var applied = new List<(StrataModelConfig Model, string Before)>();
+        try
+        {
+            foreach (var change in changes)
+            {
+                var result = _strataService.ApplyProfileConfigSnapshot(change.Model, change.Target);
+                AppendLog($"[App Profile] {result.Message}");
+                if (!result.Success)
+                {
+                    foreach (var previous in applied.AsEnumerable().Reverse())
+                    {
+                        var rollback = _strataService.ApplyProfileConfigSnapshot(previous.Model, previous.Before);
+                        AppendLog($"[App Profile] Rollback: {rollback.Message}");
+                    }
+                    _statusBanner.ShowMessage($"Profile switch stopped: {result.Message}", AppleBadgeTone.Red);
+                    return;
+                }
+                applied.Add((change.Model, change.Before));
+            }
+
+            _prefs.SavedCatalogPresets = targetSettings.SavedCatalogPresets
+                .ToDictionary(kv => kv.Key, kv => kv.Value.Clone(), StringComparer.OrdinalIgnoreCase);
+            _prefs.PreferredDshProfile = profile;
+            UserPrefsService.Save(_prefs);
+
+            if (changes.Count > 0 && AppInstallerService.IsProcessRunning("strata-desktop"))
+            {
+                var restart = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                AppendLog($"[Strata] {restart.Message}");
+                _strataNeedsRestart = !restart.Success;
+            }
+
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage($"Switched to app profile '{profile}'.", AppleBadgeTone.Green);
+        }
+        finally
+        {
+            SetBusy(false);
         }
     }
 
