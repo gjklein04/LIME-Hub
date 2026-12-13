@@ -128,7 +128,7 @@ public static class LocalizationService
             ["settings.tray_title"] = "Minimize to system tray",
             ["settings.tray_sub"] = "Keep LIME Hub running quietly in the taskbar tray when minimized.",
             ["settings.customizer_title"] = "LIME Style UI Theme Customizer",
-            ["settings.customizer_sub"] = "Customize accent palette, wordmark, or logo on the standalone dsh-lime-style plugin.",
+            ["settings.customizer_sub"] = "Customize accent palette, wordmark, or logo on the LIME Style UI (dsh-claude-style) theme.",
             ["settings.customize_btn"] = "Customize",
             ["settings.sec_network"] = "NETWORK & PRIVACY",
             ["settings.sec_tools"] = "SHORTCUTS, BACKUP & UPDATES",

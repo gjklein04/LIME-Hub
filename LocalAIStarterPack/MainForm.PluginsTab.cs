@@ -1063,7 +1063,7 @@ public sealed partial class MainForm
             facts.Add(("DSH Support", item.IsHostIncompatible ? $"{item.IncompatibleReason}" : $"Compatible ({item.RequiredDshRange})"));
         if (!string.IsNullOrWhiteSpace(item.RecommendedSpec)) facts.Add(("Source", item.RecommendedSpec));
 
-        bool isLimeTheme = item.PackageName.Equals("dsh-lime-style", StringComparison.OrdinalIgnoreCase);
+        bool isLimeTheme = item.PackageName.Equals("dsh-claude-style", StringComparison.OrdinalIgnoreCase);
         ToggleInlineDetail($"starter:{item.PackageName}", anchor, width =>
         {
             var panel = new InlineStoreDetail(
@@ -1079,7 +1079,7 @@ public sealed partial class MainForm
                 primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled && (!item.IsInstalled || isLimeTheme || NetworkGuard.IsOnline),
                 primaryNote: item.IsInstalled
                     ? (isLimeTheme
-                        ? "Customize accent palette, wordmark text, or custom logo on standalone dsh-lime-style."
+                        ? "Customize accent palette, wordmark text, or custom logo on LIME Style UI (dsh-claude-style)."
                         : "Updates this plugin to the latest release and keeps English-only files.")
                     : "Installs this Starter Pack plugin into your DeepSeek Harness profile.");
             panel.PrimaryClicked += (_, _) =>

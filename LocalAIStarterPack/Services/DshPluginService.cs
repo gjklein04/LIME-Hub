@@ -138,9 +138,9 @@ public sealed class DshPluginService
             "Dual workbench: file tree, Git graph, editable CodeMirror, Mermaid & task topology",
             "Workbench", DshPluginKind.DshBundle, "DSH-better-sidebar-", "0.33.0", "0.34.0"),
 
-        new("lime-style", "dsh-lime-style", "DSH LIME Style UI (Standalone Theme)",
-            "Standalone LIME desktop theme (custom lime logo & wordmark) — coexists cleanly alongside dsh-claude-style",
-            "Theme", DshPluginKind.DshBundle, "dsh-lime-style-", "0.23.0", "0.23.0", LocalArchiveOnly: true, PreferLocalArchive: true),
+        new("claude-style", "dsh-claude-style", "DSH LIME Style UI (Claude Theme)",
+            "LIME desktop theme (custom lime logo, green mascot & wordmark) built cleanly as one single theme plugin",
+            "Theme", DshPluginKind.DshBundle, "dsh-claude-style-", "0.23.0", "0.23.0", LocalArchiveOnly: true, PreferLocalArchive: true),
 
         new("free-search", "dsh-free-search", "DSH Free Web Search",
             "Built-in zero-API-key multi-engine web search + clean page fetcher",
@@ -654,12 +654,12 @@ public sealed class DshPluginService
         }
 
         string spec;
-        if (item.PackageName.Equals("dsh-lime-style", StringComparison.OrdinalIgnoreCase))
+        if (item.PackageName.Equals("dsh-claude-style", StringComparison.OrdinalIgnoreCase))
         {
             var localZip = item.LocalArchivePath ?? DiscoverLocalArchives().FirstOrDefault(f =>
-                Path.GetFileName(f).StartsWith("dsh-lime-style-", StringComparison.OrdinalIgnoreCase));
+                Path.GetFileName(f).StartsWith("dsh-claude-style-", StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrEmpty(localZip) || !File.Exists(localZip))
-                return new OperationResult(false, "Embedded LIME Style archive not found.");
+                return new OperationResult(false, "Embedded LIME Style theme archive not found.");
             var prepared = PrepareLocalArchiveForPnpm(localZip, item.PackageName, onLog);
             if (!prepared.Success) return prepared;
             spec = prepared.Message;
@@ -1810,46 +1810,135 @@ public sealed class DshPluginService
     }
 
     /// <summary>
-    /// Patches dsh-lime-style's client.js if an older copy is installed so enabling other composer plugins
-    /// never causes duplicate/overflowing model pickers in DeepSeek Harness.
+    /// Removes any leftover duplicate 'dsh-lime-style' plugin so only one theme plugin ('dsh-claude-style')
+    /// is ever active (preventing overlapping double composer controls/mascots), and patches
+    /// dsh-claude-style/lib/client.js so composer slot buttons never break native model-picker hiding.
     /// </summary>
     public static bool RepairLimeStyleComposerGlitch(string profileDir, Action<string>? onLog = null)
     {
+        bool changed = false;
         try
         {
-            string clientJs = Path.Combine(profileDir, "node_modules", "dsh-lime-style", "lib", "client.js");
-            if (!File.Exists(clientJs)) return false;
-
-            string text = File.ReadAllText(clientJs, Encoding.UTF8);
-            bool changed = false;
-
-            const string oldCss = "body[data-dsh-lime-style][data-dsh-lime-composer-active] [data-dsh-lime-model-host]{display:none!important}";
-            const string newCss = "body[data-dsh-lime-style] [data-dsh-lime-model-host]{display:none!important}";
-            if (text.Contains(oldCss, StringComparison.Ordinal))
+            // 1. Remove any leftover duplicate dsh-lime-style from package.json
+            string pkgPath = Path.Combine(profileDir, "package.json");
+            if (File.Exists(pkgPath))
             {
-                text = text.Replace(oldCss, newCss, StringComparison.Ordinal);
-                changed = true;
+                try
+                {
+                    var node = JsonNode.Parse(File.ReadAllText(pkgPath, Encoding.UTF8)) as JsonObject;
+                    bool pkgChanged = false;
+                    if (node?["dependencies"] is JsonObject deps && deps.ContainsKey("dsh-lime-style"))
+                    {
+                        deps.Remove("dsh-lime-style");
+                        pkgChanged = true;
+                    }
+                    if (node?["dsh"]?["profile"]?["bundles"] is JsonArray bundles)
+                    {
+                        for (int i = bundles.Count - 1; i >= 0; i--)
+                        {
+                            if (string.Equals(bundles[i]?.GetValue<string>(), "dsh-lime-style", StringComparison.OrdinalIgnoreCase))
+                            {
+                                bundles.RemoveAt(i);
+                                pkgChanged = true;
+                            }
+                        }
+                    }
+                    if (pkgChanged)
+                    {
+                        File.WriteAllText(pkgPath, node!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n",
+                            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                        changed = true;
+                        onLog?.Invoke("[LIME Theme] Removed duplicate 'dsh-lime-style' from package.json (using single dsh-claude-style theme).");
+                    }
+                }
+                catch { }
             }
 
-            const string oldJs = "let y=p.querySelector(`:scope > :not([${nr}])`);y!==null&&y.toggleAttribute(\"data-dsh-lime-model-host\",te().effortSlider===!0)";
-            const string newJs = "let y=p.querySelector(`:scope > :not([${nr}]):not([data-slot-item])`);y!==null&&y.toggleAttribute(\"data-dsh-lime-model-host\",te().modelPicker!==!1)";
-            if (text.Contains(oldJs, StringComparison.Ordinal))
+            // 2. Remove any leftover ui-skin-lime-style block from cordis.patch.yml
+            string patchPath = Path.Combine(profileDir, "cordis.patch.yml");
+            if (File.Exists(patchPath))
             {
-                text = text.Replace(oldJs, newJs, StringComparison.Ordinal);
-                changed = true;
+                try
+                {
+                    var lines = File.ReadAllLines(patchPath, Encoding.UTF8);
+                    var kept = new List<string>(lines.Length);
+                    bool skipping = false;
+                    bool patchChanged = false;
+                    foreach (var ln in lines)
+                    {
+                        if (ln.StartsWith("- id: ui-skin-lime-style", StringComparison.Ordinal))
+                        {
+                            skipping = true;
+                            patchChanged = true;
+                            continue;
+                        }
+                        if (skipping)
+                        {
+                            if (ln.StartsWith("  ", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(ln))
+                                continue;
+                            skipping = false;
+                        }
+                        kept.Add(ln);
+                    }
+                    if (patchChanged)
+                    {
+                        File.WriteAllText(patchPath, string.Join("\n", kept).TrimEnd() + "\n",
+                            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                        changed = true;
+                        onLog?.Invoke("[LIME Theme] Removed duplicate 'ui-skin-lime-style' from cordis.patch.yml.");
+                    }
+                }
+                catch { }
             }
 
-            if (changed)
+            // 3. Delete leftover node_modules/dsh-lime-style & cached local-plugins/dsh-lime-style-*.tgz
+            string dupDir = Path.Combine(profileDir, "node_modules", "dsh-lime-style");
+            if (Directory.Exists(dupDir))
             {
-                File.WriteAllText(clientJs, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                onLog?.Invoke("[LIME Style] Patched composer model-picker selector to prevent duplicate picker overflow.");
+                try { Directory.Delete(dupDir, recursive: true); changed = true; } catch { }
             }
-            return changed;
+            string localCacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dsh", "local-plugins");
+            if (Directory.Exists(localCacheDir))
+            {
+                foreach (var dupTgz in Directory.GetFiles(localCacheDir, "dsh-lime-style-*.tgz"))
+                {
+                    try { File.Delete(dupTgz); changed = true; } catch { }
+                }
+            }
+
+            // 4. Patch dsh-claude-style/lib/client.js composer selector if older copy is present
+            string clientJs = Path.Combine(profileDir, "node_modules", "dsh-claude-style", "lib", "client.js");
+            if (File.Exists(clientJs))
+            {
+                string text = File.ReadAllText(clientJs, Encoding.UTF8);
+                bool jsChanged = false;
+
+                const string oldCss = "body[data-dsh-claude-style][data-dsh-claude-composer-active] [data-dsh-claude-model-host]{display:none!important}";
+                const string newCss = "body[data-dsh-claude-style] [data-dsh-claude-model-host]{display:none!important}";
+                if (text.Contains(oldCss, StringComparison.Ordinal))
+                {
+                    text = text.Replace(oldCss, newCss, StringComparison.Ordinal);
+                    jsChanged = true;
+                }
+
+                const string oldJs = "let y=p.querySelector(`:scope > :not([${nr}])`);y!==null&&y.toggleAttribute(\"data-dsh-claude-model-host\",te().effortSlider===!0)";
+                const string newJs = "let y=p.querySelector(`:scope > :not([${nr}]):not([data-slot-item])`);y!==null&&y.toggleAttribute(\"data-dsh-claude-model-host\",te().modelPicker!==!1)";
+                if (text.Contains(oldJs, StringComparison.Ordinal))
+                {
+                    text = text.Replace(oldJs, newJs, StringComparison.Ordinal);
+                    jsChanged = true;
+                }
+
+                if (jsChanged)
+                {
+                    File.WriteAllText(clientJs, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    changed = true;
+                    onLog?.Invoke("[LIME Theme] Patched dsh-claude-style composer model-picker selector.");
+                }
+            }
         }
-        catch
-        {
-            return false;
-        }
+        catch { }
+        return changed;
     }
 
     private static string QuoteArg(string arg) =>

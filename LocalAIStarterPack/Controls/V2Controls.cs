@@ -451,7 +451,7 @@ public sealed class CommandPaletteDialog : Form
 }
 
 /// <summary>
-/// Built-in LIME Style UI Theme Customizer for standalone dsh-lime-style (accent color, custom wordmark, custom logo).
+/// Built-in LIME Style UI Theme Customizer for dsh-claude-style (accent color, custom wordmark, custom logo).
 /// </summary>
 public sealed class LimeThemeCustomizerDialog : Form
 {
@@ -474,7 +474,7 @@ public sealed class LimeThemeCustomizerDialog : Form
 
         var lblTitle = new Label
         {
-            Text = "Customize LIME Style UI (dsh-lime-style)",
+            Text = "Customize LIME Style UI (dsh-claude-style)",
             Location = new Point(20, 16),
             Size = new Size(450, 24),
             Font = AppleTheme.MakeFont(11.0f, FontStyle.Bold),
@@ -485,7 +485,7 @@ public sealed class LimeThemeCustomizerDialog : Form
 
         var lblSub = new Label
         {
-            Text = "Customizes your standalone dsh-lime-style theme without affecting dsh-claude-style.",
+            Text = "Customize the accent color, wordmark text, or logo on your LIME Style theme.",
             Location = new Point(20, 40),
             Size = new Size(450, 18),
             Font = AppleTheme.MakeFont(8.0f),

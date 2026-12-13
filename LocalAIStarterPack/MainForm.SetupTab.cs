@@ -980,7 +980,7 @@ public sealed partial class MainForm
     // Plugins that speed up sessions or add zero prompt/tool/hook token overhead in Max Speed:
     private static readonly HashSet<string> SpeedSafeAndAcceleratorPlugins = new(StringComparer.OrdinalIgnoreCase)
     {
-        "dsh-lime-style",        // Pure CSS UI skin (0 token overhead)
+        "dsh-claude-style",      // Pure CSS UI skin (0 token overhead)
         "dsh-plugin-save-token", // Reversible tool-output compressor (cuts prompt tokens & speeds up TTFT)
         "dsh-ops",               // Rust-powered fast file search/read & shell tools
         "dsh-context",           // Context insight & /context pruning to keep KV cache slim

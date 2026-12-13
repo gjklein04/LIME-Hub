@@ -6,9 +6,8 @@ namespace LocalAIStarterPack.Services;
 public sealed record LimeAccentPreset(string Name, string PrimaryHex, string MidHex, string LightHex, string DarkHex);
 
 /// <summary>
-/// Customizes the standalone dsh-lime-style plugin live inside a DeepSeek Harness profile:
-/// accent color palette, custom wordmark text, and optional custom PNG/SVG logo —
-/// without touching upstream dsh-claude-style!
+/// Customizes the LIME-skinned dsh-claude-style theme plugin live inside a DeepSeek Harness profile:
+/// accent color palette, custom wordmark text, and optional custom PNG/SVG logo.
 /// </summary>
 public static class LimeThemeCustomizerService
 {
@@ -30,9 +29,9 @@ public static class LimeThemeCustomizerService
     {
         try
         {
-            var pluginDir = Path.Combine(profileDir, "node_modules", "dsh-lime-style");
+            var pluginDir = Path.Combine(profileDir, "node_modules", "dsh-claude-style");
             if (!Directory.Exists(pluginDir))
-                return new OperationResult(false, "Standalone 'dsh-lime-style' is not installed in this profile yet — install it first.");
+                return new OperationResult(false, "'dsh-claude-style' (LIME Style UI) is not installed in this profile yet — enable and apply it first.");
 
             // 1. Update skin.json accent color & title
             var skinPath = Path.Combine(pluginDir, "skin.json");
@@ -68,8 +67,8 @@ public static class LimeThemeCustomizerService
                     string encoded = "data:image/svg+xml," + Uri.EscapeDataString(wordSvg);
                     js = Regex.Replace(
                         js,
-                        @"--dsh-lime-image-claude-word:\s*url\(""data:image/svg\+xml,[^""]+""\)",
-                        $"--dsh-lime-image-claude-word: url(\"{encoded}\")");
+                        @"--dsh-claude-image-claude-word:\s*url\(""data:image/svg\+xml,[^""]+""\)",
+                        $"--dsh-claude-image-claude-word: url(\"{encoded}\")");
                 }
 
                 // Optional custom PNG/SVG logo file
@@ -81,7 +80,7 @@ public static class LimeThemeCustomizerService
                     {
                         var svgText = File.ReadAllText(customLogoFilePath, Encoding.UTF8);
                         dataUri = "data:image/svg+xml," + Uri.EscapeDataString(svgText);
-                        File.WriteAllText(Path.Combine(pluginDir, "lib", "lime-mark.svg"), svgText, Encoding.UTF8);
+                        File.WriteAllText(Path.Combine(pluginDir, "lib", "claude-mark.svg"), svgText, Encoding.UTF8);
                     }
                     else
                     {
@@ -92,14 +91,14 @@ public static class LimeThemeCustomizerService
 
                     js = Regex.Replace(
                         js,
-                        @"--dsh-lime-image-claude-mark-clay:\s*url\(""data:[^""]+""\)",
-                        $"--dsh-lime-image-claude-mark-clay: url(\"{dataUri}\")");
+                        @"--dsh-claude-image-claude-mark-clay:\s*url\(""data:[^""]+""\)",
+                        $"--dsh-claude-image-claude-mark-clay: url(\"{dataUri}\")");
                 }
 
                 File.WriteAllText(clientPath, js, Encoding.UTF8);
             }
 
-            return new OperationResult(true, $"Applied '{accent.Name}' theme customization to dsh-lime-style — restart DeepSeek Harness to see it live!");
+            return new OperationResult(true, $"Applied '{accent.Name}' theme customization to dsh-claude-style — restart DeepSeek Harness to see it live!");
         }
         catch (Exception ex)
         {

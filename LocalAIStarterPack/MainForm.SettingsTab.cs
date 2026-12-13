@@ -195,7 +195,7 @@ public sealed partial class MainForm
             TextRenderer.DrawText(g, LocalizationService.T("settings.customizer_title", "LIME Style UI Theme Customizer"), tf,
                 new Rectangle(16, 10, maxW, 20), p.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, LocalizationService.T("settings.customizer_sub", "Customize accent palette, wordmark, or logo on the standalone dsh-lime-style plugin."), sf,
+            TextRenderer.DrawText(g, LocalizationService.T("settings.customizer_sub", "Customize accent palette, wordmark, or logo on the LIME Style UI (dsh-claude-style) theme."), sf,
                 new Rectangle(16, 31, maxW, 18), p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
