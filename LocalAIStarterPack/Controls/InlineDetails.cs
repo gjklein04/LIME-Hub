@@ -11,11 +11,12 @@ namespace LocalAIStarterPack.Controls;
 /// </summary>
 public static class InstallSafety
 {
-    public const string ShortWarning = "Unverified content — install at your own risk. Plugins, skills & MCP servers are not checked by LIME Hub and can contain malware.";
+    public const string ShortWarning = "LIME Hub does not own, make, or verify third-party plugins, skills, or MCP servers — install at your own risk (unverified content can contain malware).";
 
     public const string FullWarning =
-        "Everything you install here comes from third parties. LIME Hub does not verify, audit or sandbox plugins, skills, MCP servers or their install scripts, and it cannot protect you from malware. " +
-        "Only install content from authors you trust. Read the source, keep backups, and use Offline Mode when you do not need the internet.";
+        "Third-party disclosure: LIME Hub does not own, create, verify, audit, or sandbox third-party plugins, skills, MCP servers, or their install scripts. " +
+        "All third-party extensions belong to their respective original authors and can contain malware. " +
+        "Only install content from authors you trust, review the source, and keep backups.";
 
     /// <summary>
     /// The risk is shown on every store card, safety label and install confirmation.

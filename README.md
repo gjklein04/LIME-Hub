@@ -15,6 +15,11 @@
     <strong>Download Latest Release (Windows x64)</strong>
   </a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="docs/BENCHMARKS.md">
+    <img src="docs/icons/zap.svg" width="16" height="16" align="absmiddle" alt="" />
+    <strong>Tested Results &amp; Benchmarks</strong>
+  </a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="https://github.com/gjklein04/LIME-Hub/archive/refs/heads/main.zip">
     <img src="docs/icons/code.svg" width="16" height="16" align="absmiddle" alt="" />
     <strong>Download Source Code (.zip)</strong>
@@ -46,11 +51,11 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **Lossless Fast** (zero quality loss), **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 
-### Highlights in v1.0.9
+### Highlights in v1.1.0
 
-- **Embedded Custom Plugins Inside `LIME Hub.exe`** — Your custom **LIME Style UI** theme (glossy sliced-lime SVG logo + geometric **LIME** wordmark) and **Qwen3.8 / Local Model QoL** are now embedded directly inside `LIME Hub.exe` — no extra `.zip` files needed! Standard community plugins still auto-fetch the exact version matched to your DeepSeek Harness host on install.
-- **Fixed LIME Style Logo Rendering** — Properly URL-encoded SVG data URIs (`%23`) so the custom sliced-lime logo and **LIME** wordmark render cleanly inside DeepSeek Harness.
-- **Crash Fix & Cleaner Plugins Toolbar** — Fixed an `ObjectDisposedException` when switching tabs while the DSH **Versions** picker is loading, and removed the redundant `Clean Non-EN` button (English-default cleanup runs automatically on plugin install/update).
+- **Standalone `dsh-lime-style` Plugin (Coexists with `dsh-claude-style`)** — LIME Hub's custom **LIME Style UI** theme (glossy sliced-lime SVG logo + geometric **LIME** wordmark) is now its own namespace-isolated plugin (`dsh-lime-style`, embedded inside `LIME Hub.exe`). You can install both **`dsh-claude-style`** and **`dsh-lime-style`** side by side in DeepSeek Harness with zero conflicts!
+- **Real-World Tested Results & Playtest Benchmarks** — Added a full 8-build benchmark & playtest report ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)) with 1280x720 screenshots, grades, Pros/Cons, proof of Prompt Rewriter & Looping gains, and a deep-dive technical explanation of why `8GB Turbo` should only be used on 8 GB GPUs (not 24 GB cards).
+- **Clear Third-Party Plugin Ownership Disclosure** — Explicitly states in both the app and README that LIME Hub does not own, create, or verify third-party plugins, skills, or MCP servers.
 - **Lossless Fast Preset** — Zero-quality-loss speed preset in **Strata Tweaks** that enables every lossless VRAM, scheduling, prefetch, RAM-pinning, draft-sampling, and stability speedup while keeping lossy routing approximations (**Tail Skip**, **Route Prior**, **Inkling Turbo**, **Ling Skip**) explicitly **OFF**.
 
 - **DSH Version Switcher & Plugin Compatibility Guard** — Reads each installed plugin's real `engines.dsh` and `peerDependencies` SemVer ranges so LIME Hub warns you whenever plugins are incompatible with your installed or target DeepSeek Harness version, and lets you upgrade or downgrade DeepSeek Harness directly from **Versions** (or browse a local `.exe` installer).
@@ -61,7 +66,23 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 - **Offline Mode** — One toggle on the Setup tab (with confirmation warning) pauses all LIME Hub internet requests (release checks, auto-update, Plugin Hub, Skills Hub, MCP Hub) and disables internet-using DSH plugins (**DSH Plugin Hub**, **DSH Pocket**, and **DSH Free Web Search**). Offline Mode does not modify DeepSeek account authentication or login.
 - **Native Windows 11 Frame & Resizing** — Clean 1 px rounded Windows 11 border, smooth resize from every edge and corner, maximize/restore, double-click title bar, and **F11** fullscreen.
 
-> <img src="docs/icons/alert.svg" width="15" height="15" align="absmiddle" alt="" /> **Install everything at your own risk.** Plugins, skills, and MCP servers come from third parties. LIME Hub does not verify or sandbox them and cannot protect you from malware. Only install content from authors you trust.
+> <img src="docs/icons/alert.svg" width="15" height="15" align="absmiddle" alt="" /> **Third-Party Ownership &amp; Safety Disclosure:** LIME Hub does **not** own, create, maintain, verify, or sandbox any third-party plugins, skills, or MCP servers shown or installed through this app. All third-party plugins, skills, and MCP servers belong to their respective original authors (and `dsh-lime-style` is a standalone MIT-attributed skin derivative of `Nwflower/dsh-claude-style`). Install everything at your own risk — unverified third-party content can contain malware.
+
+---
+
+## <img src="docs/icons/zap.svg" width="20" height="20" align="absmiddle" alt="" /> Tested Results &amp; Playtest Benchmarks
+
+We benchmarked **8 untouched one-shot FPS game builds** (`Qwen4-35B-A3B` on RTX 3090 24 GB + 64 GB RAM) across **8GB Turbo**, **Best for My PC**, **Max Speed**, **DFlash vs. Looping**, **With vs. Without Prompt Rewriter**, and **Raw DSH/Strata** — playtesting every build in Chromium and grading visuals, code reliability, and throughput.
+
+| Top Runs | Preset &amp; Mode | Speed | Errors | Grade |
+| --- | --- | :---: | :---: | :---: |
+| **#1 — Skyward Shrines** | 8GB Turbo + DFlash + Prompt Gen | ~140 tok/s | 0 | **A+ (96)** — Zero-CDN custom WebGL FPS, lantern shooting, glide, orbs, self-tested |
+| **#2 — Floating Realms** | 8GB Turbo + Looping + Prompt Gen | ~70 tok/s | 0 | **A (93)** — Best twilight atmosphere, Torii framing, bamboo &amp; pine islands |
+| **#6 — Uki-Jima Sky Isles** | Best for PC + Looping + Prompt Gen | ~70–90 tok/s | 0 | **A- (91)** — 6-island discovery HUD (`1/6`) &amp; Japanese location toasts |
+| **#4 — The Floating Isles** | Best for PC + DFlash + Prompt Gen | ~150 tok/s | 0 | **A- (90)** — Best speed-to-quality sweet spot with crisp shadows &amp; dusk sky |
+| **#7 — Max Speed** | Aggressive Lossy Speed | Fastest | 1 Fatal | **F (35)** — Crashes on init (`makeShrine()` missing arg) — use **Lossless Fast** instead! |
+
+**[Read the full Tested Results, 1280x720 Screenshots, Pros/Cons Sheet &amp; 8GB Turbo Root-Cause Analysis →](docs/BENCHMARKS.md)**
 
 ---
 
@@ -85,7 +106,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v1.0.9-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the custom LIME Style theme embedded inside)* — or **`LIME-Hub-v1.0.9-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v1.1.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the standalone `dsh-lime-style` theme embedded inside)* — or **`LIME-Hub-v1.1.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

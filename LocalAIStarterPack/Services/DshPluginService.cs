@@ -138,9 +138,9 @@ public sealed class DshPluginService
             "Dual workbench: file tree, Git graph, editable CodeMirror, Mermaid & task topology",
             "Workbench", DshPluginKind.DshBundle, "DSH-better-sidebar-", "0.33.0", "0.34.0"),
 
-        new("claude-style", "dsh-claude-style", "DSH LIME Style UI (Custom Lime Logo)",
-            "Custom LIME desktop theme with glossy lime slice logo, LIME wordmark & refined typography",
-            "Theme", DshPluginKind.DshBundle, "dsh-claude-style-", "0.23.0", "0.23.0", PreferLocalArchive: true),
+        new("lime-style", "dsh-lime-style", "DSH LIME Style UI (Standalone Theme)",
+            "Standalone LIME desktop theme (custom lime logo & wordmark) — coexists cleanly alongside dsh-claude-style",
+            "Theme", DshPluginKind.DshBundle, "dsh-lime-style-", "0.23.0", "0.23.0", LocalArchiveOnly: true, PreferLocalArchive: true),
 
         new("free-search", "dsh-free-search", "DSH Free Web Search",
             "Built-in zero-API-key multi-engine web search + clean page fetcher (English default)",
@@ -585,8 +585,10 @@ public sealed class DshPluginService
             }
             else if (def.LocalArchiveOnly)
             {
-                // Fallback to GitHub spec if user ran exe without the local zip next to it
-                installSpec = "github:Yunado/dsh-qwen-local-qol#v0.3.10";
+                if (def.PackageName.Equals("dsh-qwen38-local-qol", StringComparison.OrdinalIgnoreCase))
+                    installSpec = "github:Yunado/dsh-qwen-local-qol#v0.3.10";
+                else
+                    return new OperationResult(false, $"Embedded archive for {def.DisplayName} could not be found.");
             }
             else
             {
@@ -643,9 +645,25 @@ public sealed class DshPluginService
             await Task.Delay(500, ct);
         }
 
-        string spec = item.StarterDef is { LocalArchiveOnly: true }
-            ? "github:Yunado/dsh-qwen-local-qol"
-            : $"{item.PackageName}@latest";
+        string spec;
+        if (item.PackageName.Equals("dsh-lime-style", StringComparison.OrdinalIgnoreCase))
+        {
+            var localZip = item.LocalArchivePath ?? DiscoverLocalArchives().FirstOrDefault(f =>
+                Path.GetFileName(f).StartsWith("dsh-lime-style-", StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrEmpty(localZip) || !File.Exists(localZip))
+                return new OperationResult(false, "Embedded LIME Style archive not found.");
+            var prepared = PrepareLocalArchiveForPnpm(localZip, item.PackageName, onLog);
+            if (!prepared.Success) return prepared;
+            spec = prepared.Message;
+        }
+        else if (item.StarterDef is { LocalArchiveOnly: true })
+        {
+            spec = "github:Yunado/dsh-qwen-local-qol";
+        }
+        else
+        {
+            spec = $"{item.PackageName}@latest";
+        }
 
         onLog?.Invoke($"[DSH] Updating {item.DisplayName} ({spec})...");
         var res = await RunDshPluginCommandAsync(snap, ["add", spec, $"--registry={NpmOfficialRegistry}"], onLog, ct);
