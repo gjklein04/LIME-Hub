@@ -46,10 +46,11 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **Lossless Fast** (zero quality loss), **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 
-### Highlights in v1.0.8
+### Highlights in v1.0.9
 
-- **LIME Style UI Theme (Custom Lime Logo)** — Rebranded the included DSH theme plugin to **LIME Style** with a custom glossy sliced-lime SVG logo and geometric **LIME** vector wordmark.
-- **Crash Fix & Cleaner Plugins Toolbar** — Fixed an `ObjectDisposedException` when switching tabs while the DSH **Versions** picker is loading, and removed the redundant `Clean Non-EN` button (English-default cleanup continues automatically on plugin install/update).
+- **Embedded Custom Plugins Inside `LIME Hub.exe`** — Your custom **LIME Style UI** theme (glossy sliced-lime SVG logo + geometric **LIME** wordmark) and **Qwen3.8 / Local Model QoL** are now embedded directly inside `LIME Hub.exe` — no extra `.zip` files needed! Standard community plugins still auto-fetch the exact version matched to your DeepSeek Harness host on install.
+- **Fixed LIME Style Logo Rendering** — Properly URL-encoded SVG data URIs (`%23`) so the custom sliced-lime logo and **LIME** wordmark render cleanly inside DeepSeek Harness.
+- **Crash Fix & Cleaner Plugins Toolbar** — Fixed an `ObjectDisposedException` when switching tabs while the DSH **Versions** picker is loading, and removed the redundant `Clean Non-EN` button (English-default cleanup runs automatically on plugin install/update).
 - **Lossless Fast Preset** — Zero-quality-loss speed preset in **Strata Tweaks** that enables every lossless VRAM, scheduling, prefetch, RAM-pinning, draft-sampling, and stability speedup while keeping lossy routing approximations (**Tail Skip**, **Route Prior**, **Inkling Turbo**, **Ling Skip**) explicitly **OFF**.
 
 - **DSH Version Switcher & Plugin Compatibility Guard** — Reads each installed plugin's real `engines.dsh` and `peerDependencies` SemVer ranges so LIME Hub warns you whenever plugins are incompatible with your installed or target DeepSeek Harness version, and lets you upgrade or downgrade DeepSeek Harness directly from **Versions** (or browse a local `.exe` installer).
@@ -84,7 +85,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v1.0.8-win-x64-Portable.zip`** *(recommended — self-contained, no .NET install required, includes the custom LIME Style theme)* — or **`LIME-Hub-v1.0.8-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v1.0.9-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the custom LIME Style theme embedded inside)* — or **`LIME-Hub-v1.0.9-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

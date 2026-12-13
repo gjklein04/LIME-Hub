@@ -1591,12 +1591,43 @@ public sealed class DshPluginService
         }
     }
 
+    private static string EnsureEmbeddedPluginsExtracted()
+    {
+        var outDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LimeHub",
+            "EmbeddedPlugins");
+        try
+        {
+            Directory.CreateDirectory(outDir);
+            var asm = typeof(DshPluginService).Assembly;
+            const string prefix = "EmbeddedPlugin:";
+            foreach (var resName in asm.GetManifestResourceNames())
+            {
+                if (!resName.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                var fileName = resName[prefix.Length..];
+                var dest = Path.Combine(outDir, fileName);
+                using var src = asm.GetManifestResourceStream(resName);
+                if (src is null) continue;
+                if (!File.Exists(dest) || new FileInfo(dest).Length != src.Length)
+                {
+                    using var fs = File.Create(dest);
+                    src.CopyTo(fs);
+                }
+            }
+        }
+        catch { /* Ignore extraction errors */ }
+        return outDir;
+    }
+
     private static List<string> DiscoverLocalArchives()
     {
+        var embeddedDir = EnsureEmbeddedPluginsExtracted();
         var dirs = new List<string?>
         {
             AppContext.BaseDirectory,
             Path.Combine(AppContext.BaseDirectory, "Plugins"),
+            embeddedDir,
             Directory.GetParent(AppContext.BaseDirectory.TrimEnd('\\', '/'))?.FullName,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Local AI Starter Pack"),
         };
