@@ -12,39 +12,29 @@ public sealed partial class MainForm
     {
         int y = 0;
 
-        // 1. Header Card (clean, uncluttered — mirrors Skills Hub)
-        var headerCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(CardWidth, 70),
-            DrawRowDividers = false,
-        };
-
         var btnAddCustom = new AppleButton
         {
             Text = "+ Custom MCP",
             Variant = AppleButtonVariant.Primary,
-            CornerRadius = 8f,
+            CornerRadius = 8.5f,
             FontSizePt = 8.2f,
-            Size = new Size(114, 30),
-            Location = new Point(CardWidth - 128, 20),
+            Size = new Size(116, 32),
+            Location = new Point(CardWidth - 116, 11),
             Enabled = !_isBusy,
         };
         btnAddCustom.Click += (_, _) => OpenMcpEditorDialog(existing: null);
-        headerCard.Controls.Add(btnAddCustom);
 
         var btnImport = new AppleButton
         {
             Text = "↓ Import from PC",
             Variant = AppleButtonVariant.Success,
-            CornerRadius = 8f,
+            CornerRadius = 8.5f,
             FontSizePt = 8.0f,
-            Size = new Size(134, 30),
-            Location = new Point(btnAddCustom.Left - 142, 20),
+            Size = new Size(134, 32),
+            Location = new Point(btnAddCustom.Left - 142, 11),
             Enabled = !_isBusy,
         };
         btnImport.Click += (_, _) => ImportMcpsFromOtherClients();
-        headerCard.Controls.Add(btnImport);
 
         var pillProfile = new AppleOptionPill
         {
@@ -53,7 +43,7 @@ public sealed partial class MainForm
             Options = _dshSnap.AvailableProfiles.Select(pr => (pr, pr)).ToArray(),
             Enabled = !_isBusy,
         };
-        pillProfile.Location = new Point(btnImport.Left - pillProfile.Width - 8, (70 - pillProfile.Height) / 2);
+        pillProfile.Location = new Point(btnImport.Left - pillProfile.Width - 8, 15);
         pillProfile.ValueSelected += (_, val) =>
         {
             _prefs.PreferredDshProfile = val;
@@ -63,33 +53,24 @@ public sealed partial class MainForm
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage($"Switched MCP target profile to '{val}'.", AppleBadgeTone.Blue);
         };
-        headerCard.Controls.Add(pillProfile);
 
-        headerCard.Controls.Add(new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) });
+        int pendingMcp = _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
+        string subText = pendingMcp > 0
+            ? $"{_mcpSnap.ActiveCount} active  •  {pendingMcp} staged change{(pendingMcp == 1 ? "" : "s")} — press Apply & Save"
+            : $"{_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}'  •  Auto-installs Node/npx & uv/uvx on Apply & Save";
 
-        headerCard.Paint += (_, e) =>
+        var pageHeader = new StudioPageHeaderControl
         {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            int tx = 68;
-            int maxW = Math.Max(120, pillProfile.Left - tx - 10);
-            using var hf = AppleTheme.MakeFont(10.4f, FontStyle.Bold);
-            TextRenderer.DrawText(g, "DeepSeek Harness MCP Servers", hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            int pendingMcp = _pendingMcpUpserts.Count + _pendingMcpRemovals.Count;
-            string sub = pendingMcp > 0
-                ? $"{_mcpSnap.ActiveCount} active  •  {pendingMcp} staged change{(pendingMcp == 1 ? "" : "s")} — press Apply & Save"
-                : $"{_mcpSnap.ActiveCount} active in '{_mcpSnap.Profile}'  •  Auto-installs Node/npx & uv/uvx on Apply & Save";
-            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), pendingMcp > 0 ? p.Orange : p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            Location = new Point(0, y),
+            Size = new Size(Math.Max(160, pillProfile.Left - 12), 56),
+            Title = "MCP Servers",
+            Subtitle = subText,
         };
-
-        _contentHost.Controls.Add(headerCard);
-        y = headerCard.Bottom + 1;
+        _contentHost.Controls.Add(pageHeader);
+        _contentHost.Controls.Add(pillProfile);
+        _contentHost.Controls.Add(btnImport);
+        _contentHost.Controls.Add(btnAddCustom);
+        y += 60;
 
         var safetyLabel = CreateSafetyLabel();
         safetyLabel.Location = new Point(2, y);

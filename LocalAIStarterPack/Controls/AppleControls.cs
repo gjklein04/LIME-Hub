@@ -1215,8 +1215,8 @@ public sealed class AppleSegmentedControl : Control
         {
             var selRect = new RectangleF(pad + _selectedIndex * segW, pad, segW, segH);
             using var sp = AppleTheme.RoundedRect(selRect, 6.8f);
-            Color thumbBg = p.IsDark ? Color.FromArgb(62, 62, 68) : Color.White;
-            Color thumbBorder = p.IsDark ? Color.FromArgb(88, 88, 96) : Color.FromArgb(205, 205, 212);
+            Color thumbBg = p.IsDark ? Color.FromArgb(46, 48, 56) : Color.White;
+            Color thumbBorder = AppleTheme.WithAlpha(p.AccentBlue, p.IsDark ? 120 : 95);
             using var sb = new SolidBrush(thumbBg);
             g.FillPath(sb, sp);
             using var spen = new Pen(thumbBorder, 1f);
@@ -2080,6 +2080,9 @@ public sealed class AppleStatusBanner : Control
 {
     private AppleBadgeTone _tone = AppleBadgeTone.Blue;
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool CompactConsoleMode { get; set; }
+
     public AppleStatusBanner()
     {
         SetStyle(
@@ -2107,6 +2110,34 @@ public sealed class AppleStatusBanner : Control
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
         var p = AppleTheme.Current;
+        Color accent = _tone switch
+        {
+            AppleBadgeTone.Green => p.Green,
+            AppleBadgeTone.Red => p.Red,
+            AppleBadgeTone.Orange => p.Orange,
+            AppleBadgeTone.Purple => p.Purple,
+            AppleBadgeTone.Neutral => p.TextSecondary,
+            _ => p.InfoBlue,
+        };
+
+        if (CompactConsoleMode)
+        {
+            // VODKA-style sleek bottom-bar live status indicator: crisp colored dot + clean tabular text
+            float dotSz = 7f;
+            float dotY = (Height - dotSz) / 2f;
+            using (var glow = new SolidBrush(AppleTheme.WithAlpha(accent, 55)))
+                g.FillEllipse(glow, 2f, dotY - 2.5f, dotSz + 5f, dotSz + 5f);
+            using (var dot = new SolidBrush(accent))
+                g.FillEllipse(dot, 4.5f, dotY, dotSz, dotSz);
+
+            using var fontCompact = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
+            var textRectCompact = new Rectangle(20, 0, Math.Max(40, Width - 24), Height);
+            TextRenderer.DrawText(g, Text, fontCompact, textRectCompact,
+                _tone == AppleBadgeTone.Red ? p.Red : (_tone == AppleBadgeTone.Orange ? p.Orange : p.TextPrimary),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            return;
+        }
+
         Color bg = _tone switch
         {
             AppleBadgeTone.Green => p.ToastSuccessBg,
@@ -2114,14 +2145,6 @@ public sealed class AppleStatusBanner : Control
             AppleBadgeTone.Orange => AppleTheme.WithAlpha(p.Orange, p.IsDark ? 34 : 28),
             AppleBadgeTone.Purple => AppleTheme.WithAlpha(p.Purple, p.IsDark ? 34 : 24),
             _ => p.ToastInfoBg,
-        };
-        Color accent = _tone switch
-        {
-            AppleBadgeTone.Green => p.Green,
-            AppleBadgeTone.Red => p.Red,
-            AppleBadgeTone.Orange => p.Orange,
-            AppleBadgeTone.Purple => p.Purple,
-            _ => p.InfoBlue,
         };
 
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);

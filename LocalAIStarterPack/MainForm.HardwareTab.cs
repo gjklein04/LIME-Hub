@@ -15,11 +15,32 @@ public sealed partial class MainForm
         var scroll = CreateScrollHost(_contentHost.Height);
         int rationaleH = Math.Max(90, _hardware.Rationale.Count * 22 + 18);
         int lowVramH = Math.Max(148, _hardware.LowVramTips.Count * 32 + 24);
-        int estH = 20 + 116 + 12 + 20 + 134 + 12 + 20 + rationaleH + 12 + 24 + lowVramH + 12 + 24 + 190 + 12;
+        int estH = 60 + 94 + 20 + 116 + 12 + 20 + 134 + 12 + 20 + rationaleH + 12 + 24 + lowVramH + 12 + 24 + 190 + 12;
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
 
-        // 0. Live Telemetry & VRAM Fit Card (updates every 2.2s without rebuilding the tab)
+        // 0a. Studio Page Header
+        var pageHeader = new StudioPageHeaderControl
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 56),
+            Title = "Hardware & Console",
+            Subtitle = $"{_hardware.TierLabel}  •  Live GPU telemetry, VRAM budget & installer activity log",
+        };
+        scroll.Controls.Add(pageHeader);
+        y += 60;
+
+        // 0b. Hero 3-Column Live Hardware Metric Strip
+        _hwHeroMetrics = new HeroMetricStripControl
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 82),
+            Cells = BuildHardwareHeroCells(),
+        };
+        scroll.Controls.Add(_hwHeroMetrics);
+        y = _hwHeroMetrics.Bottom + 14;
+
+        // 0c. Live Telemetry & VRAM Fit Card (updates every 2.2s without rebuilding the tab)
         var lblLive = CreateSectionLabel("LIVE GPU TELEMETRY, SYSTEM RAM & STRATA API MONITOR", 540);
         lblLive.Location = new Point(6, y);
         scroll.Controls.Add(lblLive);

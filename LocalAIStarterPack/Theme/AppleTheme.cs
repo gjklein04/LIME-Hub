@@ -8,6 +8,9 @@ public sealed class ApplePalette
     public bool IsDark { get; init; }
 
     public Color WindowBackground { get; init; }
+    public Color ShellBackground { get; init; }
+    public Color CanvasBackground { get; init; }
+    public Color CanvasBorder { get; init; }
     public Color WindowBorder { get; init; }
     public Color TitleBarBackground { get; init; }
     public Color TitleBarSeparator { get; init; }
@@ -50,15 +53,18 @@ public sealed class ApplePalette
     public static ApplePalette Dark { get; } = new()
     {
         IsDark = true,
-        WindowBackground = Color.FromArgb(28, 28, 30),
-        WindowBorder = Color.FromArgb(62, 62, 66),
-        TitleBarBackground = Color.FromArgb(36, 36, 38),
-        TitleBarSeparator = Color.FromArgb(52, 52, 56),
+        WindowBackground = Color.FromArgb(24, 24, 29),
+        ShellBackground = Color.FromArgb(16, 16, 19),
+        CanvasBackground = Color.FromArgb(24, 24, 29),
+        CanvasBorder = Color.FromArgb(40, 41, 48),
+        WindowBorder = Color.FromArgb(52, 53, 60),
+        TitleBarBackground = Color.FromArgb(16, 16, 19),
+        TitleBarSeparator = Color.FromArgb(36, 37, 43),
 
-        CardBackground = Color.FromArgb(40, 40, 44),
-        CardBorder = Color.FromArgb(58, 58, 63),
-        CardDivider = Color.FromArgb(54, 54, 58),
-        RowHover = Color.FromArgb(48, 48, 53),
+        CardBackground = Color.FromArgb(32, 33, 39),
+        CardBorder = Color.FromArgb(46, 47, 54),
+        CardDivider = Color.FromArgb(44, 45, 52),
+        RowHover = Color.FromArgb(40, 41, 48),
 
         TextPrimary = Color.FromArgb(245, 245, 247),
         TextSecondary = Color.FromArgb(156, 156, 164),
@@ -95,15 +101,18 @@ public sealed class ApplePalette
     public static ApplePalette Light { get; } = new()
     {
         IsDark = false,
-        WindowBackground = Color.FromArgb(242, 242, 247),
-        WindowBorder = Color.FromArgb(209, 209, 214),
-        TitleBarBackground = Color.FromArgb(250, 250, 252),
-        TitleBarSeparator = Color.FromArgb(226, 226, 232),
+        WindowBackground = Color.FromArgb(245, 246, 249),
+        ShellBackground = Color.FromArgb(234, 236, 241),
+        CanvasBackground = Color.FromArgb(247, 248, 250),
+        CanvasBorder = Color.FromArgb(218, 220, 228),
+        WindowBorder = Color.FromArgb(204, 206, 214),
+        TitleBarBackground = Color.FromArgb(234, 236, 241),
+        TitleBarSeparator = Color.FromArgb(218, 220, 228),
 
         CardBackground = Color.FromArgb(255, 255, 255),
-        CardBorder = Color.FromArgb(228, 228, 234),
-        CardDivider = Color.FromArgb(234, 234, 240),
-        RowHover = Color.FromArgb(246, 246, 250),
+        CardBorder = Color.FromArgb(226, 228, 235),
+        CardDivider = Color.FromArgb(234, 236, 242),
+        RowHover = Color.FromArgb(246, 247, 251),
 
         TextPrimary = Color.FromArgb(29, 29, 31),
         TextSecondary = Color.FromArgb(110, 110, 115),

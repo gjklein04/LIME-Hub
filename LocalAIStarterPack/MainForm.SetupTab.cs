@@ -11,67 +11,64 @@ public sealed partial class MainForm
     private void BuildSetupTab()
     {
         var scroll = CreateScrollHost(_contentHost.Height);
-        int estH = 76 + 14 + 20 + 19 + (58 * 5 + 8) + 14 + 24 + 172 + 12 + 320;
+        int estH = 56 + 12 + 82 + 14 + 58 + 20 + 19 + (58 * 5 + 8) + 14 + 24 + 172 + 12 + 320;
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
 
-        // 1. Hero LIME Hub Card
-        var heroCard = new AppleCardPanel
+        // 1. Clean VODKA-style Page Header (bold title + quiet subtitle + right-aligned quick actions)
+        bool everythingGreen = IsEverythingGreen();
+        var pageHeader = new StudioPageHeaderControl
         {
             Location = new Point(0, y),
-            Size = new Size(w, 76),
-            DrawRowDividers = false,
+            Size = new Size(Math.Max(200, w - 284), 56),
+            Title = (_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline) ? "Running" : "Local AI Stack",
+            Subtitle = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)  •  {_hardware.TotalRamGb:0.#} GB RAM  •  {_hardware.EstimatedPhysicalCores} Cores",
         };
-        bool everythingGreen = IsEverythingGreen();
+        scroll.Controls.Add(pageHeader);
+
         var btnAutoSetup = new AppleButton
         {
             Text = everythingGreen ? "✓ All Set Up" : "✦ Auto-Setup All",
             Variant = everythingGreen ? AppleButtonVariant.Success : AppleButtonVariant.Primary,
             CornerRadius = 9f,
-            FontSizePt = 8.6f,
-            Size = new Size(134, 34),
-            Location = new Point(w - 148, 21),
+            FontSizePt = 8.4f,
+            Size = new Size(132, 34),
+            Location = new Point(w - 132, y + 10),
             Enabled = !_isBusy && !everythingGreen,
         };
         btnAutoSetup.Click += async (_, _) => await RunUltimateAutoSetupAsync();
-        heroCard.Controls.Add(btnAutoSetup);
+        scroll.Controls.Add(btnAutoSetup);
 
         var btnLaunchStack = new AppleButton
         {
             Text = "🚀 Launch Stack",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 9f,
-            FontSizePt = 8.5f,
-            Size = new Size(132, 34),
-            Location = new Point(btnAutoSetup.Left - 140, 21),
+            FontSizePt = 8.4f,
+            Size = new Size(134, 34),
+            Location = new Point(btnAutoSetup.Left - 142, y + 10),
             Enabled = !_isBusy && _appsSnap.StrataInstalled && _appsSnap.DshInstalled,
         };
         btnLaunchStack.Click += async (_, _) => await LaunchLocalAiStackAsync();
-        heroCard.Controls.Add(btnLaunchStack);
+        scroll.Controls.Add(btnLaunchStack);
+        y += 64;
 
-        heroCard.Paint += (_, e) =>
+        // 2. Hero 3-Column Telemetry Metric Strip (VODKA-style card with LIME Green accent bar)
+        _setupHeroMetrics = new HeroMetricStripControl
         {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            int tx = 70;
-            int maxW = Math.Max(120, btnLaunchStack.Left - tx - 10);
-            using var hf = AppleTheme.MakeFont(11.0f, FontStyle.Bold);
-            TextRenderer.DrawText(g, "LIME Hub — Local AI Model Environment", hf, new Rectangle(tx, 14, maxW, 24), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            string sub = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)  •  {_hardware.TotalRamGb:0.#} GB RAM  •  {_hardware.EstimatedPhysicalCores} Cores";
-            using var sf = AppleTheme.MakeFont(8.2f, FontStyle.Regular);
-            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 40, maxW, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            Location = new Point(0, y),
+            Size = new Size(w, 82),
+            Cells = BuildSetupHeroCells(),
+            ClickableCells = true,
         };
-
-        var heroGlyph = new AppGlyphBox { Location = new Point(14, 16), Size = new Size(44, 44) };
-        heroCard.Controls.Add(heroGlyph);
-
-        scroll.Controls.Add(heroCard);
-        y = heroCard.Bottom + 12;
+        _setupHeroMetrics.CellClicked += (_, col) =>
+        {
+            if (col == 0) _mainTabs.SelectedIndex = 5;
+            else if (col == 1) _mainTabs.SelectedIndex = 4;
+            else if (col == 2) _mainTabs.SelectedIndex = 1;
+        };
+        scroll.Controls.Add(_setupHeroMetrics);
+        y = _setupHeroMetrics.Bottom + 16;
 
         // 2. Offline Mode toggle (homescreen) — blocks all internet access.
         var offlineCard = new AppleCardPanel

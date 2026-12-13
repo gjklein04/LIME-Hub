@@ -15,29 +15,21 @@ public sealed partial class MainForm
     {
         int y = 0;
 
-        // 1. Model Header Card (identical style to Strata Desktop Tweaks v3.0)
-        var modelHeaderCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(CardWidth, 70),
-            DrawRowDividers = false,
-        };
-
         var model = _activeModel;
         string headerTitle, headerSub;
         if (model is null)
         {
-            headerTitle = "No Strata Model Found";
+            headerTitle = "Strata Tweaks";
             headerSub = "Open All Models sub-tab to pre-configure any Strata model";
         }
         else if (model.IsVirtualCatalogProfile)
         {
-            headerTitle = $"{model.DisplayName}  (Not Installed)";
+            headerTitle = $"{model.DisplayName} (Preset)";
             headerSub = $"Catalog Preset  •  {model.FamilyBadge}  •  Saves for when you install it";
         }
         else
         {
-            headerTitle = $"{model.DisplayName}  ({model.QuantTag})";
+            headerTitle = $"{model.DisplayName} ({model.QuantTag})";
             string verSuffix = !string.IsNullOrEmpty(model.VersionNote) ? $"  •  {model.VersionNote}" : "";
             string liveSuffix = model.IsCurrentlyLoaded ? "  •  Active in Strata" : "";
             headerSub = $"{model.FileName}  •  {model.FamilyBadge}{verSuffix}{liveSuffix}";
@@ -77,51 +69,54 @@ public sealed partial class MainForm
             Tone = badgeTone,
             ShowDot = true,
         };
-        badge.Location = new Point(CardWidth - 14 - badge.Width, (70 - badge.Height) / 2);
-        modelHeaderCard.Controls.Add(badge);
+        badge.Location = new Point(CardWidth - badge.Width, 16);
 
         var btnSwitch = new AppleButton
         {
             Text = $"Models ({_strataSnap.Models.Count}) ▾",
             Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 7f,
-            FontSizePt = 7.9f,
-            Size = new Size(94, 24),
+            CornerRadius = 8f,
+            FontSizePt = 8.1f,
+            Size = new Size(102, 28),
             Enabled = !_isBusy,
         };
-        btnSwitch.Location = new Point(badge.Left - btnSwitch.Width - 8, (70 - btnSwitch.Height) / 2);
+        btnSwitch.Location = new Point(badge.Left - btnSwitch.Width - 8, 13);
         btnSwitch.Click += (_, _) => ShowStrataModelSwitcherMenu(btnSwitch);
-        modelHeaderCard.Controls.Add(btnSwitch);
 
-        var glyph = new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) };
-        modelHeaderCard.Controls.Add(glyph);
-
-        modelHeaderCard.Paint += (_, e) =>
+        // 1. VODKA-style Spacious Page Header (sized strictly left of right-side controls so buttons are never occluded)
+        var pageHeader = new StudioPageHeaderControl
         {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            int tx = 68;
-            int maxW = Math.Max(80, btnSwitch.Left - 10 - tx);
-
-            using var hf = AppleTheme.MakeFont(10.3f, FontStyle.Bold);
-            TextRenderer.DrawText(g, headerTitle, hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            TextRenderer.DrawText(g, headerSub, sf, new Rectangle(tx, 37, maxW, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            Location = new Point(0, y),
+            Size = new Size(Math.Max(180, btnSwitch.Left - 12), 56),
+            Title = headerTitle,
+            Subtitle = headerSub,
         };
+        _contentHost.Controls.Add(pageHeader);
+        _contentHost.Controls.Add(btnSwitch);
+        _contentHost.Controls.Add(badge);
+        y += 60;
 
-        _contentHost.Controls.Add(modelHeaderCard);
-        y = modelHeaderCard.Bottom + 8;
+        // 2. Hero 3-Column Metric Strip (click Speed Benchmark cell to run 10s live Speed Test!)
+        _strataHeroMetrics = new HeroMetricStripControl
+        {
+            Location = new Point(0, y),
+            Size = new Size(CardWidth, 82),
+            Cells = BuildStrataHeroCells(),
+            ClickableCells = true,
+        };
+        _strataHeroMetrics.CellClicked += async (_, col) =>
+        {
+            if (col == 0 && !_isBusy) await RunStrataSpeedTestAsync();
+            else if (col == 2) _mainTabs.SelectedIndex = 5;
+        };
+        _contentHost.Controls.Add(_strataHeroMetrics);
+        y = _strataHeroMetrics.Bottom + 12;
 
-        // 2. Strata Sub-Tab Apple Segmented Control
+        // 3. Strata Sub-Tab Segmented Switcher
         var subTabs = new AppleSegmentedControl
         {
             Location = new Point(0, y),
-            Size = new Size(CardWidth, 30),
+            Size = new Size(CardWidth, 32),
             Items = ["⚡ Speed", "✦ ESP & Loop", "⚙ Hidden", "❖ All Models"],
             SelectedIndex = _strataSubTabIndex,
         };
@@ -131,15 +126,15 @@ public sealed partial class MainForm
             RebuildActiveMainTab();
         };
         _contentHost.Controls.Add(subTabs);
-        y = subTabs.Bottom + 8;
+        y = subTabs.Bottom + 10;
 
-        // 3. Full-height Scrollable Strata Sub-Tab Host (click '?' beside any feature name for full speed/VRAM details)
+        // 4. Full-height Scrollable Strata Sub-Tab Host
         _strataTabScroll = new ScrollableContentPanel
         {
             Location = new Point(0, y),
-            Size = new Size(CardWidth, _contentHost.Height - y),
+            Size = new Size(CardWidth, Math.Max(140, _contentHost.Height - y)),
             AutoScroll = true,
-            BackColor = AppleTheme.Current.WindowBackground,
+            BackColor = AppleTheme.Current.CanvasBackground,
         };
         _contentHost.Controls.Add(_strataTabScroll);
 
@@ -206,92 +201,78 @@ public sealed partial class MainForm
 
         int activeSpeed = speedFeatures.Count(f => _strataService.IsFeatureSupported(f, model) && _workingState.GetFlag(f.Id));
         string stagedTag = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $"  •  STAGED: {_pendingStrataPresetName.ToUpperInvariant()} (PRESS APPLY)" : (HasPendingStrataChanges() ? "  •  UNSAVED" : "");
-        var lblHeader = CreateSectionLabel($"SPEED & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", Math.Max(220, w - 24));
-        lblHeader.Location = new Point(6, y);
+        var lblHeader = CreateSectionLabel($"QUICK PRESETS & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", Math.Max(220, w - 130));
+        lblHeader.Location = new Point(4, y + 3);
         host.Controls.Add(lblHeader);
-
-        // Preset toolbar lives on its own row so it can never overlap the section header or the sub-tabs.
-        y += 24;
-
-        var btnStock = new AppleButton
-        {
-            Text = "Stock",
-            Variant = _pendingStrataPresetName == "Stock" ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.9f,
-            Size = new Size(56, 23),
-            Location = new Point(w - 56, y),
-            Enabled = !_isBusy,
-        };
-        btnStock.Click += async (_, _) => await ApplySpeedPresetAsync(maxSpeed: false);
-        host.Controls.Add(btnStock);
-
-        var btnMax = new AppleButton
-        {
-            Text = "⚡ Max Speed",
-            Variant = _pendingStrataPresetName == "Max Speed" ? AppleButtonVariant.Primary : AppleButtonVariant.Success,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.9f,
-            Size = new Size(96, 23),
-            Location = new Point(btnStock.Left - 102, y),
-            Enabled = !_isBusy,
-        };
-        btnMax.Click += async (_, _) => await ApplySpeedPresetAsync(maxSpeed: true);
-        host.Controls.Add(btnMax);
-
-        var btnAutoBest = new AppleButton
-        {
-            Text = "✦ Best for My PC",
-            Variant = _pendingStrataPresetName == "Best for My PC" ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.9f,
-            Size = new Size(112, 23),
-            Location = new Point(btnMax.Left - 118, y),
-            Enabled = !_isBusy,
-        };
-        btnAutoBest.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false);
-        host.Controls.Add(btnAutoBest);
-
-        var btn8GbTurbo = new AppleButton
-        {
-            Text = "🚀 8GB Turbo",
-            Variant = _pendingStrataPresetName == "8GB Turbo" ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.9f,
-            Size = new Size(94, 23),
-            Location = new Point(btnAutoBest.Left - 100, y),
-            Enabled = !_isBusy,
-        };
-        btn8GbTurbo.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true);
-        host.Controls.Add(btn8GbTurbo);
 
         var btnSpeedTest = new AppleButton
         {
             Text = "⚡ Speed Test",
-            Variant = AppleButtonVariant.Primary,
-            CornerRadius = 6.5f,
+            Variant = AppleButtonVariant.Success,
+            CornerRadius = 7f,
             FontSizePt = 7.9f,
-            Size = new Size(102, 23),
-            Location = new Point(0, y),
+            Size = new Size(106, 24),
+            Location = new Point(w - 106, y),
             Enabled = !_isBusy,
         };
         btnSpeedTest.Click += async (_, _) => await RunStrataSpeedTestAsync();
         host.Controls.Add(btnSpeedTest);
+        y += 28;
 
-        var btnLosslessFast = new AppleButton
+        // VODKA-style sleek horizontal segmented preset pill row (LIME Green active pill!)
+        string[] presetLabels = ["Lossless Fast", "Best for My PC", "8GB Turbo", "Max Speed", "Stock"];
+        int selectedPresetIdx = _pendingStrataPresetName switch
         {
-            Text = "🛡 Lossless Fast",
-            Variant = _pendingStrataPresetName == "Lossless Fast" ? AppleButtonVariant.Primary : AppleButtonVariant.Success,
-            CornerRadius = 6.5f,
-            FontSizePt = 7.9f,
-            Size = new Size(116, 23),
-            Location = new Point(btn8GbTurbo.Left - 122, y),
-            Enabled = !_isBusy,
+            "Lossless Fast" => 0,
+            "Best for My PC" => 1,
+            "8GB Turbo" => 2,
+            "Max Speed" => 3,
+            "Stock" => 4,
+            _ => activeSpeed == 0 ? 4 : -1,
         };
-        btnLosslessFast.Click += async (_, _) => await ApplyLosslessFastToActiveModelAsync();
-        host.Controls.Add(btnLosslessFast);
-
-        y += 30;
+        var presetCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 54),
+            DrawRowDividers = false,
+        };
+        var pillGroup = new LimePillGroupControl
+        {
+            Items = presetLabels,
+            SelectedIndex = selectedPresetIdx,
+            Enabled = !_isBusy,
+            Height = 32,
+        };
+        int pillW = Math.Min(w - 220, Math.Max(420, pillGroup.ComputePreferredWidth()));
+        pillGroup.Size = new Size(pillW, 32);
+        pillGroup.Location = new Point(w - pillW - 12, 11);
+        pillGroup.ItemClicked += async (_, idx) =>
+        {
+            switch (idx)
+            {
+                case 0: await ApplyLosslessFastToActiveModelAsync(); break;
+                case 1: await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); break;
+                case 2: await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); break;
+                case 3: await ApplySpeedPresetAsync(maxSpeed: true); break;
+                case 4: await ApplySpeedPresetAsync(maxSpeed: false); break;
+            }
+        };
+        presetCard.Controls.Add(pillGroup);
+        presetCard.Paint += (_, pe) =>
+        {
+            var g = pe.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var pal = AppleTheme.Current;
+            int maxW = Math.Max(90, pillGroup.Left - 22);
+            using var tf = AppleTheme.MakeFont(9.2f, FontStyle.Bold);
+            using var sf = AppleTheme.MakeFont(7.8f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "Speed profile", tf, new Rectangle(14, 8, maxW, 20), pal.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, "Switch freely, then press Apply", sf, new Rectangle(14, 28, maxW, 18), pal.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        host.Controls.Add(presetCard);
+        y = presetCard.Bottom + 10;
 
         // Smart 8GB Turbo Guardrail when clicked on a 16 GB–24 GB+ GPU
         if (_showHighVram8GbNotice && _hardware.PrimaryGpu.VramGb >= 15.0)

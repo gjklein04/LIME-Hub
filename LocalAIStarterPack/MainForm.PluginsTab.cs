@@ -14,25 +14,13 @@ public sealed partial class MainForm
     {
         int y = 0;
 
-        // 1. DSH Header Card
-        var headerCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(CardWidth, 70),
-            DrawRowDividers = false,
-        };
-
-        var dshGlyph = new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) };
-        headerCard.Controls.Add(dshGlyph);
-
         var dshBadge = new AppleBadge
         {
             Text = !_dshSnap.IsDshInstalled ? "Not Installed" : (_dshSnap.IsDshRunning ? "DSH Open" : "DSH Closed"),
             Tone = !_dshSnap.IsDshInstalled ? AppleBadgeTone.Orange : (_dshSnap.IsDshRunning ? AppleBadgeTone.Green : AppleBadgeTone.Neutral),
             ShowDot = true,
         };
-        dshBadge.Location = new Point(CardWidth - 14 - dshBadge.Width, (70 - dshBadge.Height) / 2);
-        headerCard.Controls.Add(dshBadge);
+        dshBadge.Location = new Point(CardWidth - dshBadge.Width, 16);
 
         var pillProfile = new AppleOptionPill
         {
@@ -41,7 +29,7 @@ public sealed partial class MainForm
             Options = _dshSnap.AvailableProfiles.Select(pr => (pr, pr)).ToArray(),
             Enabled = !_isBusy,
         };
-        pillProfile.Location = new Point(dshBadge.Left - pillProfile.Width - 8, (70 - pillProfile.Height) / 2);
+        pillProfile.Location = new Point(dshBadge.Left - pillProfile.Width - 8, 15);
         pillProfile.ValueSelected += (_, val) =>
         {
             _prefs.PreferredDshProfile = val;
@@ -49,20 +37,18 @@ public sealed partial class MainForm
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage($"Switched DeepSeek Harness target profile to '{val}'.", AppleBadgeTone.Blue);
         };
-        headerCard.Controls.Add(pillProfile);
 
         var btnNewProfile = new AppleButton
         {
             Text = "+ Profile",
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 7.5f,
-            FontSizePt = 7.6f,
-            Size = new Size(68, 26),
-            Location = new Point(pillProfile.Left - 74, (70 - 26) / 2),
+            FontSizePt = 7.8f,
+            Size = new Size(70, 26),
+            Location = new Point(pillProfile.Left - 76, 14),
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
         btnNewProfile.Click += (_, _) => OpenCreateDshProfileDialog();
-        headerCard.Controls.Add(btnNewProfile);
 
         var pillSource = new AppleOptionPill
         {
@@ -76,14 +62,13 @@ public sealed partial class MainForm
             ],
             Enabled = !_isBusy,
         };
-        pillSource.Location = new Point(btnNewProfile.Left - pillSource.Width - 6, (70 - pillSource.Height) / 2);
+        pillSource.Location = new Point(btnNewProfile.Left - pillSource.Width - 6, 15);
         pillSource.ValueSelected += (_, val) =>
         {
             _prefs.PluginInstallSource = val;
             UserPrefsService.Save(_prefs);
             _statusBanner.ShowMessage($"Plugin install source set to: {val}.", AppleBadgeTone.Blue);
         };
-        headerCard.Controls.Add(pillSource);
 
         var btnUpdateAll = new AppleButton
         {
@@ -92,38 +77,33 @@ public sealed partial class MainForm
             CornerRadius = 7.5f,
             FontSizePt = 7.9f,
             Size = new Size(98, 26),
-            Location = new Point(pillSource.Left - 106, (70 - 26) / 2),
+            Location = new Point(pillSource.Left - 104, 14),
             Enabled = !_isBusy && _dshSnap.IsDshInstalled && NetworkGuard.IsOnline,
         };
         btnUpdateAll.Click += async (_, _) => await UpdateAllInstalledPluginsAsync();
-        headerCard.Controls.Add(btnUpdateAll);
 
-        headerCard.Paint += (_, e) =>
+        string titleText = _dshSnap.IsDshInstalled
+            ? $"Plugins & Hub"
+            : "Plugins & Hub";
+        string hubSummary = _pluginHubLoaded ? $"  •  {_pluginHubEntries.Count:N0} Hub plugins" : "  •  Live Plugin Hub ready";
+        string subText = _dshSnap.IsDshInstalled
+            ? $"DSH v{_dshSnap.DshHostVersion ?? "?"}  •  Profile: {_dshSnap.ActiveProfile}  •  {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} starter{hubSummary}"
+            : "Go to Setup tab to auto-install DeepSeek Harness Desktop first";
+
+        var pageHeader = new StudioPageHeaderControl
         {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            int tx = 68;
-            int maxW = Math.Max(110, btnUpdateAll.Left - tx - 10);
-            using var hf = AppleTheme.MakeFont(10.3f, FontStyle.Bold);
-            string title = _dshSnap.IsDshInstalled
-                ? $"DeepSeek Harness Plugins  (v{_dshSnap.DshHostVersion ?? "?"})"
-                : "DeepSeek Harness Not Installed";
-            TextRenderer.DrawText(g, title, hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            string hubSummary = _pluginHubLoaded ? $"  •  {_pluginHubEntries.Count:N0} Hub plugins" : "  •  Live Plugin Hub ready";
-            string sub = _dshSnap.IsDshInstalled
-                ? $"Profile: {_dshSnap.ActiveProfile}  •  {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} starter active{hubSummary}"
-                : "Go to Setup tab to auto-install DeepSeek Harness Desktop first";
-            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            Location = new Point(0, y),
+            Size = new Size(Math.Max(160, btnUpdateAll.Left - 12), 56),
+            Title = titleText,
+            Subtitle = subText,
         };
-
-        _contentHost.Controls.Add(headerCard);
-        y = headerCard.Bottom + 1;
+        _contentHost.Controls.Add(pageHeader);
+        _contentHost.Controls.Add(btnUpdateAll);
+        _contentHost.Controls.Add(pillSource);
+        _contentHost.Controls.Add(btnNewProfile);
+        _contentHost.Controls.Add(pillProfile);
+        _contentHost.Controls.Add(dshBadge);
+        y += 60;
 
         var safetyLabel = CreateSafetyLabel();
         safetyLabel.Location = new Point(2, y);

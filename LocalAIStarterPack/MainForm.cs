@@ -12,16 +12,17 @@ public sealed partial class MainForm : Form
 {
     public const string GitHubRepoUrl = "https://github.com/gjklein04/LIME-Hub";
 
-    private const int DefaultFormWidth = 860;
-    private const int DefaultFormHeight = 776;
-    private const int TitleBarHeight = 42;
-    private const int SidePad = 18;
-    private const int WideSidebarThreshold = 1060;
-    private const int WideSidebarWidth = 190;
+    private const int DefaultFormWidth = 1040;
+    private const int DefaultFormHeight = 768;
+    private const int TitleBarHeight = 36;
+    private const int SidebarWidth = 212;
+    private const int BottomBarHeight = 56;
+    private const int CanvasRightMargin = 10;
+    private const int CanvasPadX = 24;
+    private const int CanvasPadTop = 18;
+    private const int CanvasPadBottom = 10;
 
-    private bool UseWideSidebar => ClientSize.Width >= WideSidebarThreshold;
-    private int ContentLeft => UseWideSidebar ? WideSidebarWidth + SidePad : SidePad;
-    private int CardWidth => Math.Max(420, ClientSize.Width - ContentLeft - SidePad);
+    private int CardWidth => Math.Max(460, ClientSize.Width - SidebarWidth - CanvasRightMargin - CanvasPadX * 2);
 
     private readonly StrataService _strataService = new();
     private readonly DshPluginService _dshService = new();
@@ -120,34 +121,38 @@ public sealed partial class MainForm : Form
     private bool _suppressEvents;
     private bool _checkedOnlineReleasesOnce;
 
-    // Title bar
+    // Studio Shell: Sidebar + Minimal Top Bar + Inset Canvas + Full-Width Bottom Console Bar
+    private readonly StudioSidebarControl _studioSidebar;
     private readonly Panel _titleBar;
     private readonly WindowsCaptionButtonsControl _winCaption;
     private readonly AppleButton _btnTheme;
     private readonly AppleButton _btnRefresh;
-    private readonly AppleButton _btnCmdPalette;
     private readonly AppleButton _btnUpdate;
-    private readonly AppleBadge _titleHardwareBadge;
 
-    // Body & Navigation
-    private readonly Panel _bodyPanel;
-    private readonly WideSidebarNavControl _wideSidebar;
-    private readonly AppleSegmentedControl _mainTabs;
+    // Inset Canvas & Navigation
+    private readonly StudioCanvasHostPanel _canvasHost;
+    private readonly AppleSegmentedControl _mainTabs; // hidden synced tab index state
     private readonly Panel _contentHost;
     private readonly NotifyIcon _trayIcon;
+
+    // Live-updating Hero Metric Strip references (updated by 2.2s telemetry poll without rebuilding tabs)
+    private HeroMetricStripControl? _setupHeroMetrics;
+    private HeroMetricStripControl? _strataHeroMetrics;
+    private HeroMetricStripControl? _hwHeroMetrics;
 
     // Dynamic check tracking for Strata Tweaks tab
     private readonly Dictionary<string, AppleCheckBox> _visibleStrataCheckBoxes = new(StringComparer.OrdinalIgnoreCase);
     private int _strataSubTabIndex;
 
-    // Bottom chrome
+    // Full-Width Bottom Console Bar (VODKA-style status dot on left, ghost + primary action on right)
+    private readonly Panel _bottomBar;
     private readonly AppleProgressBar _progressBar;
     private readonly AppleStatusBanner _statusBanner;
     private readonly AppleButton _btnBottomLeft1;
     private readonly AppleButton _btnBottomLeft2;
     private readonly AppleButton _btnBottomPrimary;
-    private readonly DevWatermarkControl _devWatermark;
-    private readonly Label _lblVersionFooter;
+    private bool _showBottomLeft1 = true;
+    private bool _showBottomLeft2 = true;
 
     private readonly ToolTip _toolTip = new() { AutoPopDelay = 12000, InitialDelay = 250, ReshowDelay = 100 };
     private readonly System.Windows.Forms.Timer _liveTimer;
@@ -167,7 +172,7 @@ public sealed partial class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = true;
         MinimizeBox = true;
-        MinimumSize = new Size(820, 700);
+        MinimumSize = new Size(900, 680);
         KeyPreview = true;
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.None;
@@ -185,19 +190,48 @@ public sealed partial class MainForm : Form
         DragEnter += MainForm_DragEnter;
         DragDrop += MainForm_DragDrop;
 
-        // === TOP TITLE BAR ===
-        _titleBar = new DoubleBufferedPanel
+        // === ALWAYS-ON LEFT STUDIO SIDEBAR (Brand + Vertical Nav + Action Cards + Version) ===
+        _studioSidebar = new StudioSidebarControl
         {
             Location = new Point(0, 0),
-            Size = new Size(DefaultFormWidth, TitleBarHeight),
+            Size = new Size(SidebarWidth, DefaultFormHeight - BottomBarHeight),
+            AppVersionText = $"v{AppUpdateService.CurrentVersion}",
+        };
+        _studioSidebar.SetSelectedSilent(clampedMain);
+        _studioSidebar.SelectedIndexChanged += (_, _) =>
+        {
+            if (_mainTabs is not null && _mainTabs.SelectedIndex != _studioSidebar.SelectedIndex)
+                _mainTabs.SelectedIndex = _studioSidebar.SelectedIndex;
+        };
+        _studioSidebar.CommandPaletteClicked += (_, _) => OpenCommandPalette();
+        _studioSidebar.GitHubClicked += DevWatermark_Click;
+        _studioSidebar.CheckUpdatesClicked += async (_, _) =>
+        {
+            if (_isBusy) return;
+            if (_limeUpdate is not null)
+                await RunLimeUpdateAsync();
+            else
+            {
+                await RefreshOnlineReleasesAsync(silent: true);
+                await CheckForLimeUpdateAsync(silent: false, autoApplyIfFound: true);
+            }
+        };
+        _studioSidebar.BrandAreaMouseDown += TitleBar_MouseDown;
+        Controls.Add(_studioSidebar);
+
+        // === MINIMAL TOP WINDOW BAR (Right of Sidebar — clean drag strip + Theme/Refresh/Caption) ===
+        _titleBar = new DoubleBufferedPanel
+        {
+            Location = new Point(SidebarWidth, 0),
+            Size = new Size(DefaultFormWidth - SidebarWidth, TitleBarHeight),
         };
         _titleBar.Paint += TitleBar_Paint;
         _titleBar.MouseDown += TitleBar_MouseDown;
 
         _winCaption = new WindowsCaptionButtonsControl
         {
-            Location = new Point(DefaultFormWidth - 138, 0),
-            Size = new Size(138, TitleBarHeight - 1),
+            Location = new Point(_titleBar.Width - 138, 0),
+            Size = new Size(138, TitleBarHeight),
         };
         _winCaption.MinimizeClicked += (_, _) =>
         {
@@ -219,10 +253,10 @@ public sealed partial class MainForm : Form
         {
             Text = "↻",
             Variant = AppleButtonVariant.Subtle,
-            CornerRadius = 7f,
-            FontSizePt = 10.2f,
+            CornerRadius = 6f,
+            FontSizePt = 10.0f,
             Size = new Size(28, 24),
-            Location = new Point(_winCaption.Left - 36, 9),
+            Location = new Point(_winCaption.Left - 34, 6),
         };
         _btnRefresh.Click += async (_, _) =>
         {
@@ -230,17 +264,17 @@ public sealed partial class MainForm : Form
             await RefreshOnlineReleasesAsync(silent: true);
             await CheckForLimeUpdateAsync(silent: true);
         };
-        _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware and check GitHub for a new LIME Hub release");
+        _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware");
         _titleBar.Controls.Add(_btnRefresh);
 
         _btnTheme = new AppleButton
         {
             Text = AppleTheme.Current.IsDark ? "☀ Light" : "☾ Dark",
             Variant = AppleButtonVariant.Subtle,
-            CornerRadius = 7f,
-            FontSizePt = 8.1f,
-            Size = new Size(64, 24),
-            Location = new Point(_btnRefresh.Left - 70, 9),
+            CornerRadius = 6f,
+            FontSizePt = 7.9f,
+            Size = new Size(62, 24),
+            Location = new Point(_btnRefresh.Left - 66, 6),
         };
         _btnTheme.Click += (_, _) =>
         {
@@ -250,77 +284,41 @@ public sealed partial class MainForm : Form
         };
         _titleBar.Controls.Add(_btnTheme);
 
-        _btnCmdPalette = new AppleButton
-        {
-            Text = "Ctrl+K",
-            Variant = AppleButtonVariant.Subtle,
-            CornerRadius = 7f,
-            FontSizePt = 7.7f,
-            Size = new Size(54, 24),
-            Location = new Point(_btnTheme.Left - 60, 9),
-        };
-        _btnCmdPalette.Click += (_, _) => OpenCommandPalette();
-        _toolTip.SetToolTip(_btnCmdPalette, "Open Quick Command Palette (Ctrl+K)");
-        _titleBar.Controls.Add(_btnCmdPalette);
-
         _btnUpdate = new AppleButton
         {
             Text = "⬆ Update",
             Variant = AppleButtonVariant.Success,
-            CornerRadius = 7f,
-            FontSizePt = 8.1f,
+            CornerRadius = 6f,
+            FontSizePt = 7.9f,
             Size = new Size(88, 24),
             Visible = false,
-            Location = new Point(0, 9),
+            Location = new Point(0, 6),
         };
         _btnUpdate.Click += async (_, _) => await RunLimeUpdateAsync();
-        _toolTip.SetToolTip(_btnUpdate, "Click to check GitHub again, then download and auto-update when a newer LIME Hub release exists");
+        _toolTip.SetToolTip(_btnUpdate, "Download and auto-update to the latest LIME Hub GitHub release");
         _titleBar.Controls.Add(_btnUpdate);
-
-        _titleHardwareBadge = new AppleBadge
-        {
-            Text = "Scanning PC…",
-            Tone = AppleBadgeTone.Green,
-            ShowDot = true,
-            Height = 22,
-        };
-        _titleBar.Controls.Add(_titleHardwareBadge);
         Controls.Add(_titleBar);
 
-        // === BODY ===
-        _bodyPanel = new DoubleBufferedPanel
+        // === INSET ROUNDED MAIN CANVAS ===
+        _canvasHost = new StudioCanvasHostPanel
         {
-            Location = new Point(0, TitleBarHeight),
-            Size = new Size(DefaultFormWidth, DefaultFormHeight - TitleBarHeight),
+            Location = new Point(SidebarWidth, TitleBarHeight),
+            Size = new Size(DefaultFormWidth - SidebarWidth, DefaultFormHeight - TitleBarHeight - BottomBarHeight),
         };
-        Controls.Add(_bodyPanel);
+        Controls.Add(_canvasHost);
 
-        // Responsive Wide Sidebar (shown automatically when window >= 1060px or maximized)
-        _wideSidebar = new WideSidebarNavControl
-        {
-            Location = new Point(0, 0),
-            Size = new Size(WideSidebarWidth, DefaultFormHeight - TitleBarHeight),
-            Visible = false,
-        };
-        _wideSidebar.SetSelectedSilent(clampedMain);
-        _wideSidebar.SelectedIndexChanged += (_, _) =>
-        {
-            if (_mainTabs is not null && _mainTabs.SelectedIndex != _wideSidebar.SelectedIndex)
-                _mainTabs.SelectedIndex = _wideSidebar.SelectedIndex;
-        };
-        _bodyPanel.Controls.Add(_wideSidebar);
-
-        // Primary 6-way Apple Segmented Switcher
+        // Hidden synced index holder so all tab handlers remain unified
         _mainTabs = new AppleSegmentedControl
         {
-            Location = new Point(SidePad, 10),
-            Size = new Size(CardWidth, 32),
+            Location = new Point(0, 0),
+            Size = new Size(10, 10),
+            Visible = false,
             Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata Tweaks", "◉ Hardware"],
             SelectedIndex = clampedMain,
         };
         _mainTabs.SelectedIndexChanged += async (_, _) =>
         {
-            _wideSidebar.SetSelectedSilent(_mainTabs.SelectedIndex);
+            _studioSidebar.SetSelectedSilent(_mainTabs.SelectedIndex);
             RebuildActiveMainTab();
             UpdateBottomBar();
             ShowDefaultBannerForActiveTab();
@@ -329,7 +327,7 @@ public sealed partial class MainForm : Form
             else if (_mainTabs.SelectedIndex == 3 && _mcpSubTabIndex == 1 && !_mcpHubLoaded && !_mcpHubLoading)
                 await EnsureMcpHubLoadedAsync(forceRefresh: false);
         };
-        _bodyPanel.Controls.Add(_mainTabs);
+        Controls.Add(_mainTabs);
 
         // System Tray Icon (activated when Minimize to Tray is enabled)
         var trayMenu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
@@ -350,85 +348,72 @@ public sealed partial class MainForm : Form
         };
         _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
 
-        // Main Content Host
+        // Main Content Host inside the Inset Rounded Canvas
         _contentHost = new DoubleBufferedPanel
         {
-            Location = new Point(SidePad, 50),
-            Size = new Size(CardWidth, 568),
+            Location = new Point(CanvasPadX, CanvasPadTop),
+            Size = new Size(CardWidth, _canvasHost.Height - CanvasPadTop - CanvasPadBottom),
         };
-        _bodyPanel.Controls.Add(_contentHost);
+        _canvasHost.Controls.Add(_contentHost);
 
-        // Progress Bar (shown cleanly during installs / downloads)
+        // === FULL-WIDTH BOTTOM CONSOLE & ACTION BAR (VODKA-style status left + actions right) ===
+        _bottomBar = new DoubleBufferedPanel
+        {
+            Location = new Point(0, DefaultFormHeight - BottomBarHeight),
+            Size = new Size(DefaultFormWidth, BottomBarHeight),
+        };
+        _bottomBar.Paint += BottomBar_Paint;
+        Controls.Add(_bottomBar);
+
         _progressBar = new AppleProgressBar
         {
-            Location = new Point(SidePad, 622),
-            Size = new Size(CardWidth, 7),
+            Location = new Point(0, 0),
+            Size = new Size(DefaultFormWidth, 3),
             Visible = false,
         };
-        _bodyPanel.Controls.Add(_progressBar);
+        _bottomBar.Controls.Add(_progressBar);
 
-        // Status Banner
         _statusBanner = new AppleStatusBanner
         {
-            Location = new Point(SidePad, 634),
-            Size = new Size(CardWidth, 34),
-            Height = 34,
+            CompactConsoleMode = true,
+            Location = new Point(16, 12),
+            Size = new Size(460, 32),
+            Height = 32,
         };
-        _bodyPanel.Controls.Add(_statusBanner);
+        _bottomBar.Controls.Add(_statusBanner);
 
-        // Context-Aware Bottom Action Bar
         _btnBottomLeft1 = new AppleButton
         {
             Text = "Open Folder",
-            Variant = AppleButtonVariant.Secondary,
-            Location = new Point(SidePad, 674),
-            Size = new Size(136, 32),
+            Variant = AppleButtonVariant.Subtle,
+            CornerRadius = 8f,
+            FontSizePt = 8.4f,
+            Size = new Size(132, 34),
         };
         _btnBottomLeft1.Click += BtnBottomLeft1_Click;
-        _bodyPanel.Controls.Add(_btnBottomLeft1);
+        _bottomBar.Controls.Add(_btnBottomLeft1);
 
         _btnBottomLeft2 = new AppleButton
         {
             Text = "Secondary",
             Variant = AppleButtonVariant.Secondary,
-            Location = new Point(SidePad + 144, 674),
-            Size = new Size(156, 32),
+            CornerRadius = 8f,
+            FontSizePt = 8.4f,
+            Size = new Size(148, 34),
         };
         _btnBottomLeft2.Click += BtnBottomLeft2_Click;
-        _bodyPanel.Controls.Add(_btnBottomLeft2);
+        _bottomBar.Controls.Add(_btnBottomLeft2);
 
         _btnBottomPrimary = new AppleButton
         {
             Text = "Auto-Setup Everything",
             Variant = AppleButtonVariant.Primary,
-            Size = new Size(224, 32),
-            Location = new Point(DefaultFormWidth - SidePad - 224, 674),
+            CornerRadius = 9f,
+            FontSizePt = 8.9f,
+            Size = new Size(192, 36),
         };
         _btnBottomPrimary.Click += BtnBottomPrimary_Click;
-        _bodyPanel.Controls.Add(_btnBottomPrimary);
-
-        // Footer Strip — clickable GitHub repo watermark!
-        _devWatermark = new DevWatermarkControl
-        {
-            Location = new Point(SidePad + 2, 710),
-            Size = new Size(440, 20),
-            RepoDisplayText = "github.com/gjklein04/LIME-Hub",
-            AppVersionText = "v2.0.0",
-        };
-        _devWatermark.Click += DevWatermark_Click;
-        _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");
-        _bodyPanel.Controls.Add(_devWatermark);
-
-        _lblVersionFooter = new Label
-        {
-            Location = new Point(DefaultFormWidth - SidePad - 340, 710),
-            Size = new Size(340, 20),
-            TextAlign = ContentAlignment.MiddleRight,
-            BackColor = Color.Transparent,
-            UseMnemonic = false,
-            Text = "Strata + DeepSeek Harness",
-        };
-        _bodyPanel.Controls.Add(_lblVersionFooter);
+        _bottomBar.Controls.Add(_btnBottomPrimary);
 
         AppleTheme.ThemeChanged += (_, _) => ApplyTheme();
 
@@ -444,7 +429,7 @@ public sealed partial class MainForm : Form
 
         Resize += (_, _) =>
         {
-            if (_bodyPanel is null || !IsHandleCreated) return;
+            if (_canvasHost is null || !IsHandleCreated) return;
 
             // Never lay out or rebuild while minimized (ClientSize temporarily drops to 0x0 and glitches restore).
             if (WindowState == FormWindowState.Minimized || ClientSize.Width < 200 || ClientSize.Height < 200)
@@ -502,6 +487,8 @@ public sealed partial class MainForm : Form
 
         Shown += async (_, _) =>
         {
+            LayoutChrome();
+            UpdateBottomBar();
             _ = PollLiveTelemetryAsync();
             if (!_checkedOnlineReleasesOnce)
             {
@@ -760,22 +747,8 @@ public sealed partial class MainForm : Form
             if (IsDisposed) return;
             _liveTelemetry = snap;
 
-            if (snap.HasGpuMetrics)
-            {
-                string tempPart = snap.GpuTempC > 0 ? $" • {snap.GpuTempC}°C" : "";
-                _titleHardwareBadge.Text = $"VRAM {snap.VramUsedGb:0.0}/{snap.VramTotalGb:0.#}G{tempPart}";
-                double ratio = snap.VramTotalGb > 0 ? snap.VramUsedGb / snap.VramTotalGb : 0;
-                _titleHardwareBadge.Tone = ratio >= 0.90 ? AppleBadgeTone.Orange : (snap.StrataApiOnline ? AppleBadgeTone.Green : AppleBadgeTone.Blue);
-                LayoutChrome();
-            }
-
-            _wideSidebar.StrataOnline = snap.StrataApiOnline;
-            _wideSidebar.DshRunning = _dshSnap.IsDshRunning;
-            _wideSidebar.PendingChangesCount = CountTotalPendingChanges();
-            _wideSidebar.LiveTelemetryLine = snap.HasGpuMetrics
-                ? $"GPU {snap.GpuUtilPct}% • RAM {snap.RamUsedGb:0.#}/{snap.RamTotalGb:0.#}G"
-                : $"RAM {snap.RamUsedGb:0.#}/{snap.RamTotalGb:0.#}G";
-            if (_wideSidebar.Visible) _wideSidebar.Invalidate();
+            SyncSidebarState();
+            RefreshHeroMetricStrips();
 
             // Refresh live telemetry panel inside Hardware tab if visible and not busy
             if (_mainTabs.SelectedIndex == 5 && !_isBusy)
@@ -795,6 +768,7 @@ public sealed partial class MainForm : Form
             var found = await _dshService.CheckOutdatedPluginsAsync(_dshSnap);
             if (IsDisposed || found.Count == 0) return;
             _outdatedPluginUpdates = found;
+            SyncSidebarState();
             AppendLog($"[Plugins] Found {found.Count} compatible plugin update(s): {string.Join(", ", found.Select(k => $"{k.Key}→v{k.Value}"))}");
             if (_mainTabs.SelectedIndex == 1 && !_isBusy)
                 RebuildActiveMainTab();
@@ -846,63 +820,174 @@ public sealed partial class MainForm : Form
         UpdateBottomBar();
     }
 
+    private void SyncSidebarState()
+    {
+        if (_studioSidebar is null || _studioSidebar.IsDisposed) return;
+        _studioSidebar.StrataOnline = _liveTelemetry.StrataApiOnline || _appsSnap.StrataRunning;
+        _studioSidebar.DshRunning = _dshSnap.IsDshRunning;
+        _studioSidebar.HasGpuTelemetry = _liveTelemetry.HasGpuMetrics;
+        _studioSidebar.PendingChangesCount = CountTotalPendingChanges();
+        _studioSidebar.OutdatedPluginsCount = _outdatedPluginUpdates.Count;
+        _studioSidebar.AvailableUpdateVersion = _limeUpdate?.Version;
+        _studioSidebar.IsOfflineMode = NetworkGuard.OfflineMode;
+        _studioSidebar.SetSelectedSilent(_mainTabs.SelectedIndex);
+        _studioSidebar.Invalidate();
+    }
+
+    private void RefreshHeroMetricStrips()
+    {
+        if (_setupHeroMetrics is { IsDisposed: false })
+            _setupHeroMetrics.Cells = BuildSetupHeroCells();
+        if (_strataHeroMetrics is { IsDisposed: false })
+            _strataHeroMetrics.Cells = BuildStrataHeroCells();
+        if (_hwHeroMetrics is { IsDisposed: false })
+            _hwHeroMetrics.Cells = BuildHardwareHeroCells();
+    }
+
+    private HeroMetricCell[] BuildSetupHeroCells()
+    {
+        string vramVal = _liveTelemetry.HasGpuMetrics
+            ? $"{_liveTelemetry.VramUsedGb:0.0}"
+            : $"{_hardware.PrimaryGpu.VramGb:0.#}";
+        string vramUnit = _liveTelemetry.HasGpuMetrics
+            ? $"/ {_liveTelemetry.VramTotalGb:0.#} GB"
+            : "GB VRAM";
+
+        bool bothRunning = (_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline) && _dshSnap.IsDshRunning;
+        string stackVal = bothRunning
+            ? "Online"
+            : ((_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline)
+                ? "Strata Live"
+                : (_dshSnap.IsDshRunning ? "DSH Open" : "Ready"));
+        string stackUnit = _liveTelemetry.StrataApiOnline && _liveTelemetry.StrataApiLatencyMs > 0
+            ? $"{_liveTelemetry.StrataApiLatencyMs} ms"
+            : $"{_strataSnap.Models.Count} models";
+
+        string extVal = $"{_dshSnap.InstalledStarterCount}/{Math.Max(1, _dshSnap.TotalStarterCount)}";
+        string extUnit = $"plugins · {_mcpSnap.ActiveCount} MCP";
+
+        return
+        [
+            new("GPU VRAM", vramVal, vramUnit, AccentValue: false),
+            new("LOCAL STACK", stackVal, stackUnit, AccentValue: bothRunning || _liveTelemetry.StrataApiOnline),
+            new("EXTENSIONS", extVal, extUnit, AccentValue: false),
+        ];
+    }
+
+    private HeroMetricCell[] BuildStrataHeroCells()
+    {
+        var lastBench = _benchmarkHistory.FirstOrDefault();
+        string speedVal = lastBench is not null ? $"{lastBench.TokensPerSec:0.0}" : "Run Test";
+        string speedUnit = lastBench is not null ? $"tok/s · {lastBench.TtftMs:0}ms" : "click to bench";
+
+        int activeOn = _activeModel is not null ? _strataService.CountActiveSupportedFeatures(_activeModel, _workingState) : 0;
+        int totalSupported = _activeModel is not null
+            ? StrataService.AllFeatures.Count(f => _strataService.IsFeatureVisibleForModel(f, _activeModel) && _strataService.IsFeatureSupported(f, _activeModel))
+            : 0;
+
+        string vramVal = _liveTelemetry.HasGpuMetrics
+            ? $"{_liveTelemetry.VramUsedGb:0.0}"
+            : $"{_hardware.PrimaryGpu.VramGb:0.#}";
+        string vramUnit = _liveTelemetry.HasGpuMetrics
+            ? $"/ {_liveTelemetry.VramTotalGb:0.#} GB"
+            : "GB GPU";
+
+        return
+        [
+            new("SPEED BENCHMARK", speedVal, speedUnit, AccentValue: lastBench is not null),
+            new("ACTIVE TWEAKS", $"{activeOn}", $"/ {totalSupported} ON", AccentValue: activeOn > 0),
+            new("GPU VRAM", vramVal, vramUnit, AccentValue: false),
+        ];
+    }
+
+    private HeroMetricCell[] BuildHardwareHeroCells()
+    {
+        string loadVal = _liveTelemetry.HasGpuMetrics ? $"{_liveTelemetry.GpuUtilPct}" : "--";
+        string loadUnit = _liveTelemetry.GpuTempC > 0 ? $"% · {_liveTelemetry.GpuTempC}°C" : "% GPU";
+
+        string vramVal = _liveTelemetry.HasGpuMetrics
+            ? $"{_liveTelemetry.VramUsedGb:0.0}"
+            : $"{_hardware.PrimaryGpu.VramGb:0.#}";
+        string vramUnit = _liveTelemetry.HasGpuMetrics
+            ? $"/ {_liveTelemetry.VramTotalGb:0.#} GB"
+            : "GB VRAM";
+
+        string ramVal = _liveTelemetry.RamTotalGb > 0
+            ? $"{_liveTelemetry.RamUsedGb:0.0}"
+            : $"{_hardware.TotalRamGb:0.#}";
+        string ramUnit = _liveTelemetry.RamTotalGb > 0
+            ? $"/ {_liveTelemetry.RamTotalGb:0.#} GB"
+            : "GB RAM";
+
+        return
+        [
+            new("GPU LOAD", loadVal, loadUnit, AccentValue: _liveTelemetry.HasGpuMetrics),
+            new("VRAM USED", vramVal, vramUnit, AccentValue: false),
+            new("SYSTEM RAM", ramVal, ramUnit, AccentValue: false),
+        ];
+    }
+
     private void LayoutChrome()
     {
-        if (_titleBar is null || _bodyPanel is null || _contentHost is null || _winCaption is null) return;
+        if (_titleBar is null || _canvasHost is null || _contentHost is null || _bottomBar is null || _winCaption is null) return;
 
         int w = ClientSize.Width;
-        int bodyH = Math.Max(360, ClientSize.Height - TitleBarHeight);
+        int h = ClientSize.Height;
+        int mainX = SidebarWidth;
+        int mainW = Math.Max(460, w - SidebarWidth);
+        int midH = Math.Max(300, h - BottomBarHeight);
 
-        _titleBar.Size = new Size(w, TitleBarHeight);
-        _winCaption.Location = new Point(w - _winCaption.Width, 0);
-        _btnRefresh.Location = new Point(_winCaption.Left - 36, 9);
-        _btnTheme.Location = new Point(_btnRefresh.Left - 70, 9);
-        _btnCmdPalette.Location = new Point(_btnTheme.Left - _btnCmdPalette.Width - 6, 9);
-        _btnUpdate.Location = new Point(_btnCmdPalette.Left - _btnUpdate.Width - 8, 9);
-        int badgeRight = _btnUpdate.Visible ? _btnUpdate.Left : _btnCmdPalette.Left;
-        _titleHardwareBadge.Location = new Point(badgeRight - _titleHardwareBadge.Width - 8, 10);
+        // Full-height left sidebar down to the bottom bar
+        _studioSidebar.Location = new Point(0, 0);
+        _studioSidebar.Size = new Size(SidebarWidth, midH);
+        SyncSidebarState();
 
-        _bodyPanel.Location = new Point(0, TitleBarHeight);
-        _bodyPanel.Size = new Size(w, bodyH);
+        // Minimal top window strip right of sidebar
+        _titleBar.Location = new Point(mainX, 0);
+        _titleBar.Size = new Size(mainW, TitleBarHeight);
+        _winCaption.Location = new Point(mainW - _winCaption.Width, 0);
+        _winCaption.Height = TitleBarHeight;
+        _btnRefresh.Location = new Point(_winCaption.Left - 34, 6);
+        _btnTheme.Location = new Point(_btnRefresh.Left - _btnTheme.Width - 6, 6);
+        _btnUpdate.Location = new Point(_btnTheme.Left - _btnUpdate.Width - 8, 6);
 
-        bool sidebar = UseWideSidebar;
-        int left = ContentLeft;
-        int cw = CardWidth;
+        // Inset rounded canvas host
+        int canvasH = Math.Max(220, midH - TitleBarHeight);
+        _canvasHost.Location = new Point(mainX, TitleBarHeight);
+        _canvasHost.Size = new Size(mainW, canvasH);
 
-        _wideSidebar.Visible = sidebar;
-        _wideSidebar.Location = new Point(0, 0);
-        _wideSidebar.Size = new Size(WideSidebarWidth, bodyH);
-        _wideSidebar.SetSelectedSilent(_mainTabs.SelectedIndex);
-        _wideSidebar.PendingChangesCount = CountTotalPendingChanges();
+        int innerW = Math.Max(420, mainW - CanvasRightMargin - CanvasPadX * 2);
+        int innerH = Math.Max(180, canvasH - CanvasPadTop - CanvasPadBottom);
+        _contentHost.Location = new Point(CanvasPadX, CanvasPadTop);
+        _contentHost.Size = new Size(innerW, innerH);
 
-        _mainTabs.Visible = !sidebar;
-        _mainTabs.Location = new Point(SidePad, 10);
-        _mainTabs.Size = new Size(Math.Max(420, w - SidePad * 2), 32);
+        // Full-width VODKA-style bottom console & action bar
+        _bottomBar.Location = new Point(0, midH);
+        _bottomBar.Size = new Size(w, BottomBarHeight);
+        _progressBar.Location = new Point(0, 0);
+        _progressBar.Size = new Size(w, 3);
 
-        int topY = sidebar ? 12 : 50;
-        int progressY = bodyH - 112;
-        int bannerY = bodyH - 100;
-        int buttonsY = bodyH - 60;
-        int footerY = bodyH - 24;
+        // Right-aligned buttons inside bottom bar (use explicit visibility flags so pre-Show layout is exact!)
+        int rightX = w - 16;
+        _btnBottomPrimary.Size = new Size(192, 36);
+        _btnBottomPrimary.Location = new Point(rightX - _btnBottomPrimary.Width, 10);
+        rightX = _btnBottomPrimary.Left - 10;
 
-        _contentHost.Location = new Point(left, topY);
-        _contentHost.Size = new Size(cw, Math.Max(180, progressY - topY - 4));
+        if (_showBottomLeft2)
+        {
+            _btnBottomLeft2.Size = new Size(142, 34);
+            _btnBottomLeft2.Location = new Point(rightX - _btnBottomLeft2.Width, 11);
+            rightX = _btnBottomLeft2.Left - 8;
+        }
+        if (_showBottomLeft1)
+        {
+            _btnBottomLeft1.Size = new Size(134, 34);
+            _btnBottomLeft1.Location = new Point(rightX - _btnBottomLeft1.Width, 11);
+            rightX = _btnBottomLeft1.Left - 12;
+        }
 
-        _progressBar.Location = new Point(left, progressY);
-        _progressBar.Size = new Size(cw, 7);
-        _statusBanner.Location = new Point(left, bannerY);
-        _statusBanner.Size = new Size(cw, 34);
-
-        _btnBottomLeft1.Location = new Point(left, buttonsY);
-        _btnBottomLeft1.Size = new Size(136, 32);
-        _btnBottomLeft2.Location = new Point(left + 144, buttonsY);
-        _btnBottomLeft2.Size = new Size(156, 32);
-        _btnBottomPrimary.Location = new Point(w - SidePad - 224, buttonsY);
-        _btnBottomPrimary.Size = new Size(224, 32);
-
-        _devWatermark.Location = new Point(left + 2, footerY);
-        _lblVersionFooter.Location = new Point(w - SidePad - 340, footerY);
-        _lblVersionFooter.Size = new Size(340, 20);
+        _statusBanner.Location = new Point(16, 12);
+        _statusBanner.Size = new Size(Math.Max(180, rightX - 24), 32);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -914,18 +999,16 @@ public sealed partial class MainForm : Form
     private void ApplyTheme()
     {
         var p = AppleTheme.Current;
-        BackColor = p.WindowBackground;
-        _titleBar.BackColor = p.TitleBarBackground;
-        _bodyPanel.BackColor = p.WindowBackground;
-        _contentHost.BackColor = p.WindowBackground;
+        BackColor = p.ShellBackground;
+        _titleBar.BackColor = p.ShellBackground;
+        _bottomBar.BackColor = p.ShellBackground;
+        _contentHost.BackColor = p.CanvasBackground;
         _btnTheme.Text = p.IsDark ? "☀ Light" : "☾ Dark";
-
-        _lblVersionFooter.Font = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
-        _lblVersionFooter.ForeColor = p.TextTertiary;
 
         if (IsHandleCreated)
             DwmHelper.ApplyModernBorderWindow(Handle, p.IsDark, p.WindowBorder);
 
+        LayoutChrome();
         RebuildActiveMainTab();
         UpdateBottomBar();
         Invalidate(true);
@@ -944,36 +1027,18 @@ public sealed partial class MainForm : Form
 
     private void TitleBar_Paint(object? sender, PaintEventArgs e)
     {
-        var g = e.Graphics;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        // Minimal clean drag strip matching the VODKA reference shell (brand lives in left sidebar).
+        using var bg = new SolidBrush(AppleTheme.Current.ShellBackground);
+        e.Graphics.FillRectangle(bg, _titleBar.ClientRectangle);
+    }
+
+    private void BottomBar_Paint(object? sender, PaintEventArgs e)
+    {
         var p = AppleTheme.Current;
-
-        IconGenerator.DrawAppBadge(g, new RectangleF(12, 9, 24, 24));
-
-        using var titleFont = AppleTheme.MakeFont(9.5f, FontStyle.Bold);
-        using var subFont = AppleTheme.MakeFont(8.2f, FontStyle.Regular);
-        int titleX = 43;
-        var titleSz = TextRenderer.MeasureText(g, "LIME Hub", titleFont, Size.Empty, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(
-            g,
-            "LIME Hub",
-            titleFont,
-            new Rectangle(titleX, 0, titleSz.Width + 6, TitleBarHeight),
-            p.TextPrimary,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-
-        int subX = titleX + titleSz.Width + 8;
-        int subW = Math.Max(40, _titleHardwareBadge.Left - subX - 10);
-        TextRenderer.DrawText(
-            g,
-            "— Local AI Model Environment",
-            subFont,
-            new Rectangle(subX, 0, subW, TitleBarHeight),
-            p.TextSecondary,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
+        using var bg = new SolidBrush(p.ShellBackground);
+        e.Graphics.FillRectangle(bg, _bottomBar.ClientRectangle);
         using var sep = new Pen(p.TitleBarSeparator, 1f);
-        g.DrawLine(sep, 0, TitleBarHeight - 1, Width, TitleBarHeight - 1);
+        e.Graphics.DrawLine(sep, 0, 0, _bottomBar.Width, 0);
     }
 
     // ==================== UNIFIED PENDING STAGING HELPERS ====================
@@ -1203,19 +1268,7 @@ public sealed partial class MainForm : Form
 
         _hardware = HardwareAdvisorService.Detect(_strataSnap.DataDir);
         SyncActiveStrataModel(allowAutoSelect);
-
-        // Update top hardware pill & version footer
-        _titleHardwareBadge.Text = _hardware.TierBadge;
-        _titleHardwareBadge.Tone = _hardware.PrimaryGpu.VramGb >= 15.0
-            ? AppleBadgeTone.Green
-            : (_hardware.PrimaryGpu.VramGb >= 7.5 ? AppleBadgeTone.Blue : AppleBadgeTone.Orange);
-        int badgeAnchor = _btnUpdate.Visible ? _btnUpdate.Left : _btnTheme.Left;
-        _titleHardwareBadge.Location = new Point(badgeAnchor - _titleHardwareBadge.Width - 8, 10);
-
-        string sVer = _appsSnap.StrataInstalled ? $"Strata v{_appsSnap.StrataVersion ?? "?"}" : "Strata: Not Installed";
-        string dVer = _appsSnap.DshInstalled ? $"DSH v{_appsSnap.DshVersion ?? "?"}" : "DSH: Not Installed";
-        _lblVersionFooter.Text = $"{sVer}  •  {dVer}  •  {_mcpSnap.ActiveCount} MCP  •  {_installedSkills.Count} Skills" +
-                               (NetworkGuard.OfflineMode ? "  •  OFFLINE" : "");
+        SyncSidebarState();
 
         RebuildActiveMainTab();
         UpdateBottomBar();
@@ -1288,6 +1341,7 @@ public sealed partial class MainForm : Form
             _btnUpdate.Visible = show;
             LayoutChrome();
         }
+        SyncSidebarState();
 
         return (info, error);
     }
@@ -1669,6 +1723,9 @@ public sealed partial class MainForm : Form
         {
             _activeLogTextBox = null;
             _customPluginInput = null;
+            _setupHeroMetrics = null;
+            _strataHeroMetrics = null;
+            _hwHeroMetrics = null;
             _visibleStrataCheckBoxes.Clear();
             // Drop tooltip links to controls that are about to be disposed, otherwise a ghost
             // tooltip box can stay on screen over the Strata tab (the overlay reported by users).
@@ -1719,10 +1776,9 @@ public sealed partial class MainForm : Form
 
     private void ReapplyChromeToolTips()
     {
-        _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware and check GitHub for a new LIME Hub release");
-        _toolTip.SetToolTip(_devWatermark, $"Open {GitHubRepoUrl} in your browser");
+        _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware");
         if (_btnUpdate.Visible)
-            _toolTip.SetToolTip(_btnUpdate, "Click to check GitHub again, then download and auto-update when a newer LIME Hub release exists");
+            _toolTip.SetToolTip(_btnUpdate, "Download and auto-update to the latest LIME Hub GitHub release");
     }
 
     private bool IsEverythingGreen()
@@ -1756,19 +1812,20 @@ public sealed partial class MainForm : Form
             _btnBottomPrimary.Text = $"✓ Apply & Save ({pendingCount})";
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomPrimary.Enabled = !_isBusy;
+            LayoutChrome();
             return;
         }
 
         if (tab == 0) // Setup
         {
             _btnBottomLeft1.Visible = true;
-            _btnBottomLeft1.Text = "Check & Update";
-            _btnBottomLeft1.Variant = AppleButtonVariant.Secondary;
+            _btnBottomLeft1.Text = "Run Doctor";
+            _btnBottomLeft1.Variant = AppleButtonVariant.Subtle;
             _btnBottomLeft1.Enabled = !_isBusy;
 
             _btnBottomLeft2.Visible = true;
-            _btnBottomLeft2.Text = "⚡ Auto-Optimize PC";
-            _btnBottomLeft2.Variant = AppleButtonVariant.Success;
+            _btnBottomLeft2.Text = "⚡ Auto-Optimize";
+            _btnBottomLeft2.Variant = AppleButtonVariant.Secondary;
             _btnBottomLeft2.Enabled = !_isBusy;
 
             if (pendingCount > 0)
@@ -1777,18 +1834,20 @@ public sealed partial class MainForm : Form
                 _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
                 _btnBottomPrimary.Enabled = !_isBusy;
             }
-            else if (IsEverythingGreen())
+            else if (_appsSnap.StrataInstalled && _appsSnap.DshInstalled && IsEverythingGreen())
             {
-                _btnBottomPrimary.Text = "✓ All Set Up";
-                _btnBottomPrimary.Variant = AppleButtonVariant.Success;
-                _btnBottomPrimary.Enabled = false;
-            }
-            else
-            {
-                _btnBottomPrimary.Text = "✦ Auto-Setup Everything";
+                _btnBottomPrimary.Text = "🚀 Launch Stack";
                 _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
                 _btnBottomPrimary.Enabled = !_isBusy;
             }
+            else
+            {
+                _btnBottomPrimary.Text = "✦ Auto-Setup All";
+                _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+                _btnBottomPrimary.Enabled = !_isBusy;
+            }
+            LayoutChrome();
+            return;
         }
         else if (tab == 1) // Plugins & Hub
         {
@@ -1862,6 +1921,11 @@ public sealed partial class MainForm : Form
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomPrimary.Enabled = !_isBusy;
         }
+
+        if (_btnBottomLeft1.Variant == AppleButtonVariant.Secondary)
+            _btnBottomLeft1.Variant = AppleButtonVariant.Subtle;
+
+        LayoutChrome();
     }
 
     private async void BtnBottomLeft1_Click(object? sender, EventArgs e)
@@ -1870,10 +1934,7 @@ public sealed partial class MainForm : Form
         switch (_mainTabs.SelectedIndex)
         {
             case 0:
-                // Check all official GitHub releases. A newer LIME Hub build downloads
-                // and updates itself right away, then restarts.
-                await RefreshOnlineReleasesAsync(silent: true);
-                await CheckForLimeUpdateAsync(silent: false, autoApplyIfFound: true);
+                await RunDoctorCheckAsync();
                 break;
             case 1:
                 OpenFolderSafe(_dshSnap.ProfileDir);
@@ -1941,7 +2002,10 @@ public sealed partial class MainForm : Form
         switch (tab)
         {
             case 0:
-                await RunUltimateAutoSetupAsync();
+                if (_appsSnap.StrataInstalled && _appsSnap.DshInstalled && IsEverythingGreen())
+                    await LaunchLocalAiStackAsync();
+                else
+                    await RunUltimateAutoSetupAsync();
                 break;
             case 1:
                 await LaunchOrRestartDshDesktopAsync();
@@ -2201,7 +2265,7 @@ public sealed partial class MainForm : Form
         Location = new Point(0, 0),
         Size = new Size(CardWidth, height),
         AutoScroll = true,
-        BackColor = AppleTheme.Current.WindowBackground,
+        BackColor = AppleTheme.Current.CanvasBackground,
     };
 
     private int InnerWidthFor(ScrollableContentPanel host, int estContentH) =>

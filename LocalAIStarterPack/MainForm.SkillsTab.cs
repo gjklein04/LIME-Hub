@@ -14,61 +14,41 @@ public sealed partial class MainForm
     {
         int y = 0;
 
-        // 1. Header Card
-        var headerCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(CardWidth, 70),
-            DrawRowDividers = false,
-        };
-        headerCard.Paint += (_, e) =>
-        {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            int tx = 68;
-            int maxW = CardWidth - tx - 260;
-            using var hf = AppleTheme.MakeFont(10.4f, FontStyle.Bold);
-            TextRenderer.DrawText(g, "LIME Skills Hub", hf, new Rectangle(tx, 13, maxW, 22), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            string sub = $"{_installedSkills.Count} local skill{(_installedSkills.Count == 1 ? "" : "s")} installed in ~/.agents/skills  •  Instantly available in DeepSeek Harness";
-            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            TextRenderer.DrawText(g, sub, sf, new Rectangle(tx, 37, maxW, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        };
-
-        headerCard.Controls.Add(new AppGlyphBox { Location = new Point(14, 13), Size = new Size(44, 44) });
-
         var btnCreate = new AppleButton
         {
             Text = "+ Create New Skill",
             Variant = AppleButtonVariant.Primary,
-            CornerRadius = 8f,
+            CornerRadius = 8.5f,
             FontSizePt = 8.4f,
-            Size = new Size(138, 32),
-            Location = new Point(CardWidth - 152, 19),
+            Size = new Size(140, 32),
+            Location = new Point(CardWidth - 140, 11),
             Enabled = !_isBusy,
         };
         btnCreate.Click += (_, _) => OpenSkillEditorDialog(existing: null);
-        headerCard.Controls.Add(btnCreate);
 
         var btnFolder = new AppleButton
         {
             Text = "Open Folder",
             Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 8f,
-            FontSizePt = 8.0f,
-            Size = new Size(92, 32),
-            Location = new Point(btnCreate.Left - 100, 19),
+            CornerRadius = 8.5f,
+            FontSizePt = 8.1f,
+            Size = new Size(96, 32),
+            Location = new Point(btnCreate.Left - 104, 11),
             Enabled = !_isBusy,
         };
         btnFolder.Click += (_, _) => OpenFolderSafe(SkillsHubService.GlobalAgentsSkillsDir);
-        headerCard.Controls.Add(btnFolder);
 
-        _contentHost.Controls.Add(headerCard);
-        y = headerCard.Bottom + 1;
+        var pageHeader = new StudioPageHeaderControl
+        {
+            Location = new Point(0, y),
+            Size = new Size(Math.Max(160, btnFolder.Left - 12), 56),
+            Title = "Skills Hub",
+            Subtitle = $"{_installedSkills.Count} local skill{(_installedSkills.Count == 1 ? "" : "s")} installed in ~/.agents/skills  •  Instantly available in DeepSeek Harness",
+        };
+        _contentHost.Controls.Add(pageHeader);
+        _contentHost.Controls.Add(btnFolder);
+        _contentHost.Controls.Add(btnCreate);
+        y += 60;
 
         var safetyLabel = CreateSafetyLabel();
         safetyLabel.Location = new Point(2, y);

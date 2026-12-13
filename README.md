@@ -51,6 +51,12 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **Lossless Fast** (zero quality loss), **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 
+### Highlights in v2.1.0 (Modern Studio Shell Redesign)
+
+- **Always-On Studio Sidebar & Inset Rounded Canvas** — Redesigned into a sleek desktop launcher shell while keeping LIME Hub's signature obsidian charcoal + vibrant Lime Green palette: bold `LIME HUB` wordmark + `LOCAL AI SUITE` pill, vertical navigation rail with live status indicators, bottom quick-access cards (`Quick Command Ctrl+K`, `LIME Hub GitHub`, and `v2.1.0 | Check updates`), minimal top caption bar, and a spacious inset rounded viewport.
+- **3-Column Hero Telemetry Metric Strips** — Live-updating hero metric cards with crisp vertical Lime accent bars across **Setup** (`GPU VRAM | LOCAL STACK | EXTENSIONS`), **Strata Tweaks** (`SPEED BENCHMARK | ACTIVE TWEAKS | GPU VRAM`, click to run benchmark), and **Hardware** (`GPU LOAD | VRAM USED | SYSTEM RAM`).
+- **Horizontal Segmented Speed Profile Selector** — Crisp inline pill bar (`Lossless Fast | Best for My PC | 8GB Turbo | Max Speed | Stock`) right inside Strata Tweaks, plus a full-width bottom console bar with live status dot and context-aware primary CTA.
+
 ### Highlights in v2.0.0 (Mega Update)
 
 - **Live GPU Telemetry & VRAM Budget Bar** — Real-time VRAM usage, GPU load/temp, System RAM, and Strata loopback API (`127.0.0.1:47831`) status in the title bar and Hardware tab, plus a stacked visual **VRAM Fit Estimate** bar showing Weights + KV Cache + Reserve against your GPU capacity.
@@ -91,19 +97,16 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/camera.svg" width="20" height="20" align="absmiddle" alt="" /> Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/01b-wide-sidebar.png" width="98%" alt="LIME Hub v2.0 Wide Sidebar Mode" />
+  <img src="docs/screenshots/01-setup-hub.png" width="49%" alt="LIME Hub Setup Tab" />
+  <img src="docs/screenshots/05-strata-tweaks.png" width="49%" alt="LIME Hub Strata Tweaks" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/01-setup-hub.png" width="49%" alt="LIME Hub Setup Tab" />
-  <img src="docs/screenshots/02-plugins-hub.png" width="49%" alt="LIME Hub Plugins &amp; Smart Update Badges" />
+  <img src="docs/screenshots/02-plugins-hub.png" width="49%" alt="LIME Hub Plugins &amp; Hub" />
+  <img src="docs/screenshots/03-skills-hub.png" width="49%" alt="LIME Hub Skills Hub" />
 </p>
 <p align="center">
   <img src="docs/screenshots/04-mcp-servers.png" width="49%" alt="LIME Hub MCP Servers Tab" />
-  <img src="docs/screenshots/04b-mcp-discover.png" width="49%" alt="LIME Hub Discover MCP Hub" />
-</p>
-<p align="center">
-  <img src="docs/screenshots/05-strata-tweaks.png" width="49%" alt="LIME Hub Strata Tweaks" />
-  <img src="docs/screenshots/06-hardware.png" width="49%" alt="LIME Hub Hardware &amp; 8GB Turbo Guide" />
+  <img src="docs/screenshots/06-hardware.png" width="49%" alt="LIME Hub Hardware &amp; Console" />
 </p>
 
 ---
@@ -111,7 +114,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v2.0.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.0.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v2.1.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.1.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 
