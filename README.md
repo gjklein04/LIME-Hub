@@ -51,6 +51,10 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **Lossless Fast** (zero quality loss), **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 
+### Highlights in v2.2.0 (App-Wide Profiles)
+
+- **Shared App Profiles** — Choose **Default** or a named profile from the Plugins or MCP tab. Each profile keeps its own DSH plugin/MCP configuration and Strata settings, so custom speed or plugin changes do not overwrite Default.
+
 ### Highlights in v2.1.0 (Modern Studio Shell Redesign)
 
 - **Always-On Studio Sidebar & Inset Rounded Canvas** — Redesigned into a sleek desktop launcher shell while keeping LIME Hub's signature obsidian charcoal + vibrant Lime Green palette: bold `LIME HUB` wordmark + `LOCAL AI SUITE` pill, vertical navigation rail with live status indicators, bottom quick-access cards (`Quick Command Ctrl+K`, `LIME Hub GitHub`, and `v2.1.0 | Check updates`), minimal top caption bar, and a spacious inset rounded viewport.
@@ -115,7 +119,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v2.1.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.1.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v2.2.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.2.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 
