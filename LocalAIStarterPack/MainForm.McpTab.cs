@@ -69,7 +69,7 @@ public sealed partial class MainForm
         var pageHeader = new StudioPageHeaderControl
         {
             Location = new Point(0, y),
-            Size = new Size(Math.Max(160, pillProfile.Left - 12), 56),
+            Size = new Size(Math.Max(140, btnNewProfile.Left - 12), 56),
             Title = "MCP Servers",
             Subtitle = subText,
         };
