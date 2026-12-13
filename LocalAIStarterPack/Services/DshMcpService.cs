@@ -1069,4 +1069,67 @@ public sealed class DshMcpService
         catch { /* Ignore */ }
         return null;
     }
+
+    /// <summary>
+    /// Live health probe for an MCP server: pings HTTP/streamable-http endpoints (measuring ms latency)
+    /// or verifies that the stdio command binary / runtime (npx, uvx, exe, bat) exists on disk / PATH.
+    /// </summary>
+    public static async Task<(bool Ok, string Message)> TestMcpServerAsync(McpServerConfig cfg, CancellationToken ct = default)
+    {
+        if (cfg.Transport.Equals("streamable-http", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(cfg.Url))
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+                using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, cfg.Url);
+                using var resp = await http.SendAsync(req, ct);
+                sw.Stop();
+                // MCP streamable-http servers often return 200, 400, 405, or 406 on GET — any HTTP response means the port is alive!
+                return (true, $"Reachable at {cfg.Url} (HTTP {(int)resp.StatusCode}, {sw.ElapsedMilliseconds} ms)");
+            }
+            catch (Exception ex)
+            {
+                string hint = cfg.Url.Contains("127.0.0.1") || cfg.Url.Contains("localhost")
+                    ? $"Local server not listening on {cfg.Url} — launch {cfg.DisplayName.Replace(" MCP", "")} first."
+                    : $"Could not reach {cfg.Url}: {ex.Message}";
+                return (false, hint);
+            }
+        }
+
+        // Stdio transport: verify command exists directly or on PATH
+        string cmd = cfg.Command.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(cmd))
+            return (false, "No command configured for stdio MCP server.");
+
+        if (Path.IsPathRooted(cmd))
+        {
+            return File.Exists(cmd)
+                ? (true, $"Ready — binary found at {Path.GetFileName(cmd)}")
+                : (false, $"Binary missing: {cmd}");
+        }
+
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "where.exe",
+                Arguments = cmd,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            if (p is null) return (false, $"Could not verify '{cmd}'.");
+            string found = (await p.StandardOutput.ReadLineAsync(ct))?.Trim() ?? "";
+            await p.WaitForExitAsync(ct);
+            return p.ExitCode == 0
+                ? (true, $"Runtime ready — '{cmd}' resolved ({Path.GetFileName(found)})")
+                : (false, $"Runtime '{cmd}' not found on PATH — press Apply & Save to auto-install prerequisites.");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Runtime check failed: {ex.Message}");
+        }
+    }
 }

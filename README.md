@@ -51,12 +51,14 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata Tweaks** | Full Strata Desktop Tweaks control panel with **Speed**, **ESP & Loop**, **Hidden**, and **All Models** sub-tabs. Click the circled **`?`** beside any feature name to expand full speed, VRAM, and quality impact details inline. Freely switch **Lossless Fast** (zero quality loss), **8GB Turbo**, **Best for My PC**, **Max Speed**, and **Stock** without greying out until you click **Apply & Save**. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 
-### Highlights in v1.1.0
+### Highlights in v2.0.0 (Mega Update)
 
-- **Standalone `dsh-lime-style` Plugin (Coexists with `dsh-claude-style`)** — LIME Hub's custom **LIME Style UI** theme (glossy sliced-lime SVG logo + geometric **LIME** wordmark) is now its own namespace-isolated plugin (`dsh-lime-style`, embedded inside `LIME Hub.exe`). You can install both **`dsh-claude-style`** and **`dsh-lime-style`** side by side in DeepSeek Harness with zero conflicts!
-- **Real-World Tested Results & Playtest Benchmarks** — Added a full 8-build benchmark & playtest report ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)) with 1280x720 screenshots, grades, Pros/Cons, proof of Prompt Rewriter & Looping gains, and a deep-dive technical explanation of why `8GB Turbo` should only be used on 8 GB GPUs (not 24 GB cards).
-- **Clear Third-Party Plugin Ownership Disclosure** — Explicitly states in both the app and README that LIME Hub does not own, create, or verify third-party plugins, skills, or MCP servers.
-- **Lossless Fast Preset** — Zero-quality-loss speed preset in **Strata Tweaks** that enables every lossless VRAM, scheduling, prefetch, RAM-pinning, draft-sampling, and stability speedup while keeping lossy routing approximations (**Tail Skip**, **Route Prior**, **Inkling Turbo**, **Ling Skip**) explicitly **OFF**.
+- **Live GPU Telemetry & VRAM Budget Bar** — Real-time VRAM usage, GPU load/temp, System RAM, and Strata loopback API (`127.0.0.1:47831`) status in the title bar and Hardware tab, plus a stacked visual **VRAM Fit Estimate** bar showing Weights + KV Cache + Reserve against your GPU capacity.
+- **Built-In 1-Click Local Speed Benchmark (`Speed Test`)** — Benchmark your active Strata preset directly against `127.0.0.1:47831` (measuring real **TTFT ms** and **decode tok/s**), track history right inside Strata Tweaks, and export results as Markdown.
+- **Smart 8GB Turbo Guardrail & Visual Preset Diffs** — Highlights exactly which Strata tweaks change (`ON *` / `OFF *` + orange left indicator) when switching presets, and warns high-VRAM (16–24 GB+) users when `8GB Turbo`'s 8K KV cap could run slower than **Lossless Fast** or **Best for My PC**.
+- **Responsive Wide Sidebar + Global `Ctrl+K` Command Palette** — Widening or maximizing LIME Hub automatically switches to a sleek glass left sidebar with live Strata/DSH status dots and pending-change badges; press **`Ctrl+K`** anywhere to fuzzy-jump to any tab, preset, plugin, MCP server, or action.
+- **1-Click Launch Stack, Doctor Health Check, Profile Sharing & Tray Mode** — Start Strata → wait for API ready → launch DeepSeek Harness in 1 click; run **Stack Doctor** with 1-click Auto-Fix; export/import shareable `.limeprofile.zip` bundles (with API secrets automatically scrubbed); create Desktop & Start Menu shortcuts; and optionally minimize to the Windows system tray.
+- **Standalone `dsh-lime-style` Theme Customizer, Smart Plugin Update Badges, MCP Live `Test`, DSH Profile Cloner & Skill Templates** — Customize accent palette, wordmark, or custom logo on `dsh-lime-style` without touching `dsh-claude-style`; see compatible npm update badges (`v1.8.0 → v1.8.1`); test any MCP server live; create/clone DSH profiles (`+ Profile`); and build skills faster with 1-click starter templates.
 
 - **DSH Version Switcher & Plugin Compatibility Guard** — Reads each installed plugin's real `engines.dsh` and `peerDependencies` SemVer ranges so LIME Hub warns you whenever plugins are incompatible with your installed or target DeepSeek Harness version, and lets you upgrade or downgrade DeepSeek Harness directly from **Versions** (or browse a local `.exe` installer).
 - **Plugin Updater** — Update all installed DeepSeek Harness plugins in one click with **Update All**, or update any single plugin from its inline detail card (preserving English-only cleanup).
@@ -89,8 +91,11 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/camera.svg" width="20" height="20" align="absmiddle" alt="" /> Screenshots
 
 <p align="center">
+  <img src="docs/screenshots/01b-wide-sidebar.png" width="98%" alt="LIME Hub v2.0 Wide Sidebar Mode" />
+</p>
+<p align="center">
   <img src="docs/screenshots/01-setup-hub.png" width="49%" alt="LIME Hub Setup Tab" />
-  <img src="docs/screenshots/02-plugins-hub.png" width="49%" alt="LIME Hub Plugins &amp; Update All" />
+  <img src="docs/screenshots/02-plugins-hub.png" width="49%" alt="LIME Hub Plugins &amp; Smart Update Badges" />
 </p>
 <p align="center">
   <img src="docs/screenshots/04-mcp-servers.png" width="49%" alt="LIME Hub MCP Servers Tab" />
@@ -106,7 +111,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/gjklein04/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v1.1.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the standalone `dsh-lime-style` theme embedded inside)* — or **`LIME-Hub-v1.1.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v2.0.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with standalone `dsh-lime-style` embedded inside)* — or **`LIME-Hub-v2.0.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

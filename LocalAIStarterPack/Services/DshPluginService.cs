@@ -1695,6 +1695,58 @@ public sealed class DshPluginService
         return false;
     }
 
+    /// <summary>
+    /// Silently queries npm for installed plugins (when online) and returns a map of packageName -&gt; newerVersion
+    /// ONLY when a newer version exists AND is compatible with the user's current DSH host version.
+    /// </summary>
+    public async Task<Dictionary<string, string>> CheckOutdatedPluginsAsync(
+        DshEnvironmentSnapshot snap,
+        CancellationToken ct = default)
+    {
+        var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (NetworkGuard.OfflineMode || !snap.IsDshInstalled) return updates;
+
+        var candidates = snap.Plugins
+            .Where(p => p.IsInstalled
+                        && p.Kind != DshPluginKind.NativeFastsh
+                        && p.StarterDef is not { LocalArchiveOnly: true }
+                        && !string.IsNullOrWhiteSpace(p.InstalledVersion))
+            .ToList();
+
+        var tasks = candidates.Select(async pl =>
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(5));
+                string url = $"{NpmOfficialRegistry}{Uri.EscapeDataString(pl.PackageName)}/latest";
+                var json = await HubHttp.GetStringAsync(url, cts.Token);
+                var root = JsonNode.Parse(json)?.AsObject();
+                string? latest = root?["version"]?.GetValue<string>()?.Trim();
+                if (string.IsNullOrWhiteSpace(latest)) return (pl.PackageName, (string?)null);
+
+                if (TryParseSemVer(pl.InstalledVersion, out var cur) &&
+                    TryParseSemVer(latest, out var lat) &&
+                    lat.CompareTo(cur) > 0)
+                {
+                    string? engDsh = root?["engines"]?["dsh"]?.GetValue<string>();
+                    if (string.IsNullOrWhiteSpace(engDsh) || SatisfiesSemverRange(snap.DshHostVersion, engDsh))
+                        return (pl.PackageName, latest);
+                }
+            }
+            catch { }
+            return (pl.PackageName, (string?)null);
+        }).ToArray();
+
+        var results = await Task.WhenAll(tasks);
+        foreach (var (pkg, ver) in results)
+        {
+            if (!string.IsNullOrWhiteSpace(ver))
+                updates[pkg] = ver;
+        }
+        return updates;
+    }
+
     private static string QuoteArg(string arg) =>
         arg.Contains(' ') || arg.Contains('&') ? $"\"{arg.Replace("\"", "\\\"")}\"" : arg;
 }

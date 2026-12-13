@@ -7,15 +7,72 @@ namespace LocalAIStarterPack;
 
 public sealed partial class MainForm
 {
-    // ==================== TAB 5: HARDWARE PROFILE, 8GB GPU TURBO GUIDE & ACTIVITY LOGS ====================
+    private AppleCardPanel? _hwLiveTelemetryCard;
+
+    // ==================== TAB 5: HARDWARE PROFILE, LIVE TELEMETRY & ACTIVITY LOGS ====================
     private void BuildHardwareAndLogsTab()
     {
         var scroll = CreateScrollHost(_contentHost.Height);
         int rationaleH = Math.Max(90, _hardware.Rationale.Count * 22 + 18);
         int lowVramH = Math.Max(148, _hardware.LowVramTips.Count * 32 + 24);
-        int estH = 20 + 134 + 12 + 20 + rationaleH + 12 + 24 + lowVramH + 12 + 24 + 190 + 12;
+        int estH = 20 + 116 + 12 + 20 + 134 + 12 + 20 + rationaleH + 12 + 24 + lowVramH + 12 + 24 + 190 + 12;
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
+
+        // 0. Live Telemetry & VRAM Fit Card (updates every 2.2s without rebuilding the tab)
+        var lblLive = CreateSectionLabel("LIVE GPU TELEMETRY, SYSTEM RAM & STRATA API MONITOR", 540);
+        lblLive.Location = new Point(6, y);
+        scroll.Controls.Add(lblLive);
+        y += 20;
+
+        _hwLiveTelemetryCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 122),
+            DrawRowDividers = false,
+        };
+        _hwLiveTelemetryCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var pal = AppleTheme.Current;
+            var t = _liveTelemetry;
+
+            using var kf = AppleTheme.MakeFont(7.8f, FontStyle.Bold);
+            using var vf = AppleTheme.MakeFont(8.2f, FontStyle.Regular);
+
+            // Top live metrics strip (VRAM | Temp/Load | System RAM | Strata API)
+            string tempTxt = t.GpuTempC > 0 ? $"   •   Temp: {t.GpuTempC}°C" : "";
+            string gpuTxt = t.HasGpuMetrics
+                ? $"VRAM: {t.VramUsedGb:0.0} / {t.VramTotalGb:0.#} GB{tempTxt}   •   Load: {t.GpuUtilPct}%"
+                : $"GPU: {_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)";
+            string ramTxt = t.RamTotalGb > 0
+                ? $"RAM: {t.RamUsedGb:0.0} / {t.RamTotalGb:0.#} GB"
+                : $"RAM: {_hardware.TotalRamGb:0.#} GB";
+            string apiTxt = t.StrataApiOnline
+                ? $"Strata API: Live ({t.StrataApiLatencyMs} ms){(string.IsNullOrEmpty(t.StrataApiModelId) ? "" : $" • {t.StrataApiModelId}")}"
+                : "Strata API: Offline (127.0.0.1:47831)";
+
+            TextRenderer.DrawText(g, gpuTxt, kf, new Rectangle(14, 10, w / 2 + 40, 18),
+                t.HasGpuMetrics ? pal.Green : pal.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, ramTxt, vf, new Rectangle(w / 2 + 20, 10, w / 2 - 34, 18),
+                pal.TextSecondary, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, apiTxt, vf, new Rectangle(14, 30, w - 28, 18),
+                t.StrataApiOnline ? pal.InfoBlue : pal.TextTertiary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+
+        var hwVramBar = new VramBudgetBarControl
+        {
+            Location = new Point(14, 54),
+            Size = new Size(w - 28, 58),
+            Estimate = LiveTelemetryService.EstimateVramFit(_activeModel, _hardware, _workingState),
+        };
+        _hwLiveTelemetryCard.Controls.Add(hwVramBar);
+        scroll.Controls.Add(_hwLiveTelemetryCard);
+        y = _hwLiveTelemetryCard.Bottom + 12;
 
         // 1. Hardware Specs Card
         var lblSpecs = CreateSectionLabel($"DETECTED SYSTEM HARDWARE — {_hardware.TierLabel.ToUpperInvariant()}", 620);
@@ -199,6 +256,12 @@ public sealed partial class MainForm
         scroll.Controls.Add(logCard);
 
         _contentHost.Controls.Add(scroll);
+    }
+
+    private void UpdateHardwareLiveTelemetryControls()
+    {
+        if (_hwLiveTelemetryCard is { IsDisposed: false })
+            _hwLiveTelemetryCard.Invalidate();
     }
 
     private void CopyLogToClipboard()

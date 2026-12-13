@@ -22,6 +22,33 @@ public sealed partial class MainForm
             Size = new Size(w, 76),
             DrawRowDividers = false,
         };
+        bool everythingGreen = IsEverythingGreen();
+        var btnAutoSetup = new AppleButton
+        {
+            Text = everythingGreen ? "✓ All Set Up" : "✦ Auto-Setup All",
+            Variant = everythingGreen ? AppleButtonVariant.Success : AppleButtonVariant.Primary,
+            CornerRadius = 9f,
+            FontSizePt = 8.6f,
+            Size = new Size(134, 34),
+            Location = new Point(w - 148, 21),
+            Enabled = !_isBusy && !everythingGreen,
+        };
+        btnAutoSetup.Click += async (_, _) => await RunUltimateAutoSetupAsync();
+        heroCard.Controls.Add(btnAutoSetup);
+
+        var btnLaunchStack = new AppleButton
+        {
+            Text = "🚀 Launch Stack",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 9f,
+            FontSizePt = 8.5f,
+            Size = new Size(132, 34),
+            Location = new Point(btnAutoSetup.Left - 140, 21),
+            Enabled = !_isBusy && _appsSnap.StrataInstalled && _appsSnap.DshInstalled,
+        };
+        btnLaunchStack.Click += async (_, _) => await LaunchLocalAiStackAsync();
+        heroCard.Controls.Add(btnLaunchStack);
+
         heroCard.Paint += (_, e) =>
         {
             var g = e.Graphics;
@@ -29,7 +56,7 @@ public sealed partial class MainForm
             var p = AppleTheme.Current;
 
             int tx = 70;
-            int maxW = w - tx - 188;
+            int maxW = Math.Max(120, btnLaunchStack.Left - tx - 10);
             using var hf = AppleTheme.MakeFont(11.0f, FontStyle.Bold);
             TextRenderer.DrawText(g, "LIME Hub — Local AI Model Environment", hf, new Rectangle(tx, 14, maxW, 24), p.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -42,20 +69,6 @@ public sealed partial class MainForm
 
         var heroGlyph = new AppGlyphBox { Location = new Point(14, 16), Size = new Size(44, 44) };
         heroCard.Controls.Add(heroGlyph);
-
-        bool everythingGreen = IsEverythingGreen();
-        var btnAutoSetup = new AppleButton
-        {
-            Text = everythingGreen ? "✓ All Set Up" : "✦ Auto-Setup All",
-            Variant = everythingGreen ? AppleButtonVariant.Success : AppleButtonVariant.Primary,
-            CornerRadius = 9f,
-            FontSizePt = 8.9f,
-            Size = new Size(162, 36),
-            Location = new Point(w - 176, 20),
-            Enabled = !_isBusy && !everythingGreen,
-        };
-        btnAutoSetup.Click += async (_, _) => await RunUltimateAutoSetupAsync();
-        heroCard.Controls.Add(btnAutoSetup);
 
         scroll.Controls.Add(heroCard);
         y = heroCard.Bottom + 12;
@@ -410,8 +423,329 @@ public sealed partial class MainForm
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
         scroll.Controls.Add(optCard);
+        y = optCard.Bottom + 14;
+
+        // 7. v2.0 Quality-of-Life Toolkit: Doctor Health Check, Profile Sharing (.limeprofile.zip), Shortcuts & System Tray
+        var lblTools = CreateSectionLabel("STACK DOCTOR, PROFILE SHARING & WINDOWS SHORTCUTS", 520);
+        lblTools.Location = new Point(6, y);
+        scroll.Controls.Add(lblTools);
+        y += 22;
+
+        var toolsCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 102),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        // Top row of action buttons
+        int bx = 14;
+        var btnDoctor = new AppleButton
+        {
+            Text = "🛡 Run Doctor",
+            Variant = AppleButtonVariant.Success,
+            CornerRadius = 7.5f,
+            FontSizePt = 8.0f,
+            Size = new Size(124, 30),
+            Location = new Point(bx, 11),
+            Enabled = !_isBusy,
+        };
+        btnDoctor.Click += async (_, _) => await RunDoctorCheckAsync();
+        toolsCard.Controls.Add(btnDoctor);
+        bx = btnDoctor.Right + 8;
+
+        var btnExportProfile = new AppleButton
+        {
+            Text = "↓ Export Setup",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7.5f,
+            FontSizePt = 8.0f,
+            Size = new Size(128, 30),
+            Location = new Point(bx, 11),
+            Enabled = !_isBusy,
+        };
+        btnExportProfile.Click += (_, _) => ExportProfileBundleWithUi();
+        toolsCard.Controls.Add(btnExportProfile);
+        bx = btnExportProfile.Right + 8;
+
+        var btnImportProfile = new AppleButton
+        {
+            Text = "⬆ Import Setup",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7.5f,
+            FontSizePt = 8.0f,
+            Size = new Size(130, 30),
+            Location = new Point(bx, 11),
+            Enabled = !_isBusy,
+        };
+        btnImportProfile.Click += (_, _) => ImportProfileBundleWithUi();
+        toolsCard.Controls.Add(btnImportProfile);
+        bx = btnImportProfile.Right + 8;
+
+        var btnShortcuts = new AppleButton
+        {
+            Text = "✦ Create Shortcuts",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7.5f,
+            FontSizePt = 8.0f,
+            Size = new Size(146, 30),
+            Location = new Point(bx, 11),
+            Enabled = !_isBusy,
+        };
+        btnShortcuts.Click += (_, _) =>
+        {
+            var res = ProfileBundleService.CreateWindowsShortcuts(desktop: true, startMenu: true);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        };
+        toolsCard.Controls.Add(btnShortcuts);
+
+        // Bottom row: Minimize to System Tray toggle
+        var cbTray = new AppleCheckBox
+        {
+            Location = new Point(4, 52),
+            Size = new Size(w - 8, 44),
+            Title = "Minimize to System Tray",
+            Subtitle = "Keeps LIME Hub tucked in the Windows taskbar tray with quick Launch Stack & Restart actions.",
+            BadgeText = _prefs.MinimizeToTray ? "ON" : "OFF",
+            BadgeTone = _prefs.MinimizeToTray ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+            Enabled = !_isBusy,
+        };
+        cbTray.SetCheckedSilent(_prefs.MinimizeToTray);
+        cbTray.CheckedChanged += (_, _) =>
+        {
+            if (_suppressEvents) return;
+            _prefs.MinimizeToTray = cbTray.Checked;
+            UserPrefsService.Save(_prefs);
+            _trayIcon.Visible = _prefs.MinimizeToTray;
+            RebuildActiveMainTab();
+            _statusBanner.ShowMessage(_prefs.MinimizeToTray
+                ? "Minimize to System Tray enabled — clicking Minimize now tucks LIME Hub in the tray."
+                : "Minimize to System Tray disabled.", AppleBadgeTone.Blue);
+        };
+        toolsCard.Controls.Add(cbTray);
+
+        scroll.Controls.Add(toolsCard);
+        y = toolsCard.Bottom + 12;
+
+        // 8. Inline Doctor Diagnostics Results Card (shown after pressing Run Doctor)
+        if (_doctorResults is { Count: > 0 } checks)
+        {
+            int dRowH = 48;
+            var docCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(w, checks.Count * dRowH + 8),
+                DrawRowDividers = true,
+                DividerLeftInset = 14,
+            };
+
+            int dy = 4;
+            foreach (var item in checks)
+            {
+                var captured = item;
+                var row = new Panel { Location = new Point(0, dy), Size = new Size(w, dRowH), BackColor = Color.Transparent };
+                int rightLim = w - 14;
+                if (!string.IsNullOrEmpty(item.FixActionId) && !string.IsNullOrEmpty(item.FixButtonLabel))
+                {
+                    var btnFix = new AppleButton
+                    {
+                        Text = item.FixButtonLabel,
+                        Variant = item.Severity == DoctorSeverity.Error ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
+                        CornerRadius = 7f,
+                        FontSizePt = 7.7f,
+                        Size = new Size(116, 26),
+                        Location = new Point(w - 130, 11),
+                        Enabled = !_isBusy,
+                    };
+                    btnFix.Click += async (_, _) => await ExecuteDoctorFixAsync(captured.FixActionId!);
+                    row.Controls.Add(btnFix);
+                    rightLim = btnFix.Left - 10;
+                }
+
+                row.Paint += (_, pe) =>
+                {
+                    var g = pe.Graphics;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    var pal = AppleTheme.Current;
+                    var (icon, col) = captured.Severity switch
+                    {
+                        DoctorSeverity.Ok => (VectorIconKind.CheckCircle, pal.Green),
+                        DoctorSeverity.Warning => (VectorIconKind.AlertTriangle, pal.Orange),
+                        _ => (VectorIconKind.AlertTriangle, pal.Red),
+                    };
+                    VectorIcons.Draw(g, icon, new RectangleF(14, 16, 16, 16), col, 1.65f);
+                    using var tf = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
+                    using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
+                    int tw = Math.Max(80, rightLim - 40);
+                    TextRenderer.DrawText(g, captured.Title, tf, new Rectangle(38, 6, tw, 18), pal.TextPrimary,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, captured.Detail, sf, new Rectangle(38, 25, tw, 16), pal.TextSecondary,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                };
+
+                docCard.Controls.Add(row);
+                dy += dRowH;
+            }
+            scroll.Controls.Add(docCard);
+        }
 
         _contentHost.Controls.Add(scroll);
+    }
+
+    // ==================== v2.0 LAUNCH STACK, DOCTOR & PROFILE SHARING ====================
+    private async Task LaunchLocalAiStackAsync()
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Starting Strata Desktop & waiting for local API (127.0.0.1:47831)…", indeterminate: true);
+        try
+        {
+            if (!_appsSnap.StrataRunning && _appsSnap.StrataInstalled)
+            {
+                await _strataService.RestartStrataDesktopAsync(_strataSnap);
+            }
+
+            // Wait up to 12 seconds for loopback API :47831 to come alive before launching DSH
+            bool apiReady = false;
+            for (int i = 0; i < 12; i++)
+            {
+                var t = await _telemetryService.PollAsync();
+                if (t.StrataApiOnline) { apiReady = true; break; }
+                await Task.Delay(1000);
+            }
+
+            UpdateProgressSafe(80f, apiReady
+                ? "Strata API ready — launching DeepSeek Harness…"
+                : "Launching DeepSeek Harness (load a model in Strata when ready)…");
+            var res = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(
+                apiReady ? "Local AI Stack launched — Strata API live & DeepSeek Harness started!" : res.Message,
+                res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task RunDoctorCheckAsync()
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Running Local AI Stack Doctor diagnostics…", indeterminate: true);
+        try
+        {
+            _doctorResults = await LimeDoctorService.RunDiagnosticsAsync(_appsSnap, _dshSnap, _mcpSnap, _strataSnap);
+            int issues = _doctorResults.Count(x => x.Severity != DoctorSeverity.Ok);
+            RebuildActiveMainTab();
+            _statusBanner.ShowMessage(
+                issues == 0
+                    ? $"Stack Doctor: All {_doctorResults.Count} checks passed cleanly!"
+                    : $"Stack Doctor found {issues} item{(issues == 1 ? "" : "s")} needing attention — see auto-fix buttons below.",
+                issues == 0 ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task ExecuteDoctorFixAsync(string fixId)
+    {
+        switch (fixId)
+        {
+            case "install_strata":
+                await InstallOrUpdateStrataAsync();
+                break;
+            case "launch_strata":
+                await ExecuteRestartOnlyAsync();
+                break;
+            case "fix_bridge":
+                var bRes = _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
+                RefreshAllState(showToast: false, allowAutoSelect: false);
+                _statusBanner.ShowMessage(bRes.Message, bRes.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+                break;
+            case "open_plugins":
+                _mainTabs.SelectedIndex = 1;
+                break;
+            case "install_runtimes":
+                SetBusy(true, "Installing missing MCP runtimes (Node.js / uv)…", indeterminate: true);
+                try
+                {
+                    var activeCfgs = _mcpSnap.Servers.Where(s => s.IsInDsh).Select(s => s.Config).ToList();
+                    foreach (var cfg in activeCfgs)
+                        await _mcpService.EnsureMcpPrerequisitesAsync(cfg, AppendLog);
+                    _statusBanner.ShowMessage("MCP prerequisite runtime check & install finished.", AppleBadgeTone.Green);
+                }
+                finally { SetBusy(false); }
+                break;
+            case "prune_baks":
+                int removed = 0;
+                try
+                {
+                    if (Directory.Exists(_strataSnap.DataDir))
+                    {
+                        var groups = Directory.EnumerateFiles(_strataSnap.DataDir, "*.bak", SearchOption.AllDirectories)
+                            .GroupBy(f => Path.GetDirectoryName(f) ?? "");
+                        foreach (var grp in groups)
+                        {
+                            foreach (var old in grp.OrderByDescending(File.GetLastWriteTimeUtc).Skip(1))
+                            {
+                                File.Delete(old);
+                                removed++;
+                            }
+                        }
+                    }
+                }
+                catch { }
+                _statusBanner.ShowMessage($"Pruned {removed} old .bak backup file(s) while keeping the newest backup per folder.", AppleBadgeTone.Green);
+                break;
+        }
+        await RunDoctorCheckAsync();
+    }
+
+    private void ExportProfileBundleWithUi()
+    {
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Export Shareable LIME Hub Setup",
+            Filter = "LIME Profile Bundle (*.limeprofile.zip)|*.limeprofile.zip",
+            FileName = $"my-lime-setup-{DateTime.Now:yyyyMMdd}.limeprofile.zip",
+        };
+        if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+        var res = ProfileBundleService.ExportProfileBundle(sfd.FileName, _dshSnap, _mcpSnap, _prefs, _installedSkills, _hardware);
+        _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+    }
+
+    private void ImportProfileBundleWithUi()
+    {
+        using var ofd = new OpenFileDialog
+        {
+            Title = "Import LIME Hub Setup Bundle",
+            Filter = "LIME Profile Bundle (*.limeprofile.zip;*.zip)|*.limeprofile.zip;*.zip",
+        };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+        var (ok, manifest, _, msg) = ProfileBundleService.ImportProfileBundle(ofd.FileName);
+        if (!ok || manifest is null)
+        {
+            _statusBanner.ShowMessage(msg, AppleBadgeTone.Red);
+            return;
+        }
+
+        // Stage imported MCP servers & merge saved Strata catalog presets
+        foreach (var mcp in manifest.McpServers)
+        {
+            _pendingMcpRemovals.Remove(mcp.ServerName);
+            _pendingMcpUpserts[mcp.ServerName] = mcp.Clone();
+        }
+        foreach (var kv in manifest.SavedCatalogPresets)
+            _prefs.SavedCatalogPresets[kv.Key] = kv.Value.Clone();
+        UserPrefsService.Save(_prefs);
+
+        RefreshAllState(showToast: false, allowAutoSelect: false);
+        _statusBanner.ShowMessage(msg, AppleBadgeTone.Green);
     }
 
     // ==================== SETUP & AUTO-OPTIMIZER ACTIONS ====================

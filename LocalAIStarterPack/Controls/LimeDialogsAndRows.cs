@@ -16,10 +16,12 @@ public sealed class AppleMcpRow : Control
     private bool _hovered;
     private bool _rowPressed;
     private readonly AppleToggleSwitch _toggle;
+    private readonly AppleButton _btnTest;
     private readonly AppleButton _btnEdit;
     private readonly AppleButton _btnRemove;
 
     public event EventHandler<bool>? EnabledToggled;
+    public event EventHandler? TestClicked;
     public event EventHandler? EditClicked;
     public event EventHandler? RemoveClicked;
     public event EventHandler? RowClicked;
@@ -41,6 +43,17 @@ public sealed class AppleMcpRow : Control
         };
         _toggle.CheckedChanged += (_, _) => EnabledToggled?.Invoke(this, _toggle.Checked);
         Controls.Add(_toggle);
+
+        _btnTest = new AppleButton
+        {
+            Text = "Test",
+            Size = new Size(46, 24),
+            CornerRadius = 6.5f,
+            FontSizePt = 7.6f,
+            Variant = AppleButtonVariant.Secondary,
+        };
+        _btnTest.Click += (_, _) => TestClicked?.Invoke(this, EventArgs.Empty);
+        Controls.Add(_btnTest);
 
         _btnEdit = new AppleButton
         {
@@ -93,6 +106,7 @@ public sealed class AppleMcpRow : Control
     {
         _toggle.SetCheckedImmediate(isEnabledInDsh);
         _toggle.Enabled = canToggle && !busy;
+        _btnTest.Enabled = !busy;
         _btnEdit.Text = editLabel;
         _btnEdit.Enabled = !busy;
         _btnRemove.Visible = showRemove;
@@ -119,7 +133,10 @@ public sealed class AppleMcpRow : Control
         }
 
         _btnEdit.Location = new Point(right - _btnEdit.Width, (Height - _btnEdit.Height) / 2);
-        right = _btnEdit.Left - 8;
+        right = _btnEdit.Left - 6;
+
+        _btnTest.Location = new Point(right - _btnTest.Width, (Height - _btnTest.Height) / 2);
+        right = _btnTest.Left - 8;
 
         _toggle.Location = new Point(right - _toggle.Width, (Height - _toggle.Height) / 2);
     }
@@ -700,7 +717,7 @@ public sealed class SkillEditorDialog : Form
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
-        Size = new Size(600, 560);
+        Size = new Size(600, 600);
         BackColor = p.WindowBackground;
         DoubleBuffered = true;
 
@@ -720,8 +737,60 @@ public sealed class SkillEditorDialog : Form
         titleBar.Controls.Add(btnX);
         Controls.Add(titleBar);
 
-        int y = 52;
+        int y = 48;
         int w = Width - 36;
+
+        // 1-Click Skill Starter Templates bar (when creating a new skill)
+        if (existing is null)
+        {
+            var templates = new (string Label, string Slug, string Desc, string When, string Body)[]
+            {
+                ("Game Dev (Godot/Unity)", "gamedev-helper",
+                 "Architecture, physics, shader & scene workflow for Godot 4 and Unity C# games.",
+                 "Use when creating or debugging Godot 4 GDScript/C# or Unity game scripts, scenes, and shaders.",
+                 "# Game Dev Workflow\n1. Inspect scene hierarchy and node/component bindings before editing.\n2. Keep physics inside FixedUpdate / _physics_process and visuals in Update / _process.\n3. Verify vector handedness, yaw/pitch signs, and collision layers.\n4. Avoid per-frame heap allocations inside hot gameplay loops."),
+                ("3D WebGL FPS Builder", "webgl-fps-builder",
+                 "Self-contained Three.js / WebGL 3D FPS game standards with reliable controls & lighting.",
+                 "Use when generating interactive 3D browser games or HTML5 WebGL FPS scenes.",
+                 "# 3D WebGL FPS Standards\n1. Always initialize camera position & look direction BEFORE pointer lock so the initial frame is framed cleanly.\n2. Verify right-handed yaw/pitch signs match between mousemove, WASD forward/right vectors, and camera rotation.\n3. Add a graceful fallback (click-drag look) if Pointer Lock is blocked.\n4. Verify every helper function call matches its exact parameter signature before finishing."),
+                ("Code Reviewer", "code-reviewer",
+                 "Strict bug hunter and security/performance code review checklist.",
+                 "Use when reviewing PRs, diffs, or debugging subtle crashes.",
+                 "# Code Review Checklist\n1. Check nullability, disposed UI/async controls, and race conditions.\n2. Verify error paths, timeouts, and boundary checks.\n3. Flag O(n^2) loops, unclosed handles, and secret leaks.\n4. Report concrete file:line findings ordered by severity."),
+                ("Reverse Eng", "reverse-engineering",
+                 "Structured static + dynamic binary inspection workflow.",
+                 "Use when analyzing native binaries, APKs, or packaged Electron apps.",
+                 "# Reverse Engineering Workflow\n1. Start with binary overview, strings, and imports/exports.\n2. Trace call graphs from entrypoints and UI handlers.\n3. Document verified offsets and label unknowns explicitly."),
+            };
+
+            Controls.Add(McpServerEditorDialog.MakeFieldLabel("Quick Starter Templates (1-click fill)", 18, y, w));
+            y += 18;
+            int tx = 18;
+            foreach (var tpl in templates)
+            {
+                var cap = tpl;
+                int bw = Math.Max(110, tpl.Label.Length * 6 + 24);
+                var btnTpl = new AppleButton
+                {
+                    Text = tpl.Label,
+                    Variant = AppleButtonVariant.Secondary,
+                    CornerRadius = 11f,
+                    FontSizePt = 7.4f,
+                    Size = new Size(bw, 22),
+                    Location = new Point(tx, y),
+                };
+                btnTpl.Click += (_, _) =>
+                {
+                    if (_txtName is not null) _txtName.Text = cap.Slug;
+                    if (_txtDesc is not null) _txtDesc.Text = cap.Desc;
+                    if (_txtWhen is not null) _txtWhen.Text = cap.When;
+                    if (_txtBody is not null) _txtBody.Text = cap.Body;
+                };
+                Controls.Add(btnTpl);
+                tx = btnTpl.Right + 6;
+            }
+            y += 30;
+        }
 
         // Name + Scope row
         int nameW = w - 210;

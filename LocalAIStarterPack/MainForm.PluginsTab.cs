@@ -51,6 +51,19 @@ public sealed partial class MainForm
         };
         headerCard.Controls.Add(pillProfile);
 
+        var btnNewProfile = new AppleButton
+        {
+            Text = "+ Profile",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 7.5f,
+            FontSizePt = 7.6f,
+            Size = new Size(68, 26),
+            Location = new Point(pillProfile.Left - 74, (70 - 26) / 2),
+            Enabled = !_isBusy && _dshSnap.IsDshInstalled,
+        };
+        btnNewProfile.Click += (_, _) => OpenCreateDshProfileDialog();
+        headerCard.Controls.Add(btnNewProfile);
+
         var pillSource = new AppleOptionPill
         {
             LabelPrefix = "Mode",
@@ -63,7 +76,7 @@ public sealed partial class MainForm
             ],
             Enabled = !_isBusy,
         };
-        pillSource.Location = new Point(pillProfile.Left - pillSource.Width - 8, (70 - pillSource.Height) / 2);
+        pillSource.Location = new Point(btnNewProfile.Left - pillSource.Width - 6, (70 - pillSource.Height) / 2);
         pillSource.ValueSelected += (_, val) =>
         {
             _prefs.PluginInstallSource = val;
@@ -807,6 +820,12 @@ public sealed partial class MainForm
                 tone = item.IsEnabled ? AppleBadgeTone.Green : AppleBadgeTone.Blue;
                 dot = item.IsEnabled;
             }
+            else if (_outdatedPluginUpdates.TryGetValue(item.PackageName, out var newerVer))
+            {
+                badge = $"{verStr} → v{newerVer}";
+                tone = AppleBadgeTone.Blue;
+                dot = true;
+            }
             else if (item.IsEnabled)
             {
                 badge = $"Active {verStr}";
@@ -1139,6 +1158,7 @@ public sealed partial class MainForm
             facts.Add(("DSH Support", item.IsHostIncompatible ? $"{item.IncompatibleReason}" : $"Compatible ({item.RequiredDshRange})"));
         if (!string.IsNullOrWhiteSpace(item.RecommendedSpec)) facts.Add(("Source", item.RecommendedSpec));
 
+        bool isLimeTheme = item.PackageName.Equals("dsh-lime-style", StringComparison.OrdinalIgnoreCase);
         ToggleInlineDetail($"starter:{item.PackageName}", anchor, width =>
         {
             var panel = new InlineStoreDetail(
@@ -1148,15 +1168,21 @@ public sealed partial class MainForm
                 string.IsNullOrWhiteSpace(item.Description) ? "No description provided." : item.Description,
                 facts,
                 item.IsInstalled ? ["installed"] : ["not installed"],
-                item.IsInstalled ? "⬆ Update to Latest" : "Install plugin",
-                primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled && (!item.IsInstalled || NetworkGuard.IsOnline),
+                item.IsInstalled
+                    ? (isLimeTheme ? "Customize Theme" : "⬆ Update to Latest")
+                    : "Install plugin",
+                primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled && (!item.IsInstalled || isLimeTheme || NetworkGuard.IsOnline),
                 primaryNote: item.IsInstalled
-                    ? "Updates this plugin to the latest release and keeps English-only files."
+                    ? (isLimeTheme
+                        ? "Customize accent palette, wordmark text, or custom logo on standalone dsh-lime-style."
+                        : "Updates this plugin to the latest release and keeps English-only files.")
                     : "Installs this Starter Pack plugin into your DeepSeek Harness profile.");
             panel.PrimaryClicked += (_, _) =>
             {
                 CollapseInlineDetail();
-                if (item.IsInstalled)
+                if (item.IsInstalled && isLimeTheme)
+                    OpenLimeThemeCustomizer();
+                else if (item.IsInstalled)
                     _ = UpdateSinglePluginAsync(item);
                 else
                     _ = InstallSinglePluginAsync(item);
@@ -1164,6 +1190,30 @@ public sealed partial class MainForm
             panel.Dismissed += (_, _) => CollapseInlineDetail();
             return panel;
         });
+    }
+
+    private void OpenLimeThemeCustomizer()
+    {
+        using var dlg = new LimeThemeCustomizerDialog();
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var res = LimeThemeCustomizerService.ApplyCustomization(_dshSnap.ProfileDir, dlg.SelectedAccent, dlg.CustomWordmark, dlg.CustomLogoPath);
+        if (res.Success) _dshNeedsRestart = true;
+        UpdateBottomBar();
+        _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+    }
+
+    private void OpenCreateDshProfileDialog()
+    {
+        using var dlg = new NewDshProfileDialog(_dshSnap.ActiveProfile);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var res = ProfileBundleService.CreateOrCloneDshProfile(dlg.ProfileName, dlg.CloneFromProfile);
+        if (res.Success)
+        {
+            _prefs.PreferredDshProfile = dlg.ProfileName.Trim().ToLowerInvariant();
+            UserPrefsService.Save(_prefs);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+        }
+        _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
     }
 
     private async Task UpdateSinglePluginAsync(DshPluginItemState item)

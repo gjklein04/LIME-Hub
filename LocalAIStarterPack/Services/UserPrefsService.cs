@@ -18,6 +18,7 @@ public sealed class UserPreferences
     public string PreferredDshProfile { get; set; } = "desktop";
     public string PluginInstallSource { get; set; } = "smart"; // "smart" | "local" | "npm"
     public bool OfflineMode { get; set; }
+    public bool MinimizeToTray { get; set; }
     public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, McpServerConfig> SavedMcpServers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

@@ -265,6 +265,19 @@ public sealed partial class MainForm
         btn8GbTurbo.Click += async (_, _) => await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true);
         host.Controls.Add(btn8GbTurbo);
 
+        var btnSpeedTest = new AppleButton
+        {
+            Text = "⚡ Speed Test",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 6.5f,
+            FontSizePt = 7.9f,
+            Size = new Size(102, 23),
+            Location = new Point(0, y),
+            Enabled = !_isBusy,
+        };
+        btnSpeedTest.Click += async (_, _) => await RunStrataSpeedTestAsync();
+        host.Controls.Add(btnSpeedTest);
+
         var btnLosslessFast = new AppleButton
         {
             Text = "🛡 Lossless Fast",
@@ -280,6 +293,36 @@ public sealed partial class MainForm
 
         y += 30;
 
+        // Smart 8GB Turbo Guardrail when clicked on a 16 GB–24 GB+ GPU
+        if (_showHighVram8GbNotice && _hardware.PrimaryGpu.VramGb >= 15.0)
+        {
+            var warnCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(w, 46),
+                DrawRowDividers = false,
+            };
+            warnCard.Paint += (_, pe) =>
+            {
+                var g = pe.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var pal = AppleTheme.Current;
+                VectorIcons.Draw(g, VectorIconKind.AlertTriangle, new RectangleF(12, 15, 16, 16), pal.Orange, 1.65f);
+                using var bf = AppleTheme.MakeFont(7.8f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(7.5f, FontStyle.Regular);
+                TextRenderer.DrawText(g,
+                    $"High-VRAM Guardrail: Your GPU has {_hardware.PrimaryGpu.VramGb:0.#} GB VRAM (8GB Turbo is built for 8 GB cards)",
+                    bf, new Rectangle(34, 5, w - 46, 17), pal.Orange,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g,
+                    "8GB Turbo caps GPU KV residency at 8,192 tokens & adds routing bias — Lossless Fast or Best for My PC is faster & more accurate on this GPU.",
+                    sf, new Rectangle(34, 23, w - 46, 17), pal.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            host.Controls.Add(warnCard);
+            y = warnCard.Bottom + 8;
+        }
+
         var card = new AppleCardPanel
         {
             Location = new Point(0, y),
@@ -293,6 +336,7 @@ public sealed partial class MainForm
         {
             bool supported = _strataService.IsFeatureSupported(feat, model);
             bool isOn = _workingState.GetFlag(feat.Id);
+            bool modified = supported && (isOn != model.CurrentState.GetFlag(feat.Id));
             int extraRight = feat.Id == "speed_tail_skip" ? 84 : (feat.Id == "inkling_turbo" ? 106 : 0);
 
             var cb = new AppleCheckBox
@@ -301,8 +345,9 @@ public sealed partial class MainForm
                 Size = new Size(w, rowH),
                 Title = feat.Title,
                 Subtitle = feat.Subtitle,
-                BadgeText = supported ? (isOn ? "ON" : "OFF") : "N/A",
-                BadgeTone = !supported ? AppleBadgeTone.Orange : (isOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral),
+                BadgeText = !supported ? "N/A" : (modified ? (isOn ? "ON *" : "OFF *") : (isOn ? "ON" : "OFF")),
+                BadgeTone = !supported ? AppleBadgeTone.Orange : (modified ? AppleBadgeTone.Orange : (isOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral)),
+                IsModifiedFromSaved = modified,
                 RightExtraPadding = extraRight,
                 Enabled = supported && !_isBusy,
             };
@@ -358,6 +403,79 @@ public sealed partial class MainForm
         }
 
         host.Controls.Add(card);
+        y = card.Bottom + 10;
+
+        // Visual VRAM Budget & Quant Fit Card
+        var fitProfile = _pendingStrataHwProfile ?? _hardware;
+        var fitCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 76),
+            DrawRowDividers = false,
+        };
+        var fitBar = new VramBudgetBarControl
+        {
+            Location = new Point(14, 9),
+            Size = new Size(w - 28, 58),
+            Estimate = LiveTelemetryService.EstimateVramFit(model, fitProfile, _workingState),
+        };
+        fitCard.Controls.Add(fitBar);
+        host.Controls.Add(fitCard);
+        y = fitCard.Bottom + 10;
+
+        // Built-In Speed Benchmark History Card (shown once user runs Speed Test)
+        if (_benchmarkHistory.Count > 0)
+        {
+            var recent = _benchmarkHistory.Take(5).ToList();
+            var benchCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(w, 38 + recent.Count * 24 + 8),
+                DrawRowDividers = false,
+            };
+            var btnCopyMd = new AppleButton
+            {
+                Text = "Copy Markdown",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 6f,
+                FontSizePt = 7.6f,
+                Size = new Size(100, 22),
+                Location = new Point(w - 112, 8),
+            };
+            btnCopyMd.Click += (_, _) =>
+            {
+                try
+                {
+                    Clipboard.SetText(StrataBenchmarkService.ExportHistoryMarkdown(_benchmarkHistory));
+                    _statusBanner.ShowMessage("Copied benchmark results table as Markdown!", AppleBadgeTone.Green);
+                }
+                catch { }
+            };
+            benchCard.Controls.Add(btnCopyMd);
+
+            benchCard.Paint += (_, pe) =>
+            {
+                var g = pe.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var pal = AppleTheme.Current;
+                using var hf = AppleTheme.MakeFont(8.2f, FontStyle.Bold);
+                using var rf = AppleTheme.MakeMonoFont(7.9f);
+                TextRenderer.DrawText(g, $"LOCAL SPEED BENCHMARK HISTORY ({_benchmarkHistory.Count} RUN{(_benchmarkHistory.Count == 1 ? "" : "S")})",
+                    hf, new Rectangle(14, 8, w - 130, 20), pal.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+                int by = 36;
+                foreach (var r in recent)
+                {
+                    string line = $"{r.Timestamp:HH:mm}  |  {r.PresetName,-14} |  {r.TokensPerSec,6:0.0} tok/s  |  TTFT {r.TtftMs,4} ms  |  {r.ModelName}";
+                    TextRenderer.DrawText(g, line, rf, new Rectangle(14, by, w - 28, 22),
+                        by == 36 ? pal.Green : pal.TextPrimary,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    by += 24;
+                }
+            };
+            host.Controls.Add(benchCard);
+        }
     }
 
     // --- STRATA SUB-TAB 1: ESP & LOOP ---
@@ -1075,6 +1193,7 @@ public sealed partial class MainForm
         if (_isBusy || model is null) return Task.CompletedTask;
 
         // Instant in-memory switch — never greys out controls or touches disk until Apply & Save!
+        _showHighVram8GbNotice = false;
         _pendingStrataHwProfile = null;
         _pendingStrataPresetName = maxSpeed ? "Max Speed" : "Stock";
         _workingState = maxSpeed
@@ -1093,6 +1212,7 @@ public sealed partial class MainForm
         if (_isBusy || model is null) return Task.CompletedTask;
 
         // Instant in-memory switch — users can freely click 8GB Turbo / Best for My PC / Max Speed / Stock without greying out!
+        _showHighVram8GbNotice = use8GbTurbo && _hardware.PrimaryGpu.VramGb >= 15.0;
         var profile = use8GbTurbo ? HardwareAdvisorService.BuildLowVram8GbProfile(_hardware) : _hardware;
         _pendingStrataHwProfile = profile;
         _pendingStrataPresetName = use8GbTurbo ? "8GB Turbo" : "Best for My PC";
@@ -1112,6 +1232,7 @@ public sealed partial class MainForm
         var model = _activeModel;
         if (_isBusy || model is null) return Task.CompletedTask;
 
+        _showHighVram8GbNotice = false;
         _pendingStrataHwProfile = _hardware;
         _pendingStrataPresetName = "Lossless Fast";
         _workingState = HardwareAdvisorService.BuildLosslessFastTweakState(_strataService, model, _hardware, _workingState);
@@ -1120,6 +1241,34 @@ public sealed partial class MainForm
             model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
 
         return CommitStrataWorkingStateAsync("Staged Lossless Fast (all lossless speedups ON, Tail Skip & Route Prior OFF — 100% exact quality)");
+    }
+
+    private async Task RunStrataSpeedTestAsync()
+    {
+        if (_isBusy) return;
+        string presetLabel = !string.IsNullOrEmpty(_pendingStrataPresetName) ? _pendingStrataPresetName : "Current Saved";
+        string gpuLabel = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB)";
+
+        SetBusy(true, $"Running 10s local Strata speed benchmark ({presetLabel})…", indeterminate: true);
+        try
+        {
+            var (ok, rec, msg) = await _benchmarkService.RunSpeedTestAsync(
+                presetLabel,
+                gpuLabel,
+                status => UpdateProgressSafe(50f, status));
+
+            if (ok && rec is not null)
+            {
+                _benchmarkHistory = _benchmarkService.LoadHistory();
+                AppendLog($"[Benchmark] {msg}");
+            }
+            RebuildActiveMainTab();
+            _statusBanner.ShowMessage(msg, ok ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     private Task CommitStrataWorkingStateAsync(string changeSummary)

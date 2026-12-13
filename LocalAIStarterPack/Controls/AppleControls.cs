@@ -269,6 +269,9 @@ public sealed class AppleCheckBox : Control
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool IsModifiedFromSaved { get; set; }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int RightExtraPadding { get; set; }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -358,6 +361,16 @@ public sealed class AppleCheckBox : Control
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
         var p = AppleTheme.Current;
+
+        if (IsModifiedFromSaved)
+        {
+            var modRect = new RectangleF(4, 2, Width - 8, Height - 4);
+            using var modPath = AppleTheme.RoundedRect(modRect, 8f);
+            using var modFill = new SolidBrush(AppleTheme.WithAlpha(p.Orange, p.IsDark ? 20 : 12));
+            g.FillPath(modFill, modPath);
+            using var modBar = new SolidBrush(p.Orange);
+            g.FillRectangle(modBar, 5, 8, 3, Height - 16);
+        }
 
         if (_hovered && Enabled)
         {

@@ -457,7 +457,11 @@ public sealed partial class MainForm
         var (glyph, color) = GetMcpVisualBadge(effectiveCfg);
 
         string sub = effectiveCfg.Description;
-        if (!string.IsNullOrWhiteSpace(item.LocalDetectNote))
+        if (_mcpTestResults.TryGetValue(key, out var testRes))
+        {
+            sub = $"{(testRes.Ok ? "✓ " : "✕ ")}{testRes.Message}";
+        }
+        else if (!string.IsNullOrWhiteSpace(item.LocalDetectNote))
             sub = $"{item.LocalDetectNote}  •  {sub}";
         else
             sub = $"{effectiveCfg.SummaryLine()}  •  {sub}";
@@ -541,6 +545,7 @@ public sealed partial class MainForm
             ShowDefaultBannerForActiveTab();
         };
 
+        row.TestClicked += async (_, _) => await TestMcpServerWithUiAsync(effectiveCfg);
         row.EditClicked += (_, _) => OpenMcpEditorDialog(effectiveCfg);
         row.RowClicked += (_, _) => ShowMcpDetails(effectiveCfg, item, effectiveOn, row);
 
@@ -704,5 +709,16 @@ public sealed partial class MainForm
         _statusBanner.ShowMessage(
             $"Staged {importable.Count} imported MCP server(s) from your PC — review above & click '✓ Apply & Save' to apply.",
             AppleBadgeTone.Orange);
+    }
+
+    private async Task TestMcpServerWithUiAsync(McpServerConfig cfg)
+    {
+        if (_isBusy) return;
+        _statusBanner.ShowMessage($"Testing MCP server '{cfg.DisplayName}'…", AppleBadgeTone.Blue);
+        var (ok, msg) = await DshMcpService.TestMcpServerAsync(cfg);
+        _mcpTestResults[cfg.ServerName] = (ok, msg);
+        if (_mainTabs.SelectedIndex == 3 && _mcpSubTabIndex == 0)
+            RebuildActiveMainTab();
+        _statusBanner.ShowMessage($"{cfg.DisplayName}: {msg}", ok ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
     }
 }
