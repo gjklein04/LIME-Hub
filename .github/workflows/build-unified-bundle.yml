@@ -2,6 +2,16 @@ name: Build & Publish LIME Hub Release
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing release tag (e.g. v4.0.0) to attach assets to"
+        required: false
+        default: ""
+      unified_only:
+        description: "Only build and attach the Unified bundle"
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - "v*"
@@ -11,6 +21,7 @@ permissions:
 
 jobs:
   publish-release:
+    if: ${{ !inputs.unified_only }}
     runs-on: windows-latest
     steps:
       - name: Checkout LIME-Hub
@@ -25,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v4.0.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.0.0" }
           New-Item -ItemType Directory -Force -Path "dist\portable", "dist\lite", "dist\out" | Out-Null
 
           dotnet publish "LocalAIStarterPack\LocalAIStarterPack.csproj" `
@@ -97,13 +108,13 @@ jobs:
           retention-days: 14
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Continue"
-          $tag = $env:GITHUB_REF_NAME
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
           $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
           $title = "LIME Hub $tag — Unified Embedded Chat, Headless Strata Model Manager & Auto-Model Sync"
@@ -123,6 +134,7 @@ jobs:
 
   build-unified-win-x64:
     needs: publish-release
+    if: ${{ always() && (needs.publish-release.result == 'success' || needs.publish-release.result == 'skipped') }}
     runs-on: windows-latest
     steps:
       - name: Checkout LIME-Hub
@@ -137,7 +149,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v4.0.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.0.0" }
           .\scripts\bundle-unified.ps1 -ZipPath "dist\LIME-Hub-$tag-Unified-win-x64.zip"
 
       - name: Upload Unified Bundle Artifact
@@ -148,13 +160,14 @@ jobs:
           retention-days: 14
 
       - name: Attach Unified Bundle to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = $env:GITHUB_REF_NAME
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $unifiedZip = "dist\LIME-Hub-$tag-Unified-win-x64.zip"
           gh release upload $tag $unifiedZip --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload unified failed" }
 

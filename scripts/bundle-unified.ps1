@@ -97,9 +97,10 @@ try {
         Copy-Item -Path (Join-Path $LocalDsh "*") -Destination $DshDest -Recurse -Force
     }
     else {
-        $feedYml = Invoke-WebRequest -Uri "https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml" -UseBasicParsing | Select-Object -ExpandProperty Content
+        $feedResp = Invoke-WebRequest -Uri "https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml" -UseBasicParsing
+        $feedYml = if ($feedResp.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($feedResp.Content) } else { [string]$feedResp.Content }
         $verMatch = [regex]::Match($feedYml, "(?m)^version:\s*['""]?([^\s'""]+)['""]?")
-        $urlMatch = [regex]::Match($feedYml, "https://[^\s'""]+deepseek-harness[^\s'""]+\.exe")
+        $urlMatch = [regex]::Match($feedYml, "https://[^\s'""]+deepseek-harness[^\s'""]+\.exe", [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
         if (-not $urlMatch.Success) { throw "Could not resolve DeepSeek Harness Windows release URL from feed." }
 
         $dshVer = if ($verMatch.Success) { $verMatch.Groups[1].Value } else { "latest" }
