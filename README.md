@@ -52,6 +52,11 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
+### Highlights in v3.0.1 (Bulletproof Strata Native VRAM Handoff & Smart Multi-Model Auto-Detection — `dsh-comfyui-bridge v2.1.0`)
+
+- **Bulletproof Strata Native Engine VRAM Unload & Reload** — Wired directly to Strata Desktop's native instance API (`GET /api/native`, `POST /api/native/instances/<id>/unload`, and `POST /api/native/operations` `{ kind: "load" }`) with legacy fallback, 3× automatic reload retry backoff, and live `GET /v1/models` `status: loaded` verification before returning control to DeepSeek Harness. You can now send an AFK prompt like *"Make a car model..."* (or batch multiple models) and walk away knowing your Strata LLM (`qwen4-35b-a3b`, etc.) will always unload cleanly for ComfyUI and reload back into VRAM before Blender MCP cleanup begins.
+- **Smart Auto-Detection for Any ComfyUI Image or 3D Model** — Automatically detects single-file checkpoints (**FLUX.1 [schnell]**, **FLUX Dev**, **SDXL**, **Hunyuan3D 2.1/2.0**), split diffusion UNETs (**Qwen-Image**, **Z-Image**, split **FLUX**), AND any user-selected local (non-cloud-API) ComfyUI workflow (like **TRELLIS** or custom **Qwen-Image** graphs), while automatically filtering out paid `api_*` sign-in cloud nodes.
+
 ### Highlights in v3.0.0 (1-Click Offline Text-to-3D Pack & Fully Autonomous DSH ComfyUI Bridge v2.0)
 
 - **1-Click `Setup 3D Pack` (Optional, 100% Free & Offline, Zero Sign-In)** — Right from Setup or Guide, LIME Hub installs ComfyUI Desktop (if missing), downloads the free offline single-file checkpoints (**FLUX.1 [schnell] FP8** + **Hunyuan3D 2.1**) straight into ComfyUI's `models\checkpoints\` folder (skipping any file already installed), and installs **`dsh-comfyui-bridge v2.0.0`**.
@@ -187,7 +192,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v3.0.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.0 embedded inside)* — or **`LIME-Hub-v3.0.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v3.0.1-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.1 embedded inside)* — or **`LIME-Hub-v3.0.1-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 
