@@ -52,6 +52,12 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
+### Highlights in v3.0.2 (Higher-Quality 512³ 3D Meshes, Auto Floor-Shadow Removal & Automatic 3D Plugin Priority — `dsh-comfyui-bridge v2.2.0`)
+
+- **Automatic Studio Floor-Shadow & Background Stripper** — Before Stage 2 3D generation, `dsh-comfyui-bridge` automatically strips soft floor shadows via edge-aware border flood-fill, preserves bright metallic highlights inside the subject, tight-crops, and centers the object on pure `#FFFFFF` white with 12% margin — eliminating baked flat floor slabs underneath 3D models.
+- **GPU-Scaled High-Detail Voxel Resolution (`512³`)** — Automatically scales Hunyuan3D 2.1's `VAEDecodeHunyuan3D` to **`octree_resolution: 512`** (`num_chunks: 32000`, `40 steps`, `cfg: 5.5`) on 18 GB+ GPUs (**8× higher voxel density** than ComfyUI's default `256`), `384` on 12–16 GB GPUs, and `320` on 8 GB GPUs, plus sharper Blender Weighted Normal finishing that avoids melting mechanical edges.
+- **Automatic Installed-Plugin 3D Priority** — While `dsh-comfyui-bridge` is installed and enabled, it registers a bundled `comfyui-3d-priority` skill and zero-overhead `agent/pre-step` router so DeepSeek Harness automatically uses **ComfyUI → Blender** for 3D model requests. If `dsh-comfyui-bridge` is uninstalled/disabled (or you explicitly ask for *"Blender only"* / *"without ComfyUI"*), DSH automatically models directly in **Blender**.
+
 ### Highlights in v3.0.1 (Bulletproof Strata Native VRAM Handoff & Smart Multi-Model Auto-Detection — `dsh-comfyui-bridge v2.1.0`)
 
 - **Bulletproof Strata Native Engine VRAM Unload & Reload** — Wired directly to Strata Desktop's native instance API (`GET /api/native`, `POST /api/native/instances/<id>/unload`, and `POST /api/native/operations` `{ kind: "load" }`) with legacy fallback, 3× automatic reload retry backoff, and live `GET /v1/models` `status: loaded` verification before returning control to DeepSeek Harness. You can now send an AFK prompt like *"Make a car model..."* (or batch multiple models) and walk away knowing your Strata LLM (`qwen4-35b-a3b`, etc.) will always unload cleanly for ComfyUI and reload back into VRAM before Blender MCP cleanup begins.
@@ -192,7 +198,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v3.0.1-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.1 embedded inside)* — or **`LIME-Hub-v3.0.1-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v3.0.2-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.2 embedded inside)* — or **`LIME-Hub-v3.0.2-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 
