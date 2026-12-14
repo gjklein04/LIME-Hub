@@ -22,14 +22,15 @@ public sealed class StudioSidebarControl : Control
         ("nav.mcp",      "MCP Servers",   VectorIconKind.Server),
         ("nav.strata",   "Strata Tweaks", VectorIconKind.Zap),
         ("nav.hardware", "Hardware",      VectorIconKind.Cpu),
+        ("nav.guide",    "Guide",         VectorIconKind.Info),
         ("nav.settings", "Settings",      VectorIconKind.Sliders),
     ];
 
     private int _selectedIndex;
-    private int _hoverZone = -1; // 0..6 nav items, 10 = cmd card, 11 = github card, 12 = version/update card
+    private int _hoverZone = -1; // 0..7 nav items, 10 = cmd card, 11 = github card, 12 = version/update card
 
     private RectangleF _brandDragRect;
-    private readonly RectangleF[] _navRects = new RectangleF[7];
+    private readonly RectangleF[] _navRects = new RectangleF[8];
     private RectangleF _cmdCardRect;
     private RectangleF _githubCardRect;
     private RectangleF _versionCardRect;

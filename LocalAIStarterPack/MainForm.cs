@@ -161,11 +161,12 @@ public sealed partial class MainForm : Form
         _prefs.PreferredDshProfile = "desktop";
         LocalizationService.Initialize(_prefs.PreferredLanguage);
 
-        int clampedMain = Math.Clamp(initialMainTab, 0, 6);
+        int clampedMain = Math.Clamp(initialMainTab, 0, 7);
         if (clampedMain == 1) _pluginsSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 2) _skillsSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 3) _mcpSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 4) _strataSubTabIndex = Math.Clamp(initialSubTab, 0, 3);
+        else if (clampedMain == 6) _guideSubTabIndex = Math.Clamp(initialSubTab, 0, 3);
 
         Text = "LIME Hub — Local AI Model Environment";
         FormBorderStyle = FormBorderStyle.None;
@@ -296,7 +297,7 @@ public sealed partial class MainForm : Form
             Location = new Point(0, 0),
             Size = new Size(10, 10),
             Visible = false,
-            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata Tweaks", "◉ Hardware", "⚙ Settings"],
+            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata Tweaks", "◉ Hardware", "ⓘ Guide", "⚙ Settings"],
             SelectedIndex = clampedMain,
         };
         _mainTabs.SelectedIndexChanged += async (_, _) =>
@@ -690,7 +691,8 @@ public sealed partial class MainForm : Form
             new("Go to MCP Servers", "Studio MCPs, live Test & Discover MCP Hub", "Navigate", VectorIconKind.Server, () => _mainTabs.SelectedIndex = 3),
             new("Go to Strata Tweaks", "Speed presets, Speed Test, ESP & Loop, Hidden", "Navigate", VectorIconKind.Zap, () => _mainTabs.SelectedIndex = 4),
             new("Go to Hardware & Logs", "Live GPU VRAM/Temp meters, VRAM fit & activity log", "Navigate", VectorIconKind.Cpu, () => _mainTabs.SelectedIndex = 5),
-            new("Go to Settings", "Display language, theme, tray, offline mode & shortcuts", "Navigate", VectorIconKind.Sliders, () => _mainTabs.SelectedIndex = 6),
+            new("Open Setup & Model Guide", "Step-by-step Strata, DSH, Offline ComfyUI + Blender 3D pipeline & best local models", "Navigate", VectorIconKind.Info, () => _mainTabs.SelectedIndex = 6),
+            new("Go to Settings", "Display language, theme, tray, offline mode & shortcuts", "Navigate", VectorIconKind.Sliders, () => _mainTabs.SelectedIndex = 7),
 
             new("Run 10s Local Speed Test", "Benchmark live Strata TTFT & decode tok/s on 127.0.0.1:47831", "Action", VectorIconKind.Zap, async () => { _mainTabs.SelectedIndex = 4; await RunStrataSpeedTestAsync(); }),
             new("Run Stack Doctor (Health Check)", "Check Strata API, bridge YAML, MCP runtimes & plugin compat", "Action", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 0; await RunDoctorCheckAsync(); }),
@@ -1890,6 +1892,7 @@ public sealed partial class MainForm : Form
                 case 3: BuildMcpTab(); break;
                 case 4: BuildStrataTweakerTab(); break;
                 case 5: BuildHardwareAndLogsTab(); break;
+                case 6: BuildGuideTab(); break;
                 default: BuildSettingsTab(); break;
             }
         }
@@ -1906,6 +1909,7 @@ public sealed partial class MainForm : Form
             2 => $"s{_skillsSubTabIndex}",
             3 => $"m{_mcpSubTabIndex}",
             4 => $"t{_strataSubTabIndex}",
+            6 => $"g{_guideSubTabIndex}",
             _ => "",
         };
 
@@ -2069,7 +2073,23 @@ public sealed partial class MainForm : Form
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomPrimary.Enabled = !_isBusy;
         }
-        else // Settings
+        else if (tab == 6) // Guide
+        {
+            _btnBottomLeft1.Visible = true;
+            _btnBottomLeft1.Text = "Go to Setup";
+            _btnBottomLeft1.Variant = AppleButtonVariant.Subtle;
+            _btnBottomLeft1.Enabled = !_isBusy;
+
+            _btnBottomLeft2.Visible = true;
+            _btnBottomLeft2.Text = "Best ComfyUI Models";
+            _btnBottomLeft2.Variant = AppleButtonVariant.Secondary;
+            _btnBottomLeft2.Enabled = !_isBusy;
+
+            _btnBottomPrimary.Text = LocalizationService.T("bottom.launch_stack", "🚀 Launch Stack");
+            _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+            _btnBottomPrimary.Enabled = !_isBusy && _appsSnap.StrataInstalled && _appsSnap.DshInstalled;
+        }
+        else // Settings (tab == 7)
         {
             _btnBottomLeft1.Visible = true;
             _btnBottomLeft1.Text = LocalizationService.T("bottom.open_settings_folder", "Open Config Folder");
@@ -2116,6 +2136,9 @@ public sealed partial class MainForm : Form
                 RefreshAllState(showToast: true, allowAutoSelect: false);
                 break;
             case 6:
+                _mainTabs.SelectedIndex = 0;
+                break;
+            case 7:
                 OpenFolderSafe(Path.GetDirectoryName(UserPrefsService.PrefsFilePath));
                 break;
         }
@@ -2154,6 +2177,10 @@ public sealed partial class MainForm : Form
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
                 break;
             case 6:
+                _guideSubTabIndex = 3;
+                RebuildActiveMainTab();
+                break;
+            case 7:
                 await RefreshOnlineReleasesAsync(silent: true);
                 await CheckForLimeUpdateAsync(silent: false, autoApplyIfFound: true);
                 break;
@@ -2197,6 +2224,7 @@ public sealed partial class MainForm : Form
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
                 break;
             case 6:
+            case 7:
                 await LaunchLocalAiStackAsync();
                 break;
         }
@@ -2242,6 +2270,9 @@ public sealed partial class MainForm : Form
                 break;
             case 5:
                 _statusBanner.ShowMessage($"{_hardware.TierLabel} • {_hardware.RecommendedPoolWorkers} workers • {_hardware.RecommendedVramReserveMib} MiB reserve", AppleBadgeTone.Blue);
+                break;
+            case 6:
+                _statusBanner.ShowMessage("Guide • Strata, DeepSeek Harness, 100% Offline ComfyUI → Blender 3D Pipeline & Best Local Models", AppleBadgeTone.Green);
                 break;
             default:
                 _statusBanner.ShowMessage($"LIME Hub v{AppUpdateService.CurrentVersion} • synklein/LIME-Hub", AppleBadgeTone.Green);
