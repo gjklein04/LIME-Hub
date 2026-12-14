@@ -417,10 +417,14 @@ public sealed partial class MainForm
         bool comfyBridgeActive = comfyBridgePlugin is { IsInstalled: true, IsEnabled: true };
         bool comfyFull3DReady = _appsSnap.ComfyUiInstalled && _appsSnap.ComfyTextTo3DReady && comfyBridgeActive;
         string comfyModelStatus = _appsSnap.ComfyTextTo3DReady
-            ? "Offline Text-to-3D Ready (FLUX + Hunyuan3D 2.1)"
-            : (_appsSnap.ComfyHasHunyuan3D
-                ? "Hunyuan3D 2.1 ✓  •  Click Setup 3D Pack to add FLUX Schnell"
-                : "Click Setup 3D Pack for 100% offline Text-to-3D (zero login)");
+            ? (_appsSnap.ComfyHasTrellis2
+                ? "Offline 3D Ready (FLUX + TRELLIS.2 PBR" + (_appsSnap.ComfyHasHunyuan3D ? " + Hunyuan3D 2.1)" : ")")
+                : "Offline Text-to-3D Ready (FLUX + Hunyuan3D 2.1)")
+            : (_appsSnap.ComfyHasTrellis2
+                ? "TRELLIS.2 PBR ✓  •  Click Setup 3D Pack to add FLUX Schnell"
+                : (_appsSnap.ComfyHasHunyuan3D
+                    ? "Hunyuan3D 2.1 ✓  •  Click Setup 3D Pack to add FLUX Schnell"
+                    : "Click Setup 3D Pack for 100% offline Text-to-3D (zero login)"));
         var rowComfy = new AppleSetupRow
         {
             Location = new Point(0, 4 + rowH * 5),
@@ -956,6 +960,73 @@ public sealed partial class MainForm
             _statusBanner.ShowMessage(
                 "Offline Text-to-3D Pack Ready! Just ask Qwen4 in DeepSeek Harness to create any 3D model — DSH & ComfyUI handle everything automatically!",
                 AppleBadgeTone.Green);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task InstallTrellis2WithUiAsync()
+    {
+        if (_isBusy) return;
+        if (!RequireOnline("TRELLIS.2 PBR install")) return;
+
+        if (!ConfirmApplyAndRestart(
+            "Install Microsoft TRELLIS.2 (4B Full PBR)",
+            [
+                "Clones PozzettiAndrea/ComfyUI-TRELLIS2 into ComfyUI custom_nodes",
+                "Installs isolated CUDA wheels (cumesh, flex_gemm, o_voxel, flash-attn, sageattention)",
+                "Enables dsh-comfyui-bridge v2.3.0 (auto-prioritizes TRELLIS.2 2048px PBR)",
+                "Restarts ComfyUI Desktop to load all 24 TRELLIS.2 PBR nodes",
+            ],
+            affectsStrata: false,
+            affectsDsh: _dshSnap.IsDshInstalled,
+            confirmButtonText: "Install TRELLIS.2 PBR"))
+            return;
+
+        SetBusy(true, "Installing Microsoft TRELLIS.2 (4B Full PBR)…", progressPct: 5f);
+        try
+        {
+            if (!_appsSnap.ComfyUiInstalled)
+            {
+                var cRes = await _appInstaller.DownloadAndInstallComfyUiAsync(_appsSnap.ComfyUiLatest, (pct, msg) => UpdateProgressSafe(5f + pct * 0.15f, msg), AppendLog);
+                if (!cRes.Success)
+                {
+                    _statusBanner.ShowMessage(cRes.Message, AppleBadgeTone.Red);
+                    return;
+                }
+                _appsSnap = _appInstaller.ScanInstalledApps(_prefs.PreferredDshProfile);
+            }
+
+            var tRes = await _appInstaller.InstallTrellis2PackAsync(_appsSnap, (pct, msg) => UpdateProgressSafe(20f + pct * 0.65f, msg), AppendLog);
+            if (!tRes.Success)
+            {
+                _statusBanner.ShowMessage(tRes.Message, AppleBadgeTone.Red);
+                return;
+            }
+
+            if (_dshSnap.IsDshInstalled)
+            {
+                var bridge = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
+                if (bridge is not null)
+                {
+                    UpdateProgressSafe(88f, "Enabling autonomous DSH ComfyUI Bridge v2.3 (TRELLIS.2 PBR)…");
+                    if (!bridge.IsInstalled)
+                        await _dshService.InstallStarterPluginAsync(bridge, _dshSnap, _prefs.PluginInstallSource, AppendLog);
+                    else
+                        _dshService.SetPluginEnabled(bridge, _dshSnap, enabled: true);
+
+                    if (AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+                        await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                }
+            }
+
+            UpdateProgressSafe(95f, "Restarting ComfyUI Desktop to load TRELLIS.2 PBR nodes…");
+            await _appInstaller.LaunchOrRestartComfyUiAsync(_appsSnap);
+
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage("TRELLIS.2 (4B Full PBR) is live! DSH will now generate 2048px PBR-textured 3D models automatically.", AppleBadgeTone.Green);
         }
         finally
         {

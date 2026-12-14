@@ -52,6 +52,12 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
+### Highlights in v3.1.0 (Full PBR Microsoft TRELLIS.2 4B Integration & Bulletproof ComfyUI Auto-Start — `dsh-comfyui-bridge v2.3.0`)
+
+- **Full PBR Microsoft TRELLIS.2 (4B) Integration (MIT License, 100% Free & Offline)** — Auto-detects `ComfyUI-TRELLIS2` and automatically runs the full 9-node **TRELLIS.2 PBR pipeline** (`1024_cascade` / `1536_cascade` geometry + CuMesh UV unwrap + **2048px Base Color, Metallic & Roughness PBR textures** exported to `.glb`), using LIME Hub's local edge-aware transparent RGBA cutout so zero gated HuggingFace login is needed! Includes a **1-click `Install TRELLIS.2 PBR (4B)`** button on **Guide → ComfyUI & 3D Pipeline** (auto-installs isolated `comfy-env` / `pixi` + prebuilt Windows CUDA wheels).
+- **Bulletproof Detached ComfyUI Auto-Start from DSH** — Any `comfyui_*` tool (including `comfyui_status`, `comfyui_text_to_3d`, `comfyui_generate_3d`, `comfyui_generate_image`, and `comfyui_list_models`) now automatically launches ComfyUI Desktop detached via Windows shell if closed and waits up to 120 seconds for ComfyUI + TRELLIS.2 custom nodes to boot cleanly.
+- **PBR-Safe Blender Finishing** — When TRELLIS.2 generates a textured `.glb`, DSH preserves its baked 2048px PBR maps (`bpy.ops.file.pack_all()`) instead of overwriting them with flat grey materials.
+
 ### Highlights in v3.0.2 (Higher-Quality 512³ 3D Meshes, Auto Floor-Shadow Removal & Automatic 3D Plugin Priority — `dsh-comfyui-bridge v2.2.0`)
 
 - **Automatic Studio Floor-Shadow & Background Stripper** — Before Stage 2 3D generation, `dsh-comfyui-bridge` automatically strips soft floor shadows via edge-aware border flood-fill, preserves bright metallic highlights inside the subject, tight-crops, and centers the object on pure `#FFFFFF` white with 12% margin — eliminating baked flat floor slabs underneath 3D models.
@@ -198,7 +204,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v3.0.2-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.2 embedded inside)* — or **`LIME-Hub-v3.0.2-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v3.1.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.3 TRELLIS.2 PBR embedded inside)* — or **`LIME-Hub-v3.1.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

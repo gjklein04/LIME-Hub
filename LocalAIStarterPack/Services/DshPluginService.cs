@@ -184,8 +184,8 @@ public sealed class DshPluginService
             "Speed", DshPluginKind.DshBundle, "dsh-context-", "0.92.0", "0.92.0"),
 
         new("comfyui-bridge", "dsh-comfyui-bridge", "DSH ComfyUI Bridge (Local Image & 3D AI)",
-            "Auto 3D plugin priority (ComfyUI -> Blender), studio floor-shadow removal, 512^3 Hunyuan3D voxels, & bulletproof Strata Native VRAM handoff",
-            "Image & 3D", DshPluginKind.DshBundle, "dsh-comfyui-bridge-", "2.2.0", "2.2.0", LocalArchiveOnly: true, PreferLocalArchive: true, IsOptional: true),
+            "Auto-launches ComfyUI, TRELLIS.2 (4B Full PBR) + Hunyuan3D 2.1 (512^3), auto 3D plugin priority, floor-shadow cleaner & Strata Native VRAM handoff",
+            "Image & 3D", DshPluginKind.DshBundle, "dsh-comfyui-bridge-", "2.3.0", "2.3.0", LocalArchiveOnly: true, PreferLocalArchive: true, IsOptional: true),
 
         new("fastsh", "fastsh", "Fastsh Native Accelerator (DSH + Strata)",
             "0.03 ms native Windows command runner, web distiller & MCP server for DSH and Strata",

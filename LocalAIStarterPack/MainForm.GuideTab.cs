@@ -183,8 +183,11 @@ public sealed partial class MainForm
         y = AddGuideActionStrip(scroll, w, y,
         [
             ("Setup 3D Pack (1-Click)", AppleButtonVariant.Primary, async () => await SetupFullOfflineTextTo3DPackAsync()),
-            (_appsSnap.ComfyUiInstalled ? "Launch ComfyUI" : "Install ComfyUI Only",
+            (_appsSnap.ComfyHasTrellis2 ? "TRELLIS.2 PBR Ready ✓" : "Install TRELLIS.2 PBR (4B)",
                 AppleButtonVariant.Success,
+                async () => await InstallTrellis2WithUiAsync()),
+            (_appsSnap.ComfyUiInstalled ? "Launch ComfyUI" : "Install ComfyUI Only",
+                AppleButtonVariant.Secondary,
                 async () =>
                 {
                     if (_appsSnap.ComfyUiInstalled) await LaunchOrRestartComfyUiWithUiAsync();

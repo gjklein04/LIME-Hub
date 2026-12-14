@@ -37,10 +37,12 @@ public sealed class CoreAppsSnapshot
     public string? ComfyUiExePath { get; set; }
     public string? ComfyUiVersion { get; set; }
     public bool ComfyUiRunning { get; set; }
+    public string? ComfyUiBaseDir { get; set; }
     public string? ComfyUiCheckpointsDir { get; set; }
     public bool ComfyHasHunyuan3D { get; set; }
+    public bool ComfyHasTrellis2 { get; set; }
     public bool ComfyHasFluxSchnell { get; set; }
-    public bool ComfyTextTo3DReady => ComfyHasHunyuan3D && ComfyHasFluxSchnell;
+    public bool ComfyTextTo3DReady => (ComfyHasHunyuan3D || ComfyHasTrellis2) && ComfyHasFluxSchnell;
     public ReleaseAssetInfo? ComfyUiLatest { get; set; }
 }
 
@@ -152,7 +154,9 @@ public sealed class AppInstallerService
         catch { /* Fallback to Documents\ComfyUI */ }
 
         string ckptDir = Path.Combine(comfyBase, "models", "checkpoints");
+        snap.ComfyUiBaseDir = comfyBase;
         snap.ComfyUiCheckpointsDir = ckptDir;
+        snap.ComfyHasTrellis2 = File.Exists(Path.Combine(comfyBase, "custom_nodes", "ComfyUI-TRELLIS2", "nodes", "nodes_loader.py"));
         if (Directory.Exists(ckptDir))
         {
             try
@@ -612,6 +616,76 @@ public sealed class AppInstallerService
 
         onProgress?.Invoke(100f, "Offline Text-to-3D pack ready!");
         return new OperationResult(true, $"Downloaded {downloads.Count} offline Text-to-3D model{(downloads.Count == 1 ? "" : "s")} into {ckptDir}!");
+    }
+
+    /// <summary>
+    /// Installs Microsoft TRELLIS.2 (4B Full PBR) via PozzettiAndrea/ComfyUI-TRELLIS2 into ComfyUI Desktop's
+    /// custom_nodes folder using isolated comfy-env/pixi + prebuilt Windows CUDA wheels.
+    /// </summary>
+    public async Task<OperationResult> InstallTrellis2PackAsync(
+        CoreAppsSnapshot snap,
+        Action<float, string>? onProgress = null,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        if (!NetworkGuard.AllowNetwork("TRELLIS.2 PBR install", out string offlineReason))
+            return new OperationResult(false, offlineReason);
+
+        string comfyBase = snap.ComfyUiBaseDir
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ComfyUI");
+        string customNodesDir = Path.Combine(comfyBase, "custom_nodes");
+        string trellisDir = Path.Combine(customNodesDir, "ComfyUI-TRELLIS2");
+        string pyExe = Path.Combine(comfyBase, ".venv", "Scripts", "python.exe");
+        if (!File.Exists(pyExe))
+            return new OperationResult(false, $"ComfyUI Python environment not found at {pyExe}. Launch ComfyUI Desktop once first to initialize its environment.");
+
+        Directory.CreateDirectory(customNodesDir);
+
+        async Task<(int Code, string Out)> RunAsync(string file, string args, string wd)
+        {
+            var psi = new ProcessStartInfo(file, args)
+            {
+                WorkingDirectory = wd,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {file}");
+            var sb = new StringBuilder();
+            proc.OutputDataReceived += (_, e) => { if (e.Data is not null) { sb.AppendLine(e.Data); onLog?.Invoke($"[TRELLIS.2] {e.Data}"); } };
+            proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) { sb.AppendLine(e.Data); onLog?.Invoke($"[TRELLIS.2] {e.Data}"); } };
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+            await proc.WaitForExitAsync(ct);
+            return (proc.ExitCode, sb.ToString());
+        }
+
+        if (!Directory.Exists(trellisDir))
+        {
+            onProgress?.Invoke(15f, "Cloning ComfyUI-TRELLIS2 repository...");
+            var cl = await RunAsync("git", "clone --depth 1 https://github.com/PozzettiAndrea/ComfyUI-TRELLIS2.git ComfyUI-TRELLIS2", customNodesDir);
+            if (cl.Code != 0)
+                return new OperationResult(false, "git clone ComfyUI-TRELLIS2 failed. Make sure Git is installed and internet is connected.");
+        }
+        else
+        {
+            onProgress?.Invoke(15f, "Updating ComfyUI-TRELLIS2 repository...");
+            await RunAsync("git", "pull --ff-only", trellisDir);
+        }
+
+        onProgress?.Invoke(38f, "Installing TRELLIS.2 Python requirements...");
+        var req = await RunAsync(pyExe, "-m pip install -r requirements.txt --upgrade", trellisDir);
+        if (req.Code != 0)
+            return new OperationResult(false, "Failed installing ComfyUI-TRELLIS2 requirements.txt. Check Hardware → Activity Log.");
+
+        onProgress?.Invoke(60f, "Installing isolated CUDA wheels (cumesh, o_voxel, flash-attn, sageattention)...");
+        var inst = await RunAsync(pyExe, "install.py", trellisDir);
+        if (inst.Code != 0)
+            return new OperationResult(false, "ComfyUI-TRELLIS2 install.py failed. Check Hardware → Activity Log.");
+
+        onProgress?.Invoke(100f, "TRELLIS.2 (4B Full PBR) installed!");
+        return new OperationResult(true, "Microsoft TRELLIS.2 (4B Full PBR) installed! Restart ComfyUI to load all 24 TRELLIS.2 PBR nodes.");
     }
 
     public async Task<OperationResult> DownloadAndInstallStrataAsync(
