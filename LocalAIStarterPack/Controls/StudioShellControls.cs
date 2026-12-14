@@ -14,27 +14,37 @@ public sealed record HeroMetricCell(string Label, string Value, string Unit = ""
 /// </summary>
 public sealed class StudioSidebarControl : Control
 {
-    private readonly (int TabIndex, string Key, string Fallback, VectorIconKind Icon)[] _items =
+    private readonly (int TabIndex, string Key, string Fallback, VectorIconKind Icon)[] _primaryItems =
     [
-        (8, "nav.chat",     "Chat",            VectorIconKind.MessageSquare),
-        (0, "nav.setup",    "Setup",           VectorIconKind.Sparkles),
-        (1, "nav.plugins",  "Plugins & Hub",   VectorIconKind.Blocks),
-        (2, "nav.skills",   "Skills Hub",      VectorIconKind.Layers),
-        (3, "nav.mcp",      "MCP Servers",     VectorIconKind.Server),
-        (4, "nav.strata",   "Strata & Models", VectorIconKind.Zap),
-        (5, "nav.hardware", "Hardware",        VectorIconKind.Cpu),
-        (6, "nav.guide",    "Guide",           VectorIconKind.Info),
-        (7, "nav.settings", "Settings",        VectorIconKind.Sliders),
+        (8, "nav.chat",     "Chat",     VectorIconKind.MessageSquare),
+        (0, "nav.setup",    "Setup",    VectorIconKind.Sparkles),
+        (4, "nav.strata",   "Models",   VectorIconKind.Zap),
+        (7, "nav.settings", "Settings", VectorIconKind.Sliders),
+    ];
+
+    private readonly (int TabIndex, string Key, string Fallback, VectorIconKind Icon)[] _advancedItems =
+    [
+        (1, "nav.plugins",  "Plugins & Hub", VectorIconKind.Blocks),
+        (2, "nav.skills",   "Skills Hub",    VectorIconKind.Layers),
+        (3, "nav.mcp",      "MCP Servers",   VectorIconKind.Server),
+        (5, "nav.hardware", "Hardware",      VectorIconKind.Cpu),
+        (6, "nav.guide",    "Guide",         VectorIconKind.Info),
     ];
 
     private int _selectedIndex;
-    private int _hoverZone = -1; // 0.._items.Length-1 nav rows, 100 = cmd card, 101 = github card, 102 = version/update card
+    private bool _advancedExpanded;
+    // 0..3 primary nav, 50 = Advanced Tools toggle, 10..14 advanced nav, 100 = cmd card, 101 = github card, 102 = version card
+    private int _hoverZone = -1;
 
     private RectangleF _brandDragRect;
-    private readonly RectangleF[] _navRects = new RectangleF[9];
+    private readonly RectangleF[] _primaryRects = new RectangleF[4];
+    private RectangleF _advToggleRect;
+    private readonly RectangleF[] _advRects = new RectangleF[5];
     private RectangleF _cmdCardRect;
     private RectangleF _githubCardRect;
     private RectangleF _versionCardRect;
+    private bool _showUtilityCards;
+    private bool _showVersionCard;
 
     public event EventHandler? SelectedIndexChanged;
     public event EventHandler? CommandPaletteClicked;
@@ -54,6 +64,8 @@ public sealed class StudioSidebarControl : Control
         Cursor = Cursors.Default;
     }
 
+    private static bool IsAdvancedTab(int tabIdx) => tabIdx is 1 or 2 or 3 or 5 or 6;
+
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x0084 && FindForm() is MainForm mf &&
@@ -71,13 +83,30 @@ public sealed class StudioSidebarControl : Control
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool AdvancedExpanded
+    {
+        get => _advancedExpanded;
+        set
+        {
+            if (_advancedExpanded == value) return;
+            _advancedExpanded = value;
+            Invalidate();
+        }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int SelectedIndex
     {
         get => _selectedIndex;
         set
         {
             int next = Math.Clamp(value, 0, 8);
-            if (_selectedIndex == next) return;
+            if (IsAdvancedTab(next)) _advancedExpanded = true;
+            if (_selectedIndex == next)
+            {
+                Invalidate();
+                return;
+            }
             _selectedIndex = next;
             Invalidate();
             SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
@@ -86,7 +115,11 @@ public sealed class StudioSidebarControl : Control
 
     public void SetSelectedSilent(int idx)
     {
-        _selectedIndex = Math.Clamp(idx, 0, 8);
+        int next = Math.Clamp(idx, 0, 8);
+        bool changed = _selectedIndex != next;
+        _selectedIndex = next;
+        if (changed && IsAdvancedTab(next))
+            _advancedExpanded = true;
         Invalidate();
     }
 
@@ -118,31 +151,60 @@ public sealed class StudioSidebarControl : Control
     {
         int w = Width;
         int h = Height;
-        _brandDragRect = new RectangleF(0, 0, w, 90);
+        _brandDragRect = new RectangleF(0, 0, w, 86);
 
-        int navTop = 92;
+        int y = 88;
         const int navH = 34;
-        for (int i = 0; i < _items.Length; i++)
-            _navRects[i] = new RectangleF(12, navTop + i * (navH + 3), w - 24, navH);
+        for (int i = 0; i < _primaryItems.Length; i++)
+        {
+            _primaryRects[i] = new RectangleF(12, y, w - 24, navH);
+            y += navH + 3;
+        }
+
+        // Collapsible "Advanced Tools" row immediately below the 4 essential nav items
+        y += 3;
+        _advToggleRect = new RectangleF(12, y, w - 24, 28);
+        y += 28 + 3;
+
+        const int advH = 29;
+        for (int i = 0; i < _advancedItems.Length; i++)
+        {
+            _advRects[i] = new RectangleF(20, y, w - 32, advH);
+            y += advH + 2;
+        }
+
+        float navBottom = _advancedExpanded ? _advRects[^1].Bottom : _advToggleRect.Bottom;
 
         // Bottom stack (version card, github card, command palette card)
-        int verH = 38;
-        int cardH = 52;
-        int bottomY = h - 12;
+        const int verH = 36;
+        const int cardH = 48;
+        int bottomY = h - 10;
 
         _versionCardRect = new RectangleF(12, bottomY - verH, w - 24, verH);
-        _githubCardRect = new RectangleF(12, _versionCardRect.Y - 10 - cardH, w - 24, cardH);
-        _cmdCardRect = new RectangleF(12, _githubCardRect.Y - 8 - cardH, w - 24, cardH);
+        _githubCardRect = new RectangleF(12, _versionCardRect.Y - 8 - cardH, w - 24, cardH);
+        _cmdCardRect = new RectangleF(12, _githubCardRect.Y - 7 - cardH, w - 24, cardH);
+
+        _showVersionCard = _versionCardRect.Y > navBottom + 4;
+        _showUtilityCards = _cmdCardRect.Y > navBottom + 8;
     }
 
     private int HitZone(Point pt)
     {
         ComputeLayout();
-        for (int i = 0; i < _navRects.Length; i++)
-            if (_navRects[i].Contains(pt)) return i;
-        if (_cmdCardRect.Contains(pt)) return 100;
-        if (_githubCardRect.Contains(pt)) return 101;
-        if (_versionCardRect.Contains(pt)) return 102;
+        for (int i = 0; i < _primaryRects.Length; i++)
+            if (_primaryRects[i].Contains(pt)) return i;
+        if (_advToggleRect.Contains(pt)) return 50;
+        if (_advancedExpanded)
+        {
+            for (int i = 0; i < _advRects.Length; i++)
+                if (_advRects[i].Contains(pt)) return 10 + i;
+        }
+        if (_showUtilityCards)
+        {
+            if (_cmdCardRect.Contains(pt)) return 100;
+            if (_githubCardRect.Contains(pt)) return 101;
+        }
+        if (_showVersionCard && _versionCardRect.Contains(pt)) return 102;
         return -1;
     }
 
@@ -174,9 +236,19 @@ public sealed class StudioSidebarControl : Control
         if (e.Button == MouseButtons.Left)
         {
             int z = HitZone(e.Location);
-            if (z >= 0 && z < _items.Length)
+            if (z >= 0 && z < _primaryItems.Length)
             {
-                SelectedIndex = _items[z].TabIndex;
+                SelectedIndex = _primaryItems[z].TabIndex;
+            }
+            else if (z == 50)
+            {
+                _advancedExpanded = !_advancedExpanded;
+                _hoverZone = HitZone(e.Location);
+                Invalidate();
+            }
+            else if (z >= 10 && z < 10 + _advancedItems.Length)
+            {
+                SelectedIndex = _advancedItems[z - 10].TabIndex;
             }
             else if (z == 100)
             {
@@ -210,18 +282,18 @@ public sealed class StudioSidebarControl : Control
             g.FillRectangle(bg, ClientRectangle);
 
         // === TOP BRAND HEADER (VODKA-style bold wordmark + pill badge in LIME colors) ===
-        IconGenerator.DrawAppBadge(g, new RectangleF(16, 20, 30, 30));
+        IconGenerator.DrawAppBadge(g, new RectangleF(16, 18, 30, 30));
 
         using var brandFont = AppleTheme.MakeFont(15.5f, FontStyle.Bold | FontStyle.Italic);
-        TextRenderer.DrawText(g, "LIME", brandFont, new Rectangle(52, 16, 86, 32), p.TextPrimary,
+        TextRenderer.DrawText(g, "LIME", brandFont, new Rectangle(52, 14, 86, 32), p.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         using var hubFont = AppleTheme.MakeFont(15.5f, FontStyle.Bold | FontStyle.Italic);
-        TextRenderer.DrawText(g, "HUB", hubFont, new Rectangle(112, 16, 80, 32), p.AccentBlue,
+        TextRenderer.DrawText(g, "HUB", hubFont, new Rectangle(112, 14, 80, 32), p.AccentBlue,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
         // Crisp subtitle pill badge ("LOCAL AI SUITE" / "OFFLINE MODE")
         string pillText = IsOfflineMode ? "OFFLINE MODE" : "LOCAL AI SUITE";
-        var pillRect = new RectangleF(16, 56, 110, 20);
+        var pillRect = new RectangleF(16, 54, 110, 20);
         using (var pp = AppleTheme.RoundedRect(pillRect, 4.5f))
         {
             Color pillBg = IsOfflineMode
@@ -237,74 +309,63 @@ public sealed class StudioSidebarControl : Control
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 
-        // === VERTICAL NAVIGATION ITEMS ===
+        // === PRIMARY NAVIGATION ITEMS (Chat, Setup, Models, Settings) ===
         using var fNorm = AppleTheme.MakeFont(9.2f, FontStyle.Regular);
         using var fBold = AppleTheme.MakeFont(9.2f, FontStyle.Bold);
+        using var fAdvNorm = AppleTheme.MakeFont(8.5f, FontStyle.Regular);
+        using var fAdvBold = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
+        using var fToggle = AppleTheme.MakeFont(7.8f, FontStyle.Bold);
         using var fTiny = AppleTheme.MakeFont(7.0f, FontStyle.Bold);
 
-        for (int i = 0; i < _items.Length; i++)
+        for (int i = 0; i < _primaryItems.Length; i++)
         {
-            var r = _navRects[i];
-            int tabIdx = _items[i].TabIndex;
-            bool active = tabIdx == _selectedIndex;
-            bool hover = i == _hoverZone;
+            DrawNavItem(g, p, _primaryRects[i], _primaryItems[i], i == _hoverZone, isIndented: false, fNorm, fBold, fTiny);
+        }
 
-            if (active)
+        // === COLLAPSIBLE "ADVANCED TOOLS" TOGGLE ROW ===
+        {
+            bool hoverToggle = _hoverZone == 50;
+            bool hasActiveAdvanced = IsAdvancedTab(_selectedIndex);
+            if (hoverToggle)
             {
-                using var path = AppleTheme.RoundedRect(r, 9f);
-                Color fillCol = p.IsDark ? Color.FromArgb(34, 35, 42) : Color.White;
-                Color borderCol = p.IsDark ? Color.FromArgb(52, 54, 64) : Color.FromArgb(216, 219, 228);
-                using var fill = new SolidBrush(fillCol);
-                using var pen = new Pen(borderCol, 1f);
-                g.FillPath(fill, path);
-                g.DrawPath(pen, path);
-
-                // Crisp LIME indicator strip on left edge of active item
-                using var barPath = AppleTheme.RoundedRect(new RectangleF(r.X + 3, r.Y + 8, 3.2f, r.Height - 16), 1.6f);
-                using var bar = new SolidBrush(p.AccentBlue);
-                g.FillPath(bar, barPath);
-            }
-            else if (hover)
-            {
-                using var path = AppleTheme.RoundedRect(r, 9f);
+                using var path = AppleTheme.RoundedRect(_advToggleRect, 7f);
                 Color hoverCol = p.IsDark ? Color.FromArgb(26, 27, 32) : Color.FromArgb(224, 227, 234);
                 using var fill = new SolidBrush(hoverCol);
                 g.FillPath(fill, path);
             }
 
-            Color iconCol = active ? p.AccentBlue : p.TextSecondary;
-            VectorIcons.Draw(g, _items[i].Icon, new RectangleF(r.X + 14, r.Y + (r.Height - 15) / 2f, 15, 15), iconCol, 1.65f);
-
-            var textR = new Rectangle((int)r.X + 38, (int)r.Y, (int)r.Width - 52, (int)r.Height);
-            string navLabel = LocalizationService.T(_items[i].Key, _items[i].Fallback);
-            TextRenderer.DrawText(g, navLabel, active ? fBold : fNorm, textR, active ? p.TextPrimary : p.TextSecondary,
+            string toggleText = _advancedExpanded ? "Advanced Tools ▾" : "Advanced Tools ▸";
+            Color toggleCol = hoverToggle || _advancedExpanded || hasActiveAdvanced ? p.TextSecondary : p.TextTertiary;
+            var toggleTextR = new Rectangle((int)_advToggleRect.X + 10, (int)_advToggleRect.Y, (int)_advToggleRect.Width - 34, (int)_advToggleRect.Height);
+            TextRenderer.DrawText(g, toggleText, fToggle, toggleTextR, toggleCol,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-            // Live status indicators mapped by real TabIndex
-            if (tabIdx == 8 && (DshRunning || StrataOnline))
+            if (!_advancedExpanded && OutdatedPluginsCount > 0)
             {
-                DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, DshRunning ? p.AccentBlue : p.Orange);
+                DrawMiniBadge(g, _advToggleRect.Right - 24, _advToggleRect.Y + (_advToggleRect.Height - 16) / 2f,
+                    OutdatedPluginsCount.ToString(), p.InfoBlue, fTiny);
             }
-            else if (tabIdx == 0 && (StrataOnline || DshRunning))
+            else if (!_advancedExpanded && hasActiveAdvanced)
             {
-                DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, StrataOnline ? p.AccentBlue : p.TextTertiary);
+                DrawDot(g, _advToggleRect.Right - 14, _advToggleRect.Y + _advToggleRect.Height / 2f, p.AccentBlue);
             }
-            else if (tabIdx == 1 && OutdatedPluginsCount > 0)
+        }
+
+        // === EXPANDABLE ADVANCED TOOLS ITEMS (Plugins, Skills, MCP, Hardware, Guide) ===
+        if (_advancedExpanded)
+        {
+            // Subtle vertical guide rail connecting indented advanced items
+            using var railPen = new Pen(p.IsDark ? Color.FromArgb(46, 48, 56) : Color.FromArgb(212, 216, 224), 1f);
+            g.DrawLine(railPen, 15.5f, _advRects[0].Top + 4, 15.5f, _advRects[^1].Bottom - 4);
+
+            for (int i = 0; i < _advancedItems.Length; i++)
             {
-                DrawMiniBadge(g, r.Right - 24, r.Y + (r.Height - 16) / 2f, OutdatedPluginsCount.ToString(), p.InfoBlue, fTiny);
-            }
-            else if (tabIdx == 4 && PendingChangesCount > 0)
-            {
-                DrawMiniBadge(g, r.Right - 24, r.Y + (r.Height - 16) / 2f, PendingChangesCount.ToString(), p.Orange, fTiny);
-            }
-            else if (tabIdx == 5 && HasGpuTelemetry)
-            {
-                DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, p.TextTertiary);
+                DrawNavItem(g, p, _advRects[i], _advancedItems[i], (10 + i) == _hoverZone, isIndented: true, fAdvNorm, fAdvBold, fTiny);
             }
         }
 
         // === BOTTOM UTILITY CARDS (only render if enough height below nav items) ===
-        if (_cmdCardRect.Y > _navRects[^1].Bottom + 10)
+        if (_showUtilityCards)
         {
             // Card 1: Vibrant LIME Primary Utility Card (Command Palette Ctrl+K)
             bool hoverCmd = _hoverZone == 100;
@@ -315,14 +376,14 @@ public sealed class StudioSidebarControl : Control
                 using var grad = new LinearGradientBrush(_cmdCardRect, c1, c2, LinearGradientMode.Horizontal);
                 g.FillPath(grad, cp);
             }
-            VectorIcons.Draw(g, VectorIconKind.Zap, new RectangleF(_cmdCardRect.X + 12, _cmdCardRect.Y + 17, 17, 17), Color.White, 1.85f);
-            using var cardTitleF = AppleTheme.MakeFont(8.7f, FontStyle.Bold);
-            using var cardSubF = AppleTheme.MakeFont(7.4f, FontStyle.Regular);
+            VectorIcons.Draw(g, VectorIconKind.Zap, new RectangleF(_cmdCardRect.X + 12, _cmdCardRect.Y + 15, 17, 17), Color.White, 1.85f);
+            using var cardTitleF = AppleTheme.MakeFont(8.6f, FontStyle.Bold);
+            using var cardSubF = AppleTheme.MakeFont(7.3f, FontStyle.Regular);
             TextRenderer.DrawText(g, LocalizationService.T("sidebar.quick_cmd", "Quick Command"), cardTitleF,
-                new Rectangle((int)_cmdCardRect.X + 37, (int)_cmdCardRect.Y + 8, (int)_cmdCardRect.Width - 44, 18),
+                new Rectangle((int)_cmdCardRect.X + 37, (int)_cmdCardRect.Y + 6, (int)_cmdCardRect.Width - 44, 18),
                 Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(g, LocalizationService.T("sidebar.quick_cmd_sub", "Ctrl+K · Jump anywhere"), cardSubF,
-                new Rectangle((int)_cmdCardRect.X + 37, (int)_cmdCardRect.Y + 26, (int)_cmdCardRect.Width - 44, 16),
+                new Rectangle((int)_cmdCardRect.X + 37, (int)_cmdCardRect.Y + 24, (int)_cmdCardRect.Width - 44, 16),
                 Color.FromArgb(228, 255, 236), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             // Card 2: Sleek Emerald-Tinted Secondary Card (GitHub Repo)
@@ -338,44 +399,124 @@ public sealed class StudioSidebarControl : Control
                 g.FillPath(gb, gp);
                 g.DrawPath(gpen, gp);
             }
-            VectorIcons.Draw(g, VectorIconKind.Globe, new RectangleF(_githubCardRect.X + 12, _githubCardRect.Y + 17, 17, 17), p.Green, 1.7f);
+            VectorIcons.Draw(g, VectorIconKind.Globe, new RectangleF(_githubCardRect.X + 12, _githubCardRect.Y + 15, 17, 17), p.Green, 1.7f);
             TextRenderer.DrawText(g, LocalizationService.T("sidebar.github", "LIME Hub GitHub"), cardTitleF,
-                new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 8, (int)_githubCardRect.Width - 44, 18),
+                new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 6, (int)_githubCardRect.Width - 44, 18),
                 p.IsDark ? Color.FromArgb(236, 253, 242) : Color.FromArgb(18, 72, 38),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(g, "synklein/LIME-Hub", cardSubF,
-                new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 26, (int)_githubCardRect.Width - 44, 16),
+                new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 24, (int)_githubCardRect.Width - 44, 16),
                 p.Green, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         // Card 3: Bottom Version + Check Updates Pill (identical to "v0.7.0 | Check updates")
-        bool hoverVer = _hoverZone == 102;
-        bool hasUpd = !string.IsNullOrWhiteSpace(AvailableUpdateVersion);
-        using (var vp = AppleTheme.RoundedRect(_versionCardRect, 9f))
+        if (_showVersionCard)
         {
-            Color vBg = p.IsDark
-                ? (hoverVer ? Color.FromArgb(36, 37, 44) : Color.FromArgb(26, 27, 32))
-                : (hoverVer ? Color.FromArgb(245, 247, 252) : Color.White);
-            Color vBorder = hasUpd
-                ? AppleTheme.WithAlpha(p.AccentBlue, 150)
-                : (p.IsDark ? Color.FromArgb(46, 47, 55) : Color.FromArgb(216, 219, 228));
-            using var vb = new SolidBrush(vBg);
-            using var vpen = new Pen(vBorder, 1f);
-            g.FillPath(vb, vp);
-            g.DrawPath(vpen, vp);
+            bool hoverVer = _hoverZone == 102;
+            bool hasUpd = !string.IsNullOrWhiteSpace(AvailableUpdateVersion);
+            using (var vp = AppleTheme.RoundedRect(_versionCardRect, 9f))
+            {
+                Color vBg = p.IsDark
+                    ? (hoverVer ? Color.FromArgb(36, 37, 44) : Color.FromArgb(26, 27, 32))
+                    : (hoverVer ? Color.FromArgb(245, 247, 252) : Color.White);
+                Color vBorder = hasUpd
+                    ? AppleTheme.WithAlpha(p.AccentBlue, 150)
+                    : (p.IsDark ? Color.FromArgb(46, 47, 55) : Color.FromArgb(216, 219, 228));
+                using var vb = new SolidBrush(vBg);
+                using var vpen = new Pen(vBorder, 1f);
+                g.FillPath(vb, vp);
+                g.DrawPath(vpen, vp);
+            }
+
+            using var verLeftF = AppleTheme.MakeFont(8.4f, FontStyle.Bold);
+            using var verRightF = AppleTheme.MakeFont(8.0f, hasUpd ? FontStyle.Bold : FontStyle.Regular);
+            TextRenderer.DrawText(g, AppVersionText, verLeftF,
+                new Rectangle((int)_versionCardRect.X + 12, (int)_versionCardRect.Y, 64, (int)_versionCardRect.Height),
+                p.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+            string rightTxt = hasUpd ? $"Update v{AvailableUpdateVersion}" : LocalizationService.T("sidebar.check_updates", "Check updates");
+            Color rightCol = hasUpd ? p.Green : (hoverVer ? p.TextPrimary : p.TextSecondary);
+            TextRenderer.DrawText(g, rightTxt, verRightF,
+                new Rectangle((int)_versionCardRect.X + 74, (int)_versionCardRect.Y, (int)_versionCardRect.Width - 84, (int)_versionCardRect.Height),
+                rightCol, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    private void DrawNavItem(
+        Graphics g,
+        ApplePalette p,
+        RectangleF r,
+        (int TabIndex, string Key, string Fallback, VectorIconKind Icon) item,
+        bool hover,
+        bool isIndented,
+        Font fNorm,
+        Font fBold,
+        Font fTiny)
+    {
+        int tabIdx = item.TabIndex;
+        bool active = tabIdx == _selectedIndex;
+        float radius = isIndented ? 8f : 9f;
+
+        if (active)
+        {
+            using var path = AppleTheme.RoundedRect(r, radius);
+            Color fillCol = p.IsDark ? Color.FromArgb(34, 35, 42) : Color.White;
+            Color borderCol = p.IsDark ? Color.FromArgb(52, 54, 64) : Color.FromArgb(216, 219, 228);
+            using var fill = new SolidBrush(fillCol);
+            using var pen = new Pen(borderCol, 1f);
+            g.FillPath(fill, path);
+            g.DrawPath(pen, path);
+
+            // Crisp LIME indicator strip on left edge of active item
+            float barPad = isIndented ? 6f : 8f;
+            using var barPath = AppleTheme.RoundedRect(new RectangleF(r.X + 3, r.Y + barPad, 3.0f, r.Height - barPad * 2f), 1.5f);
+            using var bar = new SolidBrush(p.AccentBlue);
+            g.FillPath(bar, barPath);
+        }
+        else if (hover)
+        {
+            using var path = AppleTheme.RoundedRect(r, radius);
+            Color hoverCol = p.IsDark ? Color.FromArgb(26, 27, 32) : Color.FromArgb(224, 227, 234);
+            using var fill = new SolidBrush(hoverCol);
+            g.FillPath(fill, path);
         }
 
-        using var verLeftF = AppleTheme.MakeFont(8.4f, FontStyle.Bold);
-        using var verRightF = AppleTheme.MakeFont(8.0f, hasUpd ? FontStyle.Bold : FontStyle.Regular);
-        TextRenderer.DrawText(g, AppVersionText, verLeftF,
-            new Rectangle((int)_versionCardRect.X + 12, (int)_versionCardRect.Y, 64, (int)_versionCardRect.Height),
-            p.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        float iconSize = isIndented ? 13.5f : 15f;
+        float iconLeft = isIndented ? 11f : 14f;
+        Color iconCol = active ? p.AccentBlue : p.TextSecondary;
+        VectorIcons.Draw(g, item.Icon, new RectangleF(r.X + iconLeft, r.Y + (r.Height - iconSize) / 2f, iconSize, iconSize), iconCol, isIndented ? 1.55f : 1.65f);
 
-        string rightTxt = hasUpd ? $"Update v{AvailableUpdateVersion}" : LocalizationService.T("sidebar.check_updates", "Check updates");
-        Color rightCol = hasUpd ? p.Green : (hoverVer ? p.TextPrimary : p.TextSecondary);
-        TextRenderer.DrawText(g, rightTxt, verRightF,
-            new Rectangle((int)_versionCardRect.X + 74, (int)_versionCardRect.Y, (int)_versionCardRect.Width - 84, (int)_versionCardRect.Height),
-            rightCol, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        int textOffset = isIndented ? 32 : 38;
+        int rightReserve = isIndented ? 44 : 52;
+        var textR = new Rectangle((int)r.X + textOffset, (int)r.Y, (int)r.Width - rightReserve, (int)r.Height);
+        string rawLabel = LocalizationService.T(item.Key, item.Fallback);
+        string navLabel = tabIdx == 4 && string.Equals(rawLabel, "Strata & Models", StringComparison.OrdinalIgnoreCase)
+            ? "Models"
+            : rawLabel;
+        TextRenderer.DrawText(g, navLabel, active ? fBold : fNorm, textR, active ? p.TextPrimary : p.TextSecondary,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        // Live status indicators mapped by real TabIndex
+        if (tabIdx == 8 && (DshRunning || StrataOnline))
+        {
+            DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, DshRunning ? p.AccentBlue : p.Orange);
+        }
+        else if (tabIdx == 0 && (StrataOnline || DshRunning))
+        {
+            DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, StrataOnline ? p.AccentBlue : p.TextTertiary);
+        }
+        else if (tabIdx == 1 && OutdatedPluginsCount > 0)
+        {
+            DrawMiniBadge(g, r.Right - 24, r.Y + (r.Height - 16) / 2f, OutdatedPluginsCount.ToString(), p.InfoBlue, fTiny);
+        }
+        else if (tabIdx == 4 && PendingChangesCount > 0)
+        {
+            DrawMiniBadge(g, r.Right - 24, r.Y + (r.Height - 16) / 2f, PendingChangesCount.ToString(), p.Orange, fTiny);
+        }
+        else if (tabIdx == 5 && HasGpuTelemetry)
+        {
+            DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, p.TextTertiary);
+        }
     }
 
     private static void DrawDot(Graphics g, float cx, float cy, Color col)

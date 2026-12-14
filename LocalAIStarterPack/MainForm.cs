@@ -27,6 +27,7 @@ public sealed partial class MainForm : Form
     private readonly StrataService _strataService = new();
     private readonly StrataHostService _strataHost = new();
     private readonly DshHostService _dshHost = new();
+    private readonly ComfyUiHostService _comfyHost = new();
     private readonly DshPluginService _dshService = new();
     private readonly DshMcpService _mcpService = new();
     private readonly SkillsHubService _skillsService = new();
@@ -142,7 +143,7 @@ public sealed partial class MainForm : Form
 
     // Dynamic check tracking for Strata Tweaks tab
     private readonly Dictionary<string, AppleCheckBox> _visibleStrataCheckBoxes = new(StringComparer.OrdinalIgnoreCase);
-    private int _strataSubTabIndex;
+    private int _strataSubTabIndex = 4;
 
     // Full-Width Bottom Console Bar (VODKA-style status dot on left, ghost + primary action on right)
     private readonly Panel _bottomBar;
@@ -320,10 +321,11 @@ public sealed partial class MainForm : Form
         // System Tray Icon (activated when Minimize to Tray is enabled)
         var trayMenu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
         trayMenu.Items.Add("Open LIME Hub", null, (_, _) => RestoreFromTray());
-        trayMenu.Items.Add("Launch Local AI Stack (Strata + DSH)", null, async (_, _) => await LaunchLocalAiStackAsync());
+        trayMenu.Items.Add("Launch Local AI Stack (Strata + Chat + ComfyUI)", null, async (_, _) => await LaunchLocalAiStackAsync());
         trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add("Restart Strata Desktop", null, async (_, _) => await ExecuteRestartOnlyAsync());
+        trayMenu.Items.Add("Restart Strata Engine", null, async (_, _) => await ExecuteRestartOnlyAsync());
         trayMenu.Items.Add("Restart DeepSeek Harness", null, async (_, _) => await LaunchOrRestartDshDesktopAsync());
+        trayMenu.Items.Add("Restart Headless ComfyUI", null, async (_, _) => await RestartHeadlessComfyUiWithUiAsync());
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Exit LIME Hub", null, (_, _) => { if (_trayIcon is not null) _trayIcon.Visible = false; Close(); });
 
@@ -469,6 +471,14 @@ public sealed partial class MainForm : Form
         foreach (var def in DshPluginService.StarterCatalog)
             _selectedPluginPackages.Add(def.PackageName);
 
+        _comfyHost.StateChanged += () =>
+        {
+            if (!IsDisposed && IsHandleCreated)
+            {
+                try { BeginInvoke(UpdateChatComfyStatusPill); } catch { /* Shutting down */ }
+            }
+        };
+
         AppendLog("LIME Hub v2.0 (Local AI Model Environment) initialized.");
         LayoutChrome();
         ApplyTheme();
@@ -479,6 +489,10 @@ public sealed partial class MainForm : Form
             LayoutChrome();
             UpdateBottomBar();
             _ = PollLiveTelemetryAsync();
+            if (_prefs.AutoStartStackOnLaunch && _appsSnap.StrataInstalled && _appsSnap.DshInstalled && !_dshHost.IsRunning && !_chatStarting)
+            {
+                _ = StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: _mainTabs.SelectedIndex == 8);
+            }
             if (!_checkedOnlineReleasesOnce)
             {
                 _checkedOnlineReleasesOnce = true;
@@ -702,7 +716,7 @@ public sealed partial class MainForm : Form
 
             new("Run 10s Local Speed Test", "Benchmark live Strata TTFT & decode tok/s on 127.0.0.1:47831", "Action", VectorIconKind.Zap, async () => { _mainTabs.SelectedIndex = 4; await RunStrataSpeedTestAsync(); }),
             new("Run Stack Doctor (Health Check)", "Check Strata API, bridge YAML, MCP runtimes & plugin compat", "Action", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 0; await RunDoctorCheckAsync(); }),
-            new("Launch Embedded AI Stack (Strata + DSH)", "Starts headless Strata + embedded DeepSeek Harness right inside LIME Hub", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
+            new("Launch Local AI Stack (Strata + Chat + ComfyUI)", "Starts headless Strata, embedded AI Chat & background ComfyUI right inside LIME Hub", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
             new("Stage Lossless Fast Preset", "All lossless Strata speedups ON, zero routing approximation", "Preset", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyLosslessFastToActiveModelAsync(); }),
             new("Stage Auto-Optimize for Small Cards", "Tight 6–8 GB VRAM Strata preset for small GPUs", "Preset", VectorIconKind.Rocket, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); }),
             new("Stage Best for My PC Preset", $"Hardware-tuned Strata preset for {_hardware.PrimaryGpu.Name}", "Preset", VectorIconKind.Sparkles, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); }),
@@ -716,6 +730,7 @@ public sealed partial class MainForm : Form
             }),
             new("Restart Headless Strata Engine", "Cleanly restart embedded Strata host", "Action", VectorIconKind.Refresh, async () => await ExecuteRestartOnlyAsync()),
             new("Reload Embedded DeepSeek Harness", "Cleanly restart embedded DSH host & reload Chat tab", "Action", VectorIconKind.Refresh, async () => await LaunchOrRestartDshDesktopAsync()),
+            new("Restart Headless ComfyUI", "Cleanly restart background headless ComfyUI on 127.0.0.1:8000", "Action", VectorIconKind.Refresh, async () => await RestartHeadlessComfyUiWithUiAsync()),
         };
 
         // Add MCP servers & installed plugins for instant jumping
@@ -739,6 +754,11 @@ public sealed partial class MainForm : Form
             if (IsDisposed) return;
             _liveTelemetry = snap;
 
+            _appsSnap.StrataRunning = _strataHost.IsOwnedByLimeHub || snap.StrataApiOnline || _strataSnap.IsDesktopRunning;
+            _appsSnap.DshRunning = _dshHost.IsRunning || AppInstallerService.IsProcessRunning("DeepSeek Harness");
+            _dshSnap.IsDshRunning = _appsSnap.DshRunning;
+            _appsSnap.ComfyUiRunning = _comfyHost.IsRunning || snap.ComfyUiOnline || AppInstallerService.IsProcessRunning("ComfyUI");
+
             if (snap.StrataApiOnline && (_mainTabs.SelectedIndex == 8 || (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4)))
             {
                 await RefreshStrataNativeStateAsync(forceRefresh: false);
@@ -748,6 +768,7 @@ public sealed partial class MainForm : Form
                 UpdateChatActiveModelHeader();
             }
 
+            UpdateChatComfyStatusPill();
             SyncSidebarState();
             RefreshHeroMetricStrips();
 
@@ -854,12 +875,14 @@ public sealed partial class MainForm : Form
             ? $"/ {_liveTelemetry.VramTotalGb:0.#} GB"
             : "GB VRAM";
 
-        bool bothRunning = (_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline) && _dshSnap.IsDshRunning;
+        bool strataRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || _appsSnap.StrataRunning || _strataSnap.IsDesktopRunning;
+        bool dshRunning = _dshHost.IsRunning || _dshSnap.IsDshRunning;
+        bool bothRunning = strataRunning && dshRunning;
         string stackVal = bothRunning
             ? "Online"
-            : ((_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline)
+            : (strataRunning
                 ? "Strata Live"
-                : (_dshSnap.IsDshRunning ? "DSH Open" : "Ready"));
+                : (dshRunning ? "Chat Live" : "Ready"));
         string stackUnit = _liveTelemetry.StrataApiOnline && _liveTelemetry.StrataApiLatencyMs > 0
             ? $"{_liveTelemetry.StrataApiLatencyMs} ms"
             : $"{_strataSnap.Models.Count} models";
@@ -1008,6 +1031,7 @@ public sealed partial class MainForm : Form
         if (IsHandleCreated)
             DwmHelper.ApplyModernBorderWindow(Handle, p.IsDark, p.WindowBorder);
 
+        UpdateChatTheme();
         LayoutChrome();
         RebuildActiveMainTab();
         UpdateBottomBar();
@@ -1281,10 +1305,16 @@ public sealed partial class MainForm : Form
         _appsSnap = _appInstaller.ScanInstalledApps(_prefs.PreferredDshProfile);
         _appsSnap.StrataLatest = prevStrataLatest;
         _appsSnap.DshLatest = prevDshLatest;
+        _appsSnap.StrataRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || _strataSnap.IsDesktopRunning || _appsSnap.StrataRunning;
+        _appsSnap.DshRunning = _dshHost.IsRunning || _appsSnap.DshRunning;
+        _dshSnap.IsDshRunning = _appsSnap.DshRunning;
+        _appsSnap.ComfyUiInstalled = _appsSnap.ComfyUiInstalled || ComfyUiHostService.ResolveRuntime().IsAvailable;
+        _appsSnap.ComfyUiRunning = _comfyHost.IsRunning || _liveTelemetry.ComfyUiOnline || _appsSnap.ComfyUiRunning;
 
         _hardware = HardwareAdvisorService.Detect(_strataSnap.DataDir);
         SyncActiveStrataModel(allowAutoSelect);
         SyncSidebarState();
+        UpdateChatComfyStatusPill();
 
         RebuildActiveMainTab();
         UpdateBottomBar();
@@ -2507,14 +2537,35 @@ public sealed partial class MainForm : Form
 
         PollLiveStrataState();
 
-        bool dshRunningNow = AppInstallerService.IsProcessRunning("DeepSeek Harness");
-        if (dshRunningNow != _dshSnap.IsDshRunning)
+        bool strataRunningNow = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || _strataSnap.IsDesktopRunning;
+        bool dshRunningNow = _dshHost.IsRunning || AppInstallerService.IsProcessRunning("DeepSeek Harness");
+        bool comfyRunningNow = _comfyHost.IsRunning || _liveTelemetry.ComfyUiOnline || AppInstallerService.IsProcessRunning("ComfyUI");
+
+        bool changed = false;
+        if (strataRunningNow != _appsSnap.StrataRunning)
+        {
+            _appsSnap.StrataRunning = strataRunningNow;
+            changed = true;
+        }
+        if (dshRunningNow != _dshSnap.IsDshRunning || dshRunningNow != _appsSnap.DshRunning)
         {
             _dshSnap.IsDshRunning = dshRunningNow;
             _appsSnap.DshRunning = dshRunningNow;
+            changed = true;
+        }
+        if (comfyRunningNow != _appsSnap.ComfyUiRunning)
+        {
+            _appsSnap.ComfyUiRunning = comfyRunningNow;
+            changed = true;
+        }
+
+        if (changed)
+        {
             if (_mainTabs.SelectedIndex is 0 or 1 or 3 && CountTotalPendingChanges() == 0)
                 RebuildActiveMainTab();
             UpdateBottomBar();
+            UpdateChatComfyStatusPill();
+            SyncSidebarState();
         }
     }
 
@@ -2563,6 +2614,7 @@ public sealed partial class MainForm : Form
             LocalizationService.LanguageChanged -= OnLanguageChanged;
             _liveTimer.Dispose();
             _layoutTimer.Dispose();
+            _comfyHost.Dispose();
             _dshHost.Dispose();
             _strataHost.Dispose();
             _chatWebView?.Dispose();

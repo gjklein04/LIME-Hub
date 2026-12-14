@@ -1,19 +1,25 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace LocalAIStarterPack.Services;
 
 /// <summary>
-/// Supervises DeepSeek Harness headlessly (`dsh --profile desktop web --no-open --host 127.0.0.1 --port <port>`)
+/// Supervises DeepSeek Harness headlessly via a synced web-compatible runtime profile
+/// (`dsh --profile lime-embedded --no-open --host 127.0.0.1 --port <port>`)
 /// so LIME Hub embeds the complete DeepSeek Harness UI + all installed Cordis plugins, skills, and MCP servers
 /// directly inside LIME Hub's Chat tab (WebView2) with zero separate Electron window.
 /// </summary>
 public sealed class DshHostService : IDisposable
 {
+    public const string DefaultEmbeddedProfile = "lime-embedded";
+
     private static readonly HttpClient ProbeHttp = new()
     {
         Timeout = TimeSpan.FromMilliseconds(1200),
@@ -23,6 +29,11 @@ public sealed class DshHostService : IDisposable
         @"https?://(?:127\.0\.0\.1|localhost):\d+[^\s'""<>]*",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    private static readonly JsonSerializerOptions PrettyJson = new()
+    {
+        WriteIndented = true,
+    };
+
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private Process? _process;
     private bool _disposed;
@@ -30,9 +41,34 @@ public sealed class DshHostService : IDisposable
     public string? CurrentUrl { get; private set; }
     public int CurrentPort { get; private set; }
     public string ActiveProfile { get; private set; } = "desktop";
+    public string RuntimeProfile { get; private set; } = DefaultEmbeddedProfile;
     public bool IsRunning => _process is { HasExited: false } && !string.IsNullOrEmpty(CurrentUrl);
 
     public event Action<string>? LogReceived;
+
+    public static bool IsInternalEmbeddedProfile(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string trimmed = name.Trim();
+        return trimmed.Equals(DefaultEmbeddedProfile, StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith(DefaultEmbeddedProfile + "-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string ResolveRuntimeProfileName(string sourceProfile)
+    {
+        string src = string.IsNullOrWhiteSpace(sourceProfile) ? "desktop" : sourceProfile.Trim();
+        if (src.Equals("desktop", StringComparison.OrdinalIgnoreCase) ||
+            src.Equals(DefaultEmbeddedProfile, StringComparison.OrdinalIgnoreCase))
+        {
+            return DefaultEmbeddedProfile;
+        }
+
+        if (src.StartsWith(DefaultEmbeddedProfile + "-", StringComparison.OrdinalIgnoreCase))
+            return src;
+
+        var safe = Regex.Replace(src.ToLowerInvariant(), @"[^a-z0-9_-]+", "-").Trim('-');
+        return string.IsNullOrEmpty(safe) ? DefaultEmbeddedProfile : $"{DefaultEmbeddedProfile}-{safe}";
+    }
 
     public async Task<OperationResult> EnsureStartedAsync(
         string profile = "desktop",
@@ -57,21 +93,25 @@ public sealed class DshHostService : IDisposable
             StopProcessUnlocked();
 
             ActiveProfile = targetProfile;
+            string runtimeProfile = ResolveRuntimeProfileName(targetProfile);
+            RuntimeProfile = runtimeProfile;
+
             int port = AllocateFreeLoopbackPort();
             CurrentPort = port;
             CurrentUrl = null;
 
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string profileDir = Path.Combine(userProfile, ".dsh", "profiles", targetProfile);
-            Directory.CreateDirectory(profileDir);
+            string runtimeProfileDir = SyncEmbeddedProfile(userProfile, targetProfile, runtimeProfile, onLog);
 
-            // Launch headless DSH web server using the exact same profile (~/.dsh/profiles/desktop)
-            // where all LIME Hub plugins, skills, and MCP servers are installed!
+            // Launch headless DSH web server using our synced web-compatible runtime profile.
+            // Note: DSH CLI rejects `--profile desktop` ("managed exclusively by the Electron application")
+            // and `web` is itself a profile name rather than a subcommand, so we boot `--profile <runtimeProfile>`
+            // directly with `@deepseek-ai/dsh-web-app` flags (--no-open --host --port).
             var psi = new ProcessStartInfo
             {
                 FileName = "cmd.exe",
-                Arguments = $"/c \"\"{rt.CliCmdPath}\" --profile \"{targetProfile}\" web --no-open --host 127.0.0.1 --port {port}\"",
-                WorkingDirectory = profileDir,
+                Arguments = $"/c \"\"{rt.CliCmdPath}\" --profile \"{runtimeProfile}\" --no-open --host 127.0.0.1 --port {port}\"",
+                WorkingDirectory = runtimeProfileDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -87,7 +127,7 @@ public sealed class DshHostService : IDisposable
             psi.Environment["NO_COLOR"] = "1";
             psi.Environment["BROWSER"] = "none";
 
-            onLog?.Invoke($"[DSH Host] Starting embedded DeepSeek Harness ({rt.SourceLabel}, profile '{targetProfile}') on 127.0.0.1:{port}...");
+            onLog?.Invoke($"[DSH Host] Starting embedded DeepSeek Harness ({rt.SourceLabel}, synced '{targetProfile}' → '{runtimeProfile}') on 127.0.0.1:{port}...");
 
             var urlTcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             string? lastErrorLine = null;
@@ -236,6 +276,227 @@ public sealed class DshHostService : IDisposable
         return port;
     }
 
+    private static string SyncEmbeddedProfile(
+        string userProfile,
+        string sourceProfile,
+        string runtimeProfile,
+        Action<string>? onLog)
+    {
+        string profilesRoot = Path.Combine(userProfile, ".dsh", "profiles");
+        string sourceDir = Path.Combine(profilesRoot, sourceProfile);
+        string runtimeDir = Path.Combine(profilesRoot, runtimeProfile);
+        Directory.CreateDirectory(sourceDir);
+        Directory.CreateDirectory(runtimeDir);
+
+        // 1. Sync cordis.yml
+        string srcCordis = Path.Combine(sourceDir, "cordis.yml");
+        string dstCordis = Path.Combine(runtimeDir, "cordis.yml");
+        if (File.Exists(srcCordis))
+            File.Copy(srcCordis, dstCordis, overwrite: true);
+        else if (!File.Exists(dstCordis))
+            File.WriteAllText(dstCordis, "[]\n", new UTF8Encoding(false));
+
+        // 2. Smart two-way cordis.patch.yml sync so Web UI edits persist AND LIME Hub edits always win when newer
+        SyncCordisPatch(sourceDir, runtimeDir);
+
+        // 3. Copy pnpm-workspace.yaml & any local relative hook/plugin scripts (e.g. fastsh-guard.mjs)
+        try
+        {
+            foreach (var file in Directory.GetFiles(sourceDir))
+            {
+                string name = Path.GetFileName(file);
+                if (name.Equals("package.json", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("cordis.yml", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("cordis.patch.yml", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("pnpm-lock.yaml", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith(".log", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (name.Equals("pnpm-workspace.yaml", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith(".mjs", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith(".cjs", StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Copy(file, Path.Combine(runtimeDir, name), overwrite: true);
+                }
+            }
+        }
+        catch { /* Best-effort */ }
+
+        // 4. Build web-compatible package.json (keeps all installed plugins & dependencies, removes Electron-only dsh-desktop-host)
+        string srcPkgPath = Path.Combine(sourceDir, "package.json");
+        string dstPkgPath = Path.Combine(runtimeDir, "package.json");
+        JsonObject? srcPkg = null;
+        if (File.Exists(srcPkgPath))
+        {
+            try { srcPkg = JsonNode.Parse(File.ReadAllText(srcPkgPath, Encoding.UTF8))?.AsObject(); }
+            catch { srcPkg = null; }
+        }
+
+        var dstPkg = new JsonObject
+        {
+            ["name"] = $"dsh-profile-{runtimeProfile}",
+            ["private"] = true,
+        };
+
+        if (srcPkg?["dependencies"] is JsonObject srcDeps)
+            dstPkg["dependencies"] = srcDeps.DeepClone();
+        else
+            dstPkg["dependencies"] = new JsonObject();
+
+        var seenBundles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "@deepseek-ai/dsh-base",
+            "@deepseek-ai/dsh-web-app",
+            "@deepseek-ai/dsh-desktop-host",
+        };
+        var bundles = new JsonArray
+        {
+            "@deepseek-ai/dsh-base",
+            "@deepseek-ai/dsh-web-app",
+        };
+        if (srcPkg?["dsh"]?["profile"]?["bundles"] is JsonArray srcBundles)
+        {
+            foreach (var node in srcBundles)
+            {
+                string? b = node?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(b)) continue;
+                if (seenBundles.Add(b.Trim()))
+                    bundles.Add(b.Trim());
+            }
+        }
+
+        dstPkg["dsh"] = new JsonObject
+        {
+            ["profile"] = new JsonObject
+            {
+                ["bundles"] = bundles,
+                ["patchReload"] = "live",
+            },
+        };
+
+        File.WriteAllText(dstPkgPath, dstPkg.ToJsonString(PrettyJson) + "\n", new UTF8Encoding(false));
+
+        // 5. Link node_modules via Windows NTFS directory junction so all installed plugins load with zero copy overhead
+        string srcNodeModules = Path.Combine(sourceDir, "node_modules");
+        string dstNodeModules = Path.Combine(runtimeDir, "node_modules");
+        if (Directory.Exists(srcNodeModules))
+        {
+            EnsureDirectoryJunction(dstNodeModules, srcNodeModules, onLog);
+        }
+
+        return runtimeDir;
+    }
+
+    private static void SyncCordisPatch(string sourceDir, string runtimeDir)
+    {
+        string srcPatch = Path.Combine(sourceDir, "cordis.patch.yml");
+        string dstPatch = Path.Combine(runtimeDir, "cordis.patch.yml");
+        string markerPath = Path.Combine(runtimeDir, ".lime-sync-utc.txt");
+
+        DateTime lastSyncUtc = DateTime.MinValue;
+        if (File.Exists(markerPath))
+        {
+            try
+            {
+                var raw = File.ReadAllText(markerPath, Encoding.UTF8).Trim();
+                if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed))
+                    lastSyncUtc = parsed;
+            }
+            catch { /* Ignore */ }
+        }
+
+        bool srcExists = File.Exists(srcPatch);
+        bool dstExists = File.Exists(dstPatch);
+
+        if (srcExists && dstExists && lastSyncUtc > DateTime.MinValue)
+        {
+            var srcMtime = File.GetLastWriteTimeUtc(srcPatch);
+            var dstMtime = File.GetLastWriteTimeUtc(dstPatch);
+            // If user changed settings inside Embedded Chat (dst newer than last sync) and source wasn't touched,
+            // preserve those edits back to the source profile first.
+            if (dstMtime > lastSyncUtc.AddSeconds(1) && srcMtime <= lastSyncUtc.AddSeconds(1))
+            {
+                try { File.Copy(dstPatch, srcPatch, overwrite: true); } catch { /* Best-effort */ }
+            }
+        }
+
+        if (File.Exists(srcPatch))
+            File.Copy(srcPatch, dstPatch, overwrite: true);
+        else if (!dstExists)
+            File.WriteAllText(dstPatch, "[]\n", new UTF8Encoding(false));
+
+        try
+        {
+            var syncedAt = File.Exists(dstPatch) ? File.GetLastWriteTimeUtc(dstPatch) : DateTime.UtcNow;
+            File.WriteAllText(markerPath, syncedAt.ToString("O", CultureInfo.InvariantCulture), new UTF8Encoding(false));
+        }
+        catch { /* Best-effort */ }
+    }
+
+    private static void FlushRuntimePatchBackUnlocked(string sourceProfile, string runtimeProfile)
+    {
+        try
+        {
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string profilesRoot = Path.Combine(userProfile, ".dsh", "profiles");
+            string sourceDir = Path.Combine(profilesRoot, sourceProfile);
+            string runtimeDir = Path.Combine(profilesRoot, runtimeProfile);
+            if (!Directory.Exists(sourceDir) || !Directory.Exists(runtimeDir)) return;
+            SyncCordisPatch(sourceDir, runtimeDir);
+        }
+        catch { /* Best-effort */ }
+    }
+
+    private static void EnsureDirectoryJunction(string linkPath, string targetPath, Action<string>? onLog)
+    {
+        try
+        {
+            string fullTarget = Path.GetFullPath(targetPath).TrimEnd('\\', '/');
+            if (Directory.Exists(linkPath))
+            {
+                var attrs = File.GetAttributes(linkPath);
+                bool isReparse = (attrs & FileAttributes.ReparsePoint) != 0;
+                if (isReparse)
+                {
+                    var info = new DirectoryInfo(linkPath);
+                    string? existingTarget = info.LinkTarget?.TrimEnd('\\', '/');
+                    if (!string.IsNullOrEmpty(existingTarget) &&
+                        Path.GetFullPath(existingTarget).Equals(fullTarget, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return; // Already linked to the exact target
+                    }
+                    // Safely removes ONLY the junction entry, never the target folder contents
+                    Directory.Delete(linkPath, recursive: false);
+                }
+                else
+                {
+                    // Existing non-junction directory — leave intact if populated to avoid data loss
+                    if (Directory.EnumerateFileSystemEntries(linkPath).Any())
+                        return;
+                    Directory.Delete(linkPath, recursive: false);
+                }
+            }
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{linkPath}\" \"{fullTarget}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(5000);
+        }
+        catch (Exception ex)
+        {
+            onLog?.Invoke($"[DSH Host] Warning: could not link node_modules junction ({ex.Message}).");
+        }
+    }
+
     private static string StripAnsi(string input) =>
         Regex.Replace(input, @"\x1B\[[0-9;]*[A-Za-z]", "");
 
@@ -244,6 +505,7 @@ public sealed class DshHostService : IDisposable
 
     private void StopProcessUnlocked()
     {
+        FlushRuntimePatchBackUnlocked(ActiveProfile, RuntimeProfile);
         CurrentUrl = null;
         CurrentPort = 0;
 

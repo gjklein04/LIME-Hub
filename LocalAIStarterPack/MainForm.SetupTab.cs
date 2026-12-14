@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using LocalAIStarterPack.Controls;
 using LocalAIStarterPack.Services;
@@ -7,55 +8,226 @@ namespace LocalAIStarterPack;
 
 public sealed partial class MainForm
 {
+    private bool _setupShowAdvanced;
+    private bool _setupShowOptimizer;
+
+    /// <summary>
+    /// Reusable rounded collapsible disclosure bar styled with AppleTheme.Current colors.
+    /// Click toggles the section and lets the caller rebuild while preserving scroll position.
+    /// </summary>
+    private static Control CreateCollapsibleSectionToggle(string title, string subtitle, bool expanded, int width, Action onToggle)
+        => new CollapsibleSectionToggleControl(title, subtitle, expanded, onToggle)
+        {
+            Size = new Size(Math.Max(220, width), 48),
+        };
+
+    private sealed class CollapsibleSectionToggleControl : Control
+    {
+        private readonly string _title;
+        private readonly string _subtitle;
+        private readonly bool _expanded;
+        private readonly Action _onToggle;
+        private bool _hovered;
+        private bool _pressed;
+
+        public CollapsibleSectionToggleControl(string title, string subtitle, bool expanded, Action onToggle)
+        {
+            _title = title;
+            _subtitle = subtitle;
+            _expanded = expanded;
+            _onToggle = onToggle;
+
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.UserPaint |
+                ControlStyles.ResizeRedraw |
+                ControlStyles.SupportsTransparentBackColor |
+                ControlStyles.Selectable,
+                true);
+
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            Height = 48;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            _pressed = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                _pressed = true;
+                Focus();
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (_pressed && e.Button == MouseButtons.Left)
+            {
+                _pressed = false;
+                Invalidate();
+                if (ClientRectangle.Contains(e.Location) && Enabled)
+                    _onToggle();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (Enabled && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
+            {
+                e.Handled = true;
+                _onToggle();
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            var p = AppleTheme.Current;
+            var rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+
+            Color fill = _pressed
+                ? p.ButtonSecondaryPressed
+                : (_hovered ? p.RowHover : p.CardBackground);
+            Color border = _expanded
+                ? AppleTheme.WithAlpha(p.AccentBlue, p.IsDark ? 115 : 95)
+                : (_hovered ? p.ButtonSecondaryBorder : p.CardBorder);
+
+            using var path = AppleTheme.RoundedRect(rect, 10f);
+            using (var fillBrush = new SolidBrush(fill))
+                g.FillPath(fillBrush, path);
+            using (var borderPen = new Pen(border, 1f))
+                g.DrawPath(borderPen, path);
+
+            // Left disclosure chevron
+            string chevron = _expanded ? "▾" : "▸";
+            Color chevColor = _expanded || _hovered ? p.AccentBlue : p.TextSecondary;
+            using var chevFont = AppleTheme.MakeFont(10.5f, FontStyle.Bold);
+            TextRenderer.DrawText(g, chevron, chevFont, new Rectangle(12, 0, 18, Height), chevColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+            // Right subtle action hint
+            string hint = _expanded ? "Hide" : "Expand";
+            using var hintFont = AppleTheme.MakeFont(7.8f, FontStyle.Bold);
+            int hintW = 54;
+            TextRenderer.DrawText(g, hint, hintFont, new Rectangle(Width - hintW - 12, 0, hintW, Height),
+                _hovered ? p.AccentBlue : p.TextTertiary,
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+            // Title & muted subtitle
+            int textLeft = 34;
+            int textW = Math.Max(100, Width - textLeft - hintW - 22);
+            using var titleFont = AppleTheme.MakeFont(9.0f, FontStyle.Bold);
+            using var subFont = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
+
+            if (string.IsNullOrWhiteSpace(_subtitle))
+            {
+                TextRenderer.DrawText(g, _title, titleFont, new Rectangle(textLeft, 0, textW, Height), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+            else
+            {
+                TextRenderer.DrawText(g, _title, titleFont, new Rectangle(textLeft, 7, textW, 19), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, _subtitle, subFont, new Rectangle(textLeft, 26, textW, 16), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+    }
+
     // ==================== TAB 0: LIME HUB SETUP & AUTO-INSTALLER ====================
     private void BuildSetupTab()
     {
         var scroll = CreateScrollHost(_contentHost.Height);
-        int estH = 56 + 12 + 82 + 14 + 58 + 20 + 19 + (58 * 5 + 8) + 14 + 24 + 172 + 12 + 320;
+        int estH = 56 + 12 + 82 + 16 + 20 + (58 * 3 + 8) + 14 + 48 + 10 + 48
+            + (_setupShowAdvanced ? 420 : 0)
+            + (_setupShowOptimizer ? 260 + (_doctorResults is { Count: > 0 } dr ? dr.Count * 48 + 40 : 0) : 0);
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
 
-        // 1. Clean VODKA-style Page Header (bold title + quiet subtitle + right-aligned quick actions)
+        bool strataOnline = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || _appsSnap.StrataRunning;
+        bool dshRunning = _dshHost.IsRunning || _appsSnap.DshRunning;
+        var comfyRt = ComfyUiHostService.ResolveRuntime();
+        bool comfyInstalled = _appsSnap.ComfyUiInstalled || comfyRt.IsAvailable;
+        bool comfyStarting = _comfyHost.IsStarting;
+        bool comfyRunning = _comfyHost.IsRunning || _liveTelemetry.ComfyUiOnline || _appsSnap.ComfyUiRunning;
+        bool stackInstalled = _appsSnap.StrataInstalled && _appsSnap.DshInstalled;
         bool everythingGreen = IsEverythingGreen();
-        var pageHeader = new StudioPageHeaderControl
-        {
-            Location = new Point(0, y),
-            Size = new Size(Math.Max(200, w - 284), 56),
-            Title = (_appsSnap.StrataRunning || _liveTelemetry.StrataApiOnline)
+
+        // 1. Clean Minimal Page Header + Primary & Secondary Quick Actions
+        string headerTitle = (strataOnline && dshRunning)
+            ? LocalizationService.T("header.setup_all_running", "All Systems Running")
+            : (strataOnline
                 ? LocalizationService.T("header.setup_running", "Running")
-                : LocalizationService.T("header.setup_ready", "Local AI Stack"),
-            Subtitle = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)  •  {_hardware.TotalRamGb:0.#} GB RAM  •  {_hardware.EstimatedPhysicalCores} Cores",
-        };
-        scroll.Controls.Add(pageHeader);
+                : LocalizationService.T("header.setup_ready", "Local AI Stack"));
 
-        var btnAutoSetup = new AppleButton
+        var btnPrimary = new AppleButton
         {
-            Text = everythingGreen ? "✓ All Set Up" : "✦ Auto-Setup All",
-            Variant = everythingGreen ? AppleButtonVariant.Success : AppleButtonVariant.Primary,
-            CornerRadius = 9f,
-            FontSizePt = 8.4f,
-            Size = new Size(132, 34),
-            Location = new Point(w - 132, y + 10),
-            Enabled = !_isBusy && !everythingGreen,
-        };
-        btnAutoSetup.Click += async (_, _) => await RunUltimateAutoSetupAsync();
-        scroll.Controls.Add(btnAutoSetup);
-
-        var btnLaunchStack = new AppleButton
-        {
-            Text = "🚀 Launch Stack",
+            Text = stackInstalled ? "Open AI Chat" : "✦ Auto-Setup All",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 9f,
             FontSizePt = 8.4f,
             Size = new Size(134, 34),
-            Location = new Point(btnAutoSetup.Left - 142, y + 10),
-            Enabled = !_isBusy && _appsSnap.StrataInstalled && _appsSnap.DshInstalled,
+            Location = new Point(w - 134, y + 10),
+            Enabled = !_isBusy,
         };
-        btnLaunchStack.Click += async (_, _) => await LaunchLocalAiStackAsync();
-        scroll.Controls.Add(btnLaunchStack);
+        btnPrimary.Click += async (_, _) =>
+        {
+            if (stackInstalled)
+                await LaunchLocalAiStackAsync();
+            else
+                await RunUltimateAutoSetupAsync();
+        };
+
+        bool showAutoSetupSecondary = stackInstalled && !everythingGreen;
+        var btnSecondary = new AppleButton
+        {
+            Text = showAutoSetupSecondary ? "✦ Finish Setup" : "🩺 Stack Doctor",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 9f,
+            FontSizePt = 8.4f,
+            Size = new Size(128, 34),
+            Location = new Point(btnPrimary.Left - 136, y + 10),
+            Enabled = !_isBusy,
+        };
+        btnSecondary.Click += async (_, _) =>
+        {
+            if (showAutoSetupSecondary)
+                await RunUltimateAutoSetupAsync();
+            else
+                await RunDoctorCheckAsync();
+        };
+
+        var pageHeader = new StudioPageHeaderControl
+        {
+            Location = new Point(0, y),
+            Size = new Size(Math.Max(200, btnSecondary.Left - 12), 56),
+            Title = headerTitle,
+            Subtitle = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)  •  {_hardware.TotalRamGb:0.#} GB RAM  •  {_hardware.EstimatedPhysicalCores} Cores",
+        };
+        scroll.Controls.Add(pageHeader);
+        scroll.Controls.Add(btnSecondary);
+        scroll.Controls.Add(btnPrimary);
         y += 64;
 
-        // 2. Hero 3-Column Telemetry Metric Strip (VODKA-style card with LIME Green accent bar)
+        // 2. Hero 3-Column Telemetry Metric Strip
         _setupHeroMetrics = new HeroMetricStripControl
         {
             Location = new Point(0, y),
@@ -72,101 +244,7 @@ public sealed partial class MainForm
         scroll.Controls.Add(_setupHeroMetrics);
         y = _setupHeroMetrics.Bottom + 16;
 
-        // 2. Profile Selector & Creator (ONLY on Setup tab: Default, Max Speed + user-created custom profiles)
-        string activeProf = string.IsNullOrWhiteSpace(_prefs.ActiveSetupProfile) ? "default" : _prefs.ActiveSetupProfile;
-        bool isBuiltIn = activeProf.Equals("default", StringComparison.OrdinalIgnoreCase) ||
-                         activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase);
-
-        var profileOptions = new List<(string Value, string Display)>
-        {
-            ("default", "Default"),
-            ("max-speed", "Max Speed"),
-        };
-        foreach (var key in _prefs.AppProfiles.Keys
-            .Where(k => !k.Equals("default", StringComparison.OrdinalIgnoreCase) &&
-                        !k.Equals("max-speed", StringComparison.OrdinalIgnoreCase) &&
-                        !k.Equals("desktop", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
-        {
-            profileOptions.Add((key, key));
-        }
-
-        var profileCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(w, 60),
-            DrawRowDividers = false,
-        };
-
-        int rightCursor = w - 14;
-        if (!isBuiltIn)
-        {
-            var btnDelProfile = new AppleButton
-            {
-                Text = "✕",
-                Variant = AppleButtonVariant.Danger,
-                CornerRadius = 8f,
-                FontSizePt = 8.4f,
-                Size = new Size(30, 28),
-                Location = new Point(rightCursor - 30, 16),
-                Enabled = !_isBusy,
-            };
-            btnDelProfile.Click += (_, _) => DeleteCustomSetupProfile(activeProf);
-            profileCard.Controls.Add(btnDelProfile);
-            rightCursor = btnDelProfile.Left - 6;
-        }
-
-        var btnNewSetupProfile = new AppleButton
-        {
-            Text = "+ New Profile",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 8.5f,
-            FontSizePt = 8.0f,
-            Size = new Size(106, 28),
-            Location = new Point(rightCursor - 106, 16),
-            Enabled = !_isBusy,
-        };
-        btnNewSetupProfile.Click += (_, _) => OpenCreateCustomSetupProfileDialog();
-        profileCard.Controls.Add(btnNewSetupProfile);
-        rightCursor = btnNewSetupProfile.Left - 8;
-
-        var pillSetupProfile = new AppleOptionPill
-        {
-            LabelPrefix = "Profile",
-            SelectedValue = activeProf,
-            Options = profileOptions.ToArray(),
-            Enabled = !_isBusy,
-        };
-        pillSetupProfile.Location = new Point(rightCursor - pillSetupProfile.Width, 17);
-        pillSetupProfile.ValueSelected += async (_, val) =>
-        {
-            if (val.Equals(activeProf, StringComparison.OrdinalIgnoreCase)) return;
-            await SwitchSetupProfileByKeyAsync(val);
-        };
-        profileCard.Controls.Add(pillSetupProfile);
-
-        profileCard.Paint += (_, e) =>
-        {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-            int maxW = Math.Max(140, pillSetupProfile.Left - 24);
-            using var tf = AppleTheme.MakeFont(9.4f, FontStyle.Bold);
-            using var sf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
-            TextRenderer.DrawText(g, "Profile", tf, new Rectangle(16, 9, maxW, 20), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            string desc = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
-                ? "Max Speed — Strata Max Speed, DSH Minimal context & speed-safe plugins only."
-                : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase)
-                    ? "Default — All shipped plugins + DSH Standard mode & saved Strata settings."
-                    : $"Custom profile '{activeProf}' — stores its own Strata tweaks, plugins & DSH context.");
-            TextRenderer.DrawText(g, desc, sf, new Rectangle(16, 31, maxW, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        };
-        scroll.Controls.Add(profileCard);
-        y = profileCard.Bottom + 12;
-
-        // 3. LIME Hub self-update card — only when a newer release exists.
+        // 3. LIME Hub self-update banner (only when an update is available)
         if (_limeUpdate is { } update)
         {
             var updateCard = new AppleCardPanel
@@ -203,7 +281,6 @@ public sealed partial class MainForm
             y = updateCard.Bottom + 10;
         }
 
-        // 4. Show release status line ONLY if there was an error (hide completely when up to date).
         if (_limeUpdate is null && _limeUpdateError is not null && NetworkGuard.IsOnline)
         {
             var updateStatus = new Label
@@ -222,15 +299,8 @@ public sealed partial class MainForm
             y += 19;
         }
 
-        // 5. Safety disclaimer for community content.
-        var safety = CreateSafetyLabel();
-        safety.Location = new Point(2, y);
-        safety.Size = new Size(w - 4, 17);
-        scroll.Controls.Add(safety);
-        y += 22;
-
-        // 5. Core Local AI Stack Card
-        var lblCore = CreateSectionLabel("CORE LOCAL AI SUITE (AUTO-INSTALL, BRIDGE & HUBS)", 500);
+        // 4. Clean Background Services (Auto-Managed) Card — ONLY the 3 core services
+        var lblCore = CreateSectionLabel("BACKGROUND SERVICES (AUTO-MANAGED)", 500);
         lblCore.Location = new Point(6, y);
         scroll.Controls.Add(lblCore);
         y += 20;
@@ -239,12 +309,12 @@ public sealed partial class MainForm
         var coreCard = new AppleCardPanel
         {
             Location = new Point(0, y),
-            Size = new Size(w, rowH * 6 + 8),
+            Size = new Size(w, rowH * 3 + 8),
             DrawRowDividers = true,
             DividerLeftInset = 58,
         };
 
-        // Row 1: Strata Desktop
+        // Row 1: Strata Model Engine (Headless 127.0.0.1:47831)
         bool strataUpdateAvail = _appsSnap.StrataInstalled && _appsSnap.StrataLatest is not null &&
                                  !string.Equals(_appsSnap.StrataVersion, _appsSnap.StrataLatest.Version, StringComparison.OrdinalIgnoreCase);
         var rowStrata = new AppleSetupRow
@@ -253,29 +323,46 @@ public sealed partial class MainForm
             Size = new Size(w, rowH),
             Glyph = "⚡",
             GlyphColor = AppleTheme.Current.InfoBlue,
-            Title = "Strata Desktop (Local AI Engine)",
+            Title = "Strata Model Engine",
             Subtitle = _appsSnap.StrataInstalled
-                ? $"Installed v{_appsSnap.StrataVersion ?? "?"}  •  {_strataSnap.Models.Count} local model{(_strataSnap.Models.Count == 1 ? "" : "s")} ready"
+                ? $"Headless 127.0.0.1:47831  •  v{_appsSnap.StrataVersion ?? "?"}  •  {_strataSnap.Models.Count} local model{(_strataSnap.Models.Count == 1 ? "" : "s")} ready"
                 : $"Not installed — auto-downloads latest Strata v{_appsSnap.StrataLatest?.Version ?? "latest"} from GitHub",
             BadgeText = !_appsSnap.StrataInstalled
                 ? "Missing"
-                : (strataUpdateAvail ? $"Update v{_appsSnap.StrataLatest!.Version}" : (_appsSnap.StrataRunning ? "Running" : $"v{_appsSnap.StrataVersion ?? "OK"}")),
+                : (strataOnline
+                    ? "Running"
+                    : (strataUpdateAvail ? $"Update v{_appsSnap.StrataLatest!.Version}" : "Stopped")),
             BadgeTone = !_appsSnap.StrataInstalled
                 ? AppleBadgeTone.Orange
-                : (strataUpdateAvail ? AppleBadgeTone.Blue : AppleBadgeTone.Green),
+                : (strataOnline ? AppleBadgeTone.Green : (strataUpdateAvail ? AppleBadgeTone.Blue : AppleBadgeTone.Neutral)),
             ShowBadgeDot = true,
         };
         rowStrata.ConfigureButtons(
-            primaryText: !_appsSnap.StrataInstalled ? "Auto-Install" : (strataUpdateAvail ? "Update" : "Reinstall"),
-            primaryVariant: !_appsSnap.StrataInstalled || strataUpdateAvail ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
+            primaryText: !_appsSnap.StrataInstalled ? "Install" : (strataOnline ? "Restart" : "Start"),
+            primaryVariant: !_appsSnap.StrataInstalled || !strataOnline ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
             primaryEnabled: !_isBusy,
-            secondaryText: _appsSnap.StrataInstalled ? (_appsSnap.StrataRunning ? "Restart" : "Launch") : null,
+            secondaryText: _appsSnap.StrataInstalled ? (strataUpdateAvail ? "Update" : "Models") : null,
             secondaryEnabled: !_isBusy);
-        rowStrata.PrimaryClicked += async (_, _) => await InstallOrUpdateStrataAsync();
-        rowStrata.SecondaryClicked += async (_, _) => await ExecuteRestartOnlyAsync();
+        rowStrata.PrimaryClicked += async (_, _) =>
+        {
+            if (!_appsSnap.StrataInstalled)
+                await InstallOrUpdateStrataAsync();
+            else
+                await ExecuteRestartOnlyAsync();
+        };
+        rowStrata.SecondaryClicked += async (_, _) =>
+        {
+            if (strataUpdateAvail)
+                await InstallOrUpdateStrataAsync();
+            else
+            {
+                _strataSubTabIndex = 4;
+                _mainTabs.SelectedIndex = 4;
+            }
+        };
         coreCard.Controls.Add(rowStrata);
 
-        // Row 2: DeepSeek Harness Desktop
+        // Row 2: Embedded AI Chat (DeepSeek Harness)
         bool dshUpdateAvail = _appsSnap.DshInstalled && _appsSnap.DshLatest is not null &&
                               !string.Equals(_appsSnap.DshVersion, _appsSnap.DshLatest.Version, StringComparison.OrdinalIgnoreCase);
         int currentIncompat = _dshSnap.IncompatibleInstalledCount;
@@ -285,13 +372,13 @@ public sealed partial class MainForm
 
         string dshSub;
         if (!_appsSnap.DshInstalled)
-            dshSub = $"Not installed — auto-downloads latest DeepSeek Harness v{_appsSnap.DshLatest?.Version ?? "latest"}";
+            dshSub = $"Not installed — auto-downloads DeepSeek Harness v{_appsSnap.DshLatest?.Version ?? "latest"}";
         else if (currentIncompat > 0)
-            dshSub = $"Installed v{_appsSnap.DshVersion ?? "?"}  •  {currentIncompat} plugin{(currentIncompat == 1 ? "" : "s")} won't work on this version — click Versions ▾ to downgrade";
+            dshSub = $"Headless with plugins (v{_appsSnap.DshVersion ?? "?"})  •  {currentIncompat} plugin{(currentIncompat == 1 ? "" : "s")} incompatible — switch version in Advanced";
         else if (latestIncompat.Count > 0)
-            dshSub = $"Installed v{_appsSnap.DshVersion ?? "?"}  •  {latestIncompat.Count} plugin{(latestIncompat.Count == 1 ? "" : "s")} may not work on v{_appsSnap.DshLatest!.Version} (downgrade anytime)";
+            dshSub = $"Headless with {_dshSnap.InstalledStarterCount} plugins (v{_appsSnap.DshVersion ?? "?"})  •  {latestIncompat.Count} plugin{(latestIncompat.Count == 1 ? "" : "s")} may not match v{_appsSnap.DshLatest!.Version}";
         else
-            dshSub = $"Installed v{_appsSnap.DshVersion ?? "?"}  •  Bundled CLI & profile '{_dshSnap.ActiveProfile}' ready";
+            dshSub = $"Headless with {_dshSnap.InstalledStarterCount} starter plugins  •  v{_appsSnap.DshVersion ?? "?"}  •  profile '{_dshSnap.ActiveProfile}'";
 
         var rowDsh = new AppleSetupRow
         {
@@ -299,309 +386,588 @@ public sealed partial class MainForm
             Size = new Size(w, rowH),
             Glyph = "❖",
             GlyphColor = AppleTheme.Current.Purple,
-            Title = "DeepSeek Harness Desktop",
+            Title = "Embedded AI Chat (DeepSeek Harness)",
             Subtitle = dshSub,
             BadgeText = !_appsSnap.DshInstalled
                 ? "Missing"
                 : (currentIncompat > 0
                     ? $"{currentIncompat} Compat"
-                    : (dshUpdateAvail ? $"New v{_appsSnap.DshLatest!.Version}" : (_appsSnap.DshRunning ? "Running" : $"v{_appsSnap.DshVersion ?? "OK"}"))),
+                    : (dshRunning ? "Running" : (dshUpdateAvail ? $"New v{_appsSnap.DshLatest!.Version}" : "Ready"))),
             BadgeTone = !_appsSnap.DshInstalled || currentIncompat > 0
                 ? AppleBadgeTone.Orange
-                : (dshUpdateAvail ? AppleBadgeTone.Blue : AppleBadgeTone.Green),
+                : (dshRunning ? AppleBadgeTone.Green : (dshUpdateAvail ? AppleBadgeTone.Blue : AppleBadgeTone.Neutral)),
             ShowBadgeDot = true,
         };
         rowDsh.ConfigureButtons(
-            primaryText: !_appsSnap.DshInstalled ? "Auto-Install" : (dshUpdateAvail ? "Update" : "Restart"),
-            primaryVariant: !_appsSnap.DshInstalled ? AppleButtonVariant.Primary : (dshUpdateAvail ? AppleButtonVariant.Success : AppleButtonVariant.Secondary),
+            primaryText: !_appsSnap.DshInstalled ? "Install" : "Open Chat",
+            primaryVariant: !_appsSnap.DshInstalled || !dshRunning ? AppleButtonVariant.Primary : AppleButtonVariant.Success,
             primaryEnabled: !_isBusy,
-            secondaryText: _appsSnap.DshInstalled ? "Versions ▾" : null,
+            secondaryText: _appsSnap.DshInstalled ? (dshRunning ? "Reload" : (dshUpdateAvail ? "Update" : "Versions ▾")) : null,
             secondaryEnabled: !_isBusy);
         rowDsh.PrimaryClicked += async (_, _) =>
         {
-            if (!_appsSnap.DshInstalled || dshUpdateAvail)
+            if (!_appsSnap.DshInstalled)
                 await InstallOrUpdateDshAsync();
             else
-                await LaunchOrRestartDshDesktopAsync();
+                await LaunchLocalAiStackAsync();
         };
-        rowDsh.SecondaryClicked += async (_, _) => await ShowDshVersionMenuAsync(rowDsh);
+        rowDsh.SecondaryClicked += async (_, _) =>
+        {
+            if (dshRunning)
+                await RestartEmbeddedDshAndReloadChatAsync();
+            else if (dshUpdateAvail)
+                await InstallOrUpdateDshAsync();
+            else
+                await ShowDshVersionMenuAsync(rowDsh);
+        };
         coreCard.Controls.Add(rowDsh);
 
-        // Row 3: Strata <-> DeepSeek Harness Local Bridge
-        var rowBridge = new AppleSetupRow
+        // Row 3: ComfyUI Backend (Headless Image & 3D)
+        string comfyPortLabel = (_comfyHost.CurrentUrl ?? _liveTelemetry.ComfyUiUrl)?.Contains("8188") == true ? ":8188" : ":8000";
+        var rowComfy = new AppleSetupRow
         {
             Location = new Point(0, 4 + rowH * 2),
             Size = new Size(w, rowH),
-            Glyph = "⇄",
-            GlyphColor = AppleTheme.Current.Green,
-            Title = "Strata ↔ DeepSeek Harness Local Bridge",
-            Subtitle = _appsSnap.StrataBridgeConfigured
-                ? $"Wired to {AppInstallerService.StrataLocalBaseUrl} ({_appsSnap.StrataBridgeModelCount} model entries in cordis.patch.yml)"
-                : "Connects DeepSeek Harness directly to Strata's local OpenAI API (127.0.0.1:47831)",
-            BadgeText = _appsSnap.StrataBridgeConfigured ? "Connected" : "Not Wired",
-            BadgeTone = _appsSnap.StrataBridgeConfigured ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
-            ShowBadgeDot = true,
-        };
-        rowBridge.ConfigureButtons(
-            primaryText: _appsSnap.StrataBridgeConfigured ? "Sync Models" : "Connect Now",
-            primaryVariant: _appsSnap.StrataBridgeConfigured ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
-            primaryEnabled: !_isBusy);
-        rowBridge.PrimaryClicked += (_, _) =>
-        {
-            var res = _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-        };
-        coreCard.Controls.Add(rowBridge);
-
-        // Row 4: Starter Pack + DSH Plugin Hub
-        bool allPluginsInstalled = _dshSnap.InstalledStarterCount >= _dshSnap.TotalStarterCount && _dshSnap.TotalStarterCount > 0;
-        var rowPack = new AppleSetupRow
-        {
-            Location = new Point(0, 4 + rowH * 3),
-            Size = new Size(w, rowH),
-            Glyph = "✦",
-            GlyphColor = AppleTheme.Current.Orange,
-            Title = $"DSH Starter Pack ({_dshSnap.TotalStarterCount}) & Live Plugin Hub",
-            Subtitle = "LIME Style UI, Save Token, Context, Ops, Better Sidebar, Free Search, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
-            BadgeText = $"{_dshSnap.InstalledStarterCount} / {_dshSnap.TotalStarterCount} Active",
-            BadgeTone = allPluginsInstalled ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
-            ShowBadgeDot = true,
-        };
-        rowPack.ConfigureButtons(
-            primaryText: allPluginsInstalled ? "Plugin Hub" : "Enable All",
-            primaryVariant: allPluginsInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
-            primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
-            secondaryText: "Manage",
-            secondaryEnabled: !_isBusy);
-        rowPack.PrimaryClicked += async (_, _) =>
-        {
-            if (allPluginsInstalled)
-            {
-                _pluginsSubTabIndex = 1;
-                _mainTabs.SelectedIndex = 1;
-            }
-            else
-            {
-                await InstallAllStarterPluginsAsync();
-            }
-        };
-        rowPack.SecondaryClicked += (_, _) => { _pluginsSubTabIndex = 0; _mainTabs.SelectedIndex = 1; };
-        coreCard.Controls.Add(rowPack);
-
-        // Row 5: MCP Servers & Skills Hub quick overview
-        var rowMcpSkills = new AppleSetupRow
-        {
-            Location = new Point(0, 4 + rowH * 4),
-            Size = new Size(w, rowH),
-            Glyph = "⬡",
-            GlyphColor = AppleTheme.Current.Green,
-            Title = "MCP Servers & Skills Hub",
-            Subtitle = "1-click MCP toggles for Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal + Skills.sh installer & creator",
-            BadgeText = $"{_mcpSnap.ActiveCount} MCP • {_installedSkills.Count} Skills",
-            BadgeTone = (_mcpSnap.ActiveCount > 0 || _installedSkills.Count > 0) ? AppleBadgeTone.Green : AppleBadgeTone.Blue,
-            ShowBadgeDot = true,
-        };
-        rowMcpSkills.ConfigureButtons(
-            primaryText: "MCP Servers",
-            primaryVariant: AppleButtonVariant.Secondary,
-            primaryEnabled: !_isBusy,
-            secondaryText: "Skills Hub",
-            secondaryEnabled: !_isBusy);
-        rowMcpSkills.PrimaryClicked += (_, _) => _mainTabs.SelectedIndex = 3;
-        rowMcpSkills.SecondaryClicked += (_, _) => _mainTabs.SelectedIndex = 2;
-        coreCard.Controls.Add(rowMcpSkills);
-
-        // Row 6: ComfyUI Desktop (Optional Local Image & 3D AI + 1-Click Offline Text-to-3D Pack + DSH Bridge)
-        var comfyBridgePlugin = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
-        bool comfyBridgeActive = comfyBridgePlugin is { IsInstalled: true, IsEnabled: true };
-        bool comfyFull3DReady = _appsSnap.ComfyUiInstalled && _appsSnap.ComfyTextTo3DReady && comfyBridgeActive;
-        string comfyModelStatus = _appsSnap.ComfyTextTo3DReady
-            ? (_appsSnap.ComfyHasTrellis2
-                ? "Offline 3D Ready (FLUX + TRELLIS.2 PBR" + (_appsSnap.ComfyHasHunyuan3D ? " + Hunyuan3D 2.1)" : ")")
-                : "Offline Text-to-3D Ready (FLUX + Hunyuan3D 2.1)")
-            : (_appsSnap.ComfyHasTrellis2
-                ? "TRELLIS.2 PBR ✓  •  Click Setup 3D Pack to add FLUX Schnell"
-                : (_appsSnap.ComfyHasHunyuan3D
-                    ? "Hunyuan3D 2.1 ✓  •  Click Setup 3D Pack to add FLUX Schnell"
-                    : "Click Setup 3D Pack for 100% offline Text-to-3D (zero login)"));
-        var rowComfy = new AppleSetupRow
-        {
-            Location = new Point(0, 4 + rowH * 5),
-            Size = new Size(w, rowH),
             Glyph = "◆",
             GlyphColor = AppleTheme.Current.InfoBlue,
-            Title = "ComfyUI Desktop (Optional • Offline Text-to-3D & Image)",
-            Subtitle = _appsSnap.ComfyUiInstalled
-                ? $"v{_appsSnap.ComfyUiVersion ?? "?"}  •  {comfyModelStatus}  •  Bridge: {(comfyBridgeActive ? "Active" : "Off")}"
-                : $"Optional — 1-click installs ComfyUI + offline Text-to-3D models (FLUX + Hunyuan3D) + autonomous DSH bridge",
-            BadgeText = !_appsSnap.ComfyUiInstalled
-                ? (comfyBridgeActive ? "Bridge Ready" : "Optional")
-                : (comfyFull3DReady ? (_appsSnap.ComfyUiRunning ? "3D Running" : "3D Ready") : (_appsSnap.ComfyUiRunning ? "Running" : $"v{_appsSnap.ComfyUiVersion ?? "OK"}")),
-            BadgeTone = !_appsSnap.ComfyUiInstalled
-                ? (comfyBridgeActive ? AppleBadgeTone.Green : AppleBadgeTone.Neutral)
-                : (comfyFull3DReady ? AppleBadgeTone.Green : AppleBadgeTone.Blue),
-            ShowBadgeDot = _appsSnap.ComfyUiInstalled || comfyBridgeActive,
+            Title = "ComfyUI Backend (Image & 3D)",
+            Subtitle = !comfyInstalled
+                ? "Optional — headless 127.0.0.1:8000 backend for offline FLUX images & Text-to-3D (zero window)"
+                : (comfyStarting
+                    ? "Starting headless ComfyUI on 127.0.0.1:8000 in the background…"
+                    : (comfyRunning
+                        ? $"Headless 127.0.0.1{comfyPortLabel}  •  {(comfyRt.SupportsHeadless ? "Managed silently by LIME Hub" : "Online")}  •  {(_appsSnap.ComfyTextTo3DReady ? "3D Pack Ready" : "Image Ready")}"
+                        : $"Headless 127.0.0.1:8000  •  v{_appsSnap.ComfyUiVersion ?? "installed"}  •  {(_prefs.AutoStartComfyUi ? "Auto-starts with stack" : "Manual start")}")),
+            BadgeText = !comfyInstalled
+                ? "Optional"
+                : (comfyStarting ? "Starting…" : (comfyRunning ? $"Headless {comfyPortLabel}" : "Stopped")),
+            BadgeTone = !comfyInstalled
+                ? AppleBadgeTone.Neutral
+                : (comfyStarting ? AppleBadgeTone.Blue : (comfyRunning ? AppleBadgeTone.Green : AppleBadgeTone.Neutral)),
+            ShowBadgeDot = comfyInstalled,
         };
         rowComfy.ConfigureButtons(
-            primaryText: !_appsSnap.ComfyUiInstalled ? "Install" : (_appsSnap.ComfyUiRunning ? "Restart" : "Launch"),
-            primaryVariant: !_appsSnap.ComfyUiInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Primary,
-            primaryEnabled: !_isBusy,
-            secondaryText: comfyFull3DReady ? "Reinstall" : "Setup 3D Pack",
-            secondaryEnabled: !_isBusy);
+            primaryText: !comfyInstalled ? "Install" : (comfyStarting ? "Starting…" : (comfyRunning ? "Restart" : "Start")),
+            primaryVariant: !comfyInstalled ? AppleButtonVariant.Secondary : (comfyRunning ? AppleButtonVariant.Secondary : AppleButtonVariant.Primary),
+            primaryEnabled: !_isBusy && !comfyStarting,
+            secondaryText: comfyRunning && _comfyHost.IsOwnedByLimeHub ? "Stop" : null,
+            secondaryEnabled: !_isBusy && !comfyStarting);
         rowComfy.PrimaryClicked += async (_, _) =>
         {
-            if (!_appsSnap.ComfyUiInstalled)
+            if (!comfyInstalled)
                 await InstallOrUpdateComfyUiAsync();
             else
                 await LaunchOrRestartComfyUiWithUiAsync();
         };
         rowComfy.SecondaryClicked += async (_, _) =>
         {
-            if (!comfyFull3DReady)
-                await SetupFullOfflineTextTo3DPackAsync();
-            else
-                await InstallOrUpdateComfyUiAsync();
+            if (_isBusy) return;
+            SetBusy(true, "Stopping headless ComfyUI backend…", indeterminate: true);
+            try
+            {
+                await _comfyHost.StopAsync(AppendLog);
+                RefreshAllState(showToast: false, allowAutoSelect: false);
+                _statusBanner.ShowMessage("Stopped headless ComfyUI backend.", AppleBadgeTone.Neutral);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         };
         coreCard.Controls.Add(rowComfy);
 
         scroll.Controls.Add(coreCard);
         y = coreCard.Bottom + 14;
 
-        // 3. Smart Strata Hardware Auto-Optimizer Card
-        var lblOpt = CreateSectionLabel("SMART STRATA HARDWARE AUTO-OPTIMIZER", Math.Max(220, w - 406));
-        lblOpt.Location = new Point(6, y);
-        scroll.Controls.Add(lblOpt);
+        // 5. Collapsible Drawer 1: Advanced Setup, Profiles & Add-ons
+        string activeProf = string.IsNullOrWhiteSpace(_prefs.ActiveSetupProfile) ? "default" : _prefs.ActiveSetupProfile;
+        string activeProfDisplay = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
+            ? "Max Speed"
+            : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase) ? "Default" : activeProf);
 
-        var btnOptimizeNow = new AppleButton
+        var advToggle = CreateCollapsibleSectionToggle(
+            "Advanced Setup, Profiles & Add-ons",
+            $"Profile: {activeProfDisplay}  •  Bridge, Starter Pack ({_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount}), MCP ({_mcpSnap.ActiveCount}), Skills ({_installedSkills.Count}) & 3D Pack",
+            _setupShowAdvanced,
+            w,
+            () =>
+            {
+                _setupShowAdvanced = !_setupShowAdvanced;
+                RebuildActiveMainTab();
+            });
+        advToggle.Location = new Point(0, y);
+        scroll.Controls.Add(advToggle);
+        y = advToggle.Bottom + 10;
+
+        if (_setupShowAdvanced)
         {
-            Text = "⚡ Auto-Optimize for This PC",
-            Variant = AppleButtonVariant.Success,
-            CornerRadius = 7f,
-            FontSizePt = 7.9f,
-            Size = new Size(184, 24),
-            Location = new Point(w - 184, y - 3),
-            Enabled = !_isBusy,
-        };
-        btnOptimizeNow.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
-        scroll.Controls.Add(btnOptimizeNow);
+            // Profile Selector & Creator Card
+            bool isBuiltIn = activeProf.Equals("default", StringComparison.OrdinalIgnoreCase) ||
+                             activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase);
 
-        var btn8GbTurbo = new AppleButton
-        {
-            Text = "🚀 Auto-Optimize for Small Cards",
-            Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 7f,
-            FontSizePt = 7.9f,
-            Size = new Size(210, 24),
-            Location = new Point(btnOptimizeNow.Left - 216, y - 3),
-            Enabled = !_isBusy,
-        };
-        btn8GbTurbo.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
-        scroll.Controls.Add(btn8GbTurbo);
-        y += 24;
+            var profileOptions = new List<(string Value, string Display)>
+            {
+                ("default", "Default"),
+                ("max-speed", "Max Speed"),
+            };
+            foreach (var key in _prefs.AppProfiles.Keys
+                .Where(k => !k.Equals("default", StringComparison.OrdinalIgnoreCase) &&
+                            !k.Equals("max-speed", StringComparison.OrdinalIgnoreCase) &&
+                            !k.Equals("desktop", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+            {
+                profileOptions.Add((key, key));
+            }
 
-        var optCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(w, 168),
-            DrawRowDividers = false,
-        };
-        optCard.Paint += (_, e) =>
-        {
-            var g = e.Graphics;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            var p = AppleTheme.Current;
-
-            using var tf = AppleTheme.MakeFont(9.3f, FontStyle.Bold);
-            using var bf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-            using var mf = AppleTheme.MakeFont(8.1f, FontStyle.Bold);
-
-            TextRenderer.DrawText(g, $"Detected Profile: {_hardware.TierLabel}", tf, new Rectangle(14, 10, w - 28, 20), p.TextPrimary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            TextRenderer.DrawText(g, $"Best Models for Your PC: {_hardware.RecommendedModelsSummary}", bf, new Rectangle(14, 32, w - 28, 18), p.InfoBlue,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            string tuningLine1 = $"• VRAM Reserve: {_hardware.RecommendedVramReserveMib} MiB   • CPU Pool Workers: {_hardware.RecommendedPoolWorkers}   • KV Cache: int8 ({_hardware.RecommendedKvResident:N0} resident / {_hardware.RecommendedMaxContext:N0} max)";
-            string tuningLine2 = $"• PLE Table: {(_hardware.RecommendPleIoRam ? "Locked in RAM (--ple-io ram)" : "Memory-Mapped (safe <32 GB RAM)")}   • Tail Skip Rank: {_hardware.RecommendedTailSkipRank}   • Route Prior: {(_hardware.RecommendRoutePrior ? "ON (1.5)" : "OFF (Full Accuracy)")}";
-            string tuningLine3 = $"• Speed & Reliability: Async Swaps, Adaptive Fetch, KV Grow, Coupled Draft, 4-bit MTP, Loop Recovery, Prevent Sleep, Agent Compaction Cache";
-
-            TextRenderer.DrawText(g, tuningLine1, bf, new Rectangle(14, 58, w - 28, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, tuningLine2, bf, new Rectangle(14, 79, w - 28, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, tuningLine3, bf, new Rectangle(14, 100, w - 28, 18), p.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-            string actionHint = _strataSnap.Models.Count > 0
-                ? $"Applies safely with .bak backups to all {_strataSnap.Models.Count} installed Strata model{(_strataSnap.Models.Count == 1 ? "" : "s")} + pre-saves optimal presets for all 9 catalog families."
-                : "Pre-saves optimal hardware presets for all 9 Strata model families — auto-applies once you download a model in Strata!";
-            TextRenderer.DrawText(g, actionHint, mf, new Rectangle(14, 130, w - 28, 24), p.Green,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        };
-        scroll.Controls.Add(optCard);
-        y = optCard.Bottom + 12;
-
-        // 7. Inline Doctor Diagnostics Results Card (shown after pressing Run Doctor in bottom bar)
-        if (_doctorResults is { Count: > 0 } checks)
-        {
-            int dRowH = 48;
-            var docCard = new AppleCardPanel
+            var profileCard = new AppleCardPanel
             {
                 Location = new Point(0, y),
-                Size = new Size(w, checks.Count * dRowH + 8),
-                DrawRowDividers = true,
-                DividerLeftInset = 14,
+                Size = new Size(w, 60),
+                DrawRowDividers = false,
             };
 
-            int dy = 4;
-            foreach (var item in checks)
+            int rightCursor = w - 14;
+            if (!isBuiltIn)
             {
-                var captured = item;
-                var row = new Panel { Location = new Point(0, dy), Size = new Size(w, dRowH), BackColor = Color.Transparent };
-                int rightLim = w - 14;
-                if (!string.IsNullOrEmpty(item.FixActionId) && !string.IsNullOrEmpty(item.FixButtonLabel))
+                var btnDelProfile = new AppleButton
                 {
-                    var btnFix = new AppleButton
-                    {
-                        Text = item.FixButtonLabel,
-                        Variant = item.Severity == DoctorSeverity.Error ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
-                        CornerRadius = 7f,
-                        FontSizePt = 7.7f,
-                        Size = new Size(116, 26),
-                        Location = new Point(w - 130, 11),
-                        Enabled = !_isBusy,
-                    };
-                    btnFix.Click += async (_, _) => await ExecuteDoctorFixAsync(captured.FixActionId!);
-                    row.Controls.Add(btnFix);
-                    rightLim = btnFix.Left - 10;
-                }
+                    Text = "✕",
+                    Variant = AppleButtonVariant.Danger,
+                    CornerRadius = 8f,
+                    FontSizePt = 8.4f,
+                    Size = new Size(30, 28),
+                    Location = new Point(rightCursor - 30, 16),
+                    Enabled = !_isBusy,
+                };
+                btnDelProfile.Click += (_, _) => DeleteCustomSetupProfile(activeProf);
+                profileCard.Controls.Add(btnDelProfile);
+                rightCursor = btnDelProfile.Left - 6;
+            }
 
-                row.Paint += (_, pe) =>
+            var btnNewSetupProfile = new AppleButton
+            {
+                Text = "+ New Profile",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 8.5f,
+                FontSizePt = 8.0f,
+                Size = new Size(106, 28),
+                Location = new Point(rightCursor - 106, 16),
+                Enabled = !_isBusy,
+            };
+            btnNewSetupProfile.Click += (_, _) => OpenCreateCustomSetupProfileDialog();
+            profileCard.Controls.Add(btnNewSetupProfile);
+            rightCursor = btnNewSetupProfile.Left - 8;
+
+            var pillSetupProfile = new AppleOptionPill
+            {
+                LabelPrefix = "Profile",
+                SelectedValue = activeProf,
+                Options = profileOptions.ToArray(),
+                Enabled = !_isBusy,
+            };
+            pillSetupProfile.Location = new Point(rightCursor - pillSetupProfile.Width, 17);
+            pillSetupProfile.ValueSelected += async (_, val) =>
+            {
+                if (val.Equals(activeProf, StringComparison.OrdinalIgnoreCase)) return;
+                await SwitchSetupProfileByKeyAsync(val);
+            };
+            profileCard.Controls.Add(pillSetupProfile);
+
+            profileCard.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var p = AppleTheme.Current;
+                int maxW = Math.Max(140, pillSetupProfile.Left - 24);
+                using var tf = AppleTheme.MakeFont(9.4f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
+                TextRenderer.DrawText(g, "Profile", tf, new Rectangle(16, 9, maxW, 20), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                string desc = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
+                    ? "Max Speed — Strata Max Speed, DSH Minimal context & speed-safe plugins only."
+                    : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase)
+                        ? "Default — All shipped plugins + DSH Standard mode & saved Strata settings."
+                        : $"Custom profile '{activeProf}' — stores its own Strata tweaks, plugins & DSH context.");
+                TextRenderer.DrawText(g, desc, sf, new Rectangle(16, 31, maxW, 18), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            scroll.Controls.Add(profileCard);
+            y = profileCard.Bottom + 10;
+
+            // Safety disclaimer for community content
+            var safety = CreateSafetyLabel();
+            safety.Location = new Point(2, y);
+            safety.Size = new Size(w - 4, 17);
+            scroll.Controls.Add(safety);
+            y += 22;
+
+            // Add-ons, Bridge & Runtime Tools Card
+            var advCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(w, rowH * 5 + 8),
+                DrawRowDividers = true,
+                DividerLeftInset = 58,
+            };
+
+            // Adv Row 1: Strata <-> DeepSeek Harness Local Bridge
+            var rowBridge = new AppleSetupRow
+            {
+                Location = new Point(0, 4),
+                Size = new Size(w, rowH),
+                Glyph = "⇄",
+                GlyphColor = AppleTheme.Current.Green,
+                Title = "Strata ↔ DeepSeek Harness Local Bridge",
+                Subtitle = _appsSnap.StrataBridgeConfigured
+                    ? $"Wired to {AppInstallerService.StrataLocalBaseUrl} ({_appsSnap.StrataBridgeModelCount} model entries in cordis.patch.yml)"
+                    : "Connects DeepSeek Harness directly to Strata's local OpenAI API (127.0.0.1:47831)",
+                BadgeText = _appsSnap.StrataBridgeConfigured ? "Connected" : "Not Wired",
+                BadgeTone = _appsSnap.StrataBridgeConfigured ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
+                ShowBadgeDot = true,
+            };
+            rowBridge.ConfigureButtons(
+                primaryText: _appsSnap.StrataBridgeConfigured ? "Sync Models" : "Connect Now",
+                primaryVariant: _appsSnap.StrataBridgeConfigured ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
+                primaryEnabled: !_isBusy);
+            rowBridge.PrimaryClicked += (_, _) =>
+            {
+                var res = _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
+                RefreshAllState(showToast: false, allowAutoSelect: false);
+                _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+            };
+            advCard.Controls.Add(rowBridge);
+
+            // Adv Row 2: Starter Pack + DSH Plugin Hub
+            bool allPluginsInstalled = _dshSnap.InstalledStarterCount >= _dshSnap.TotalStarterCount && _dshSnap.TotalStarterCount > 0;
+            var rowPack = new AppleSetupRow
+            {
+                Location = new Point(0, 4 + rowH),
+                Size = new Size(w, rowH),
+                Glyph = "✦",
+                GlyphColor = AppleTheme.Current.Orange,
+                Title = $"DSH Starter Pack ({_dshSnap.TotalStarterCount}) & Live Plugin Hub",
+                Subtitle = "LIME Style UI, Save Token, Context, Ops, Better Sidebar, Free Search, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
+                BadgeText = $"{_dshSnap.InstalledStarterCount} / {_dshSnap.TotalStarterCount} Active",
+                BadgeTone = allPluginsInstalled ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
+                ShowBadgeDot = true,
+            };
+            rowPack.ConfigureButtons(
+                primaryText: allPluginsInstalled ? "Plugin Hub" : "Enable All",
+                primaryVariant: allPluginsInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
+                primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
+                secondaryText: "Manage",
+                secondaryEnabled: !_isBusy);
+            rowPack.PrimaryClicked += async (_, _) =>
+            {
+                if (allPluginsInstalled)
+                {
+                    _pluginsSubTabIndex = 1;
+                    _mainTabs.SelectedIndex = 1;
+                }
+                else
+                {
+                    await InstallAllStarterPluginsAsync();
+                }
+            };
+            rowPack.SecondaryClicked += (_, _) => { _pluginsSubTabIndex = 0; _mainTabs.SelectedIndex = 1; };
+            advCard.Controls.Add(rowPack);
+
+            // Adv Row 3: MCP Servers & Skills Hub
+            var rowMcpSkills = new AppleSetupRow
+            {
+                Location = new Point(0, 4 + rowH * 2),
+                Size = new Size(w, rowH),
+                Glyph = "⬡",
+                GlyphColor = AppleTheme.Current.Green,
+                Title = "MCP Servers & Skills Hub",
+                Subtitle = "1-click MCP toggles for Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal + Skills.sh installer & creator",
+                BadgeText = $"{_mcpSnap.ActiveCount} MCP • {_installedSkills.Count} Skills",
+                BadgeTone = (_mcpSnap.ActiveCount > 0 || _installedSkills.Count > 0) ? AppleBadgeTone.Green : AppleBadgeTone.Blue,
+                ShowBadgeDot = true,
+            };
+            rowMcpSkills.ConfigureButtons(
+                primaryText: "MCP Servers",
+                primaryVariant: AppleButtonVariant.Secondary,
+                primaryEnabled: !_isBusy,
+                secondaryText: "Skills Hub",
+                secondaryEnabled: !_isBusy);
+            rowMcpSkills.PrimaryClicked += (_, _) => _mainTabs.SelectedIndex = 3;
+            rowMcpSkills.SecondaryClicked += (_, _) => _mainTabs.SelectedIndex = 2;
+            advCard.Controls.Add(rowMcpSkills);
+
+            // Adv Row 4: ComfyUI Offline 3D Pack (FLUX + Hunyuan3D / TRELLIS.2 PBR + DSH Bridge)
+            var comfyBridgePlugin = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
+            bool comfyBridgeActive = comfyBridgePlugin is { IsInstalled: true, IsEnabled: true };
+            bool comfyFull3DReady = comfyInstalled && _appsSnap.ComfyTextTo3DReady && comfyBridgeActive;
+            string comfyModelStatus = _appsSnap.ComfyTextTo3DReady
+                ? (_appsSnap.ComfyHasTrellis2
+                    ? "Offline 3D Ready (FLUX + TRELLIS.2 PBR" + (_appsSnap.ComfyHasHunyuan3D ? " + Hunyuan3D 2.1)" : ")")
+                    : "Offline Text-to-3D Ready (FLUX + Hunyuan3D 2.1)")
+                : (_appsSnap.ComfyHasTrellis2
+                    ? "TRELLIS.2 PBR ✓  •  Click Setup 3D Pack to add FLUX Schnell"
+                    : (_appsSnap.ComfyHasHunyuan3D
+                        ? "Hunyuan3D 2.1 ✓  •  Click Setup 3D Pack to add FLUX Schnell"
+                        : "Click Setup 3D Pack for 100% offline Text-to-3D (zero login)"));
+
+            var rowComfyPack = new AppleSetupRow
+            {
+                Location = new Point(0, 4 + rowH * 3),
+                Size = new Size(w, rowH),
+                Glyph = "🧊",
+                GlyphColor = AppleTheme.Current.InfoBlue,
+                Title = "ComfyUI 3D Pack & Autonomous Bridge",
+                Subtitle = $"{comfyModelStatus}  •  DSH Bridge: {(comfyBridgeActive ? "Active" : "Off")}",
+                BadgeText = comfyFull3DReady ? "3D Ready" : (comfyBridgeActive ? "Bridge Ready" : "Optional"),
+                BadgeTone = comfyFull3DReady ? AppleBadgeTone.Green : (comfyBridgeActive ? AppleBadgeTone.Blue : AppleBadgeTone.Neutral),
+                ShowBadgeDot = comfyFull3DReady || comfyBridgeActive,
+            };
+            rowComfyPack.ConfigureButtons(
+                primaryText: comfyFull3DReady ? "Reinstall" : "Setup 3D Pack",
+                primaryVariant: comfyFull3DReady ? AppleButtonVariant.Secondary : AppleButtonVariant.Success,
+                primaryEnabled: !_isBusy,
+                secondaryText: _appsSnap.ComfyHasTrellis2 ? (comfyBridgeActive ? null : "Bridge") : "TRELLIS.2",
+                secondaryEnabled: !_isBusy);
+            rowComfyPack.PrimaryClicked += async (_, _) =>
+            {
+                if (!comfyFull3DReady)
+                    await SetupFullOfflineTextTo3DPackAsync();
+                else
+                    await InstallOrUpdateComfyUiAsync();
+            };
+            rowComfyPack.SecondaryClicked += async (_, _) =>
+            {
+                if (_appsSnap.ComfyHasTrellis2 && !comfyBridgeActive)
+                    await InstallComfyUiBridgePluginAsync();
+                else
+                    await InstallTrellis2WithUiAsync();
+            };
+            advCard.Controls.Add(rowComfyPack);
+
+            // Adv Row 5: Runtime Versions & Reinstall (Strata / DeepSeek Harness)
+            var rowRuntimes = new AppleSetupRow
+            {
+                Location = new Point(0, 4 + rowH * 4),
+                Size = new Size(w, rowH),
+                Glyph = "⚙",
+                GlyphColor = AppleTheme.Current.Purple,
+                Title = "Runtime Versions & Reinstall",
+                Subtitle = $"Strata v{_appsSnap.StrataVersion ?? "—"}  •  DeepSeek Harness v{_appsSnap.DshVersion ?? "—"}  •  Downgrade, switch DSH builds, or reinstall Strata",
+                BadgeText = (strataUpdateAvail || dshUpdateAvail) ? "Update Ready" : "Up to Date",
+                BadgeTone = (strataUpdateAvail || dshUpdateAvail) ? AppleBadgeTone.Blue : AppleBadgeTone.Green,
+                ShowBadgeDot = strataUpdateAvail || dshUpdateAvail,
+            };
+            rowRuntimes.ConfigureButtons(
+                primaryText: _appsSnap.DshInstalled ? "Versions ▾" : "Install DSH",
+                primaryVariant: AppleButtonVariant.Secondary,
+                primaryEnabled: !_isBusy,
+                secondaryText: strataUpdateAvail ? "Update" : "Reinstall",
+                secondaryEnabled: !_isBusy);
+            rowRuntimes.PrimaryClicked += async (_, _) =>
+            {
+                if (_appsSnap.DshInstalled)
+                    await ShowDshVersionMenuAsync(rowRuntimes);
+                else
+                    await InstallOrUpdateDshAsync();
+            };
+            rowRuntimes.SecondaryClicked += async (_, _) => await InstallOrUpdateStrataAsync();
+            advCard.Controls.Add(rowRuntimes);
+
+            scroll.Controls.Add(advCard);
+            y = advCard.Bottom + 12;
+        }
+
+        // 6. Collapsible Drawer 2: Hardware Auto-Optimizer & Stack Doctor
+        string optSub = _doctorResults is { Count: > 0 } docChecks
+            ? $"Detected: {_hardware.TierLabel}  •  Stack Doctor: {docChecks.Count(x => x.Severity != DoctorSeverity.Ok)} issue(s) across {docChecks.Count} checks"
+            : $"Detected: {_hardware.TierLabel}  •  1-click GPU tuning presets & Stack Doctor diagnostics";
+
+        var optToggle = CreateCollapsibleSectionToggle(
+            "Hardware Auto-Optimizer & Stack Doctor",
+            optSub,
+            _setupShowOptimizer,
+            w,
+            () =>
+            {
+                _setupShowOptimizer = !_setupShowOptimizer;
+                RebuildActiveMainTab();
+            });
+        optToggle.Location = new Point(0, y);
+        scroll.Controls.Add(optToggle);
+        y = optToggle.Bottom + 10;
+
+        if (_setupShowOptimizer)
+        {
+            var lblOpt = CreateSectionLabel("SMART STRATA HARDWARE AUTO-OPTIMIZER", Math.Max(180, w - 406));
+            lblOpt.Location = new Point(6, y);
+            scroll.Controls.Add(lblOpt);
+
+            var btnOptimizeNow = new AppleButton
+            {
+                Text = "⚡ Auto-Optimize for This PC",
+                Variant = AppleButtonVariant.Success,
+                CornerRadius = 7f,
+                FontSizePt = 7.9f,
+                Size = new Size(184, 24),
+                Location = new Point(w - 184, y - 3),
+                Enabled = !_isBusy,
+            };
+            btnOptimizeNow.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
+            scroll.Controls.Add(btnOptimizeNow);
+
+            var btn8GbTurbo = new AppleButton
+            {
+                Text = "🚀 Auto-Optimize for Small Cards",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 7f,
+                FontSizePt = 7.9f,
+                Size = new Size(210, 24),
+                Location = new Point(btnOptimizeNow.Left - 216, y - 3),
+                Enabled = !_isBusy,
+            };
+            btn8GbTurbo.Click += async (_, _) => await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
+            scroll.Controls.Add(btn8GbTurbo);
+            y += 24;
+
+            var optCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(w, 168),
+                DrawRowDividers = false,
+            };
+            optCard.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var p = AppleTheme.Current;
+
+                using var tf = AppleTheme.MakeFont(9.3f, FontStyle.Bold);
+                using var bf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+                using var mf = AppleTheme.MakeFont(8.1f, FontStyle.Bold);
+
+                TextRenderer.DrawText(g, $"Detected Profile: {_hardware.TierLabel}", tf, new Rectangle(14, 10, w - 28, 20), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                TextRenderer.DrawText(g, $"Best Models for Your PC: {_hardware.RecommendedModelsSummary}", bf, new Rectangle(14, 32, w - 28, 18), p.InfoBlue,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                string tuningLine1 = $"• VRAM Reserve: {_hardware.RecommendedVramReserveMib} MiB   • CPU Pool Workers: {_hardware.RecommendedPoolWorkers}   • KV Cache: int8 ({_hardware.RecommendedKvResident:N0} resident / {_hardware.RecommendedMaxContext:N0} max)";
+                string tuningLine2 = $"• PLE Table: {(_hardware.RecommendPleIoRam ? "Locked in RAM (--ple-io ram)" : "Memory-Mapped (safe <32 GB RAM)")}   • Tail Skip Rank: {_hardware.RecommendedTailSkipRank}   • Route Prior: {(_hardware.RecommendRoutePrior ? "ON (1.5)" : "OFF (Full Accuracy)")}";
+                string tuningLine3 = $"• Speed & Reliability: Async Swaps, Adaptive Fetch, KV Grow, Coupled Draft, 4-bit MTP, Loop Recovery, Prevent Sleep, Agent Compaction Cache";
+
+                TextRenderer.DrawText(g, tuningLine1, bf, new Rectangle(14, 58, w - 28, 18), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, tuningLine2, bf, new Rectangle(14, 79, w - 28, 18), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, tuningLine3, bf, new Rectangle(14, 100, w - 28, 18), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                string actionHint = _strataSnap.Models.Count > 0
+                    ? $"Applies safely with .bak backups to all {_strataSnap.Models.Count} installed Strata model{(_strataSnap.Models.Count == 1 ? "" : "s")} + pre-saves optimal presets for all 9 catalog families."
+                    : "Pre-saves optimal hardware presets for all 9 Strata model families — auto-applies once you download a model in Strata!";
+                TextRenderer.DrawText(g, actionHint, mf, new Rectangle(14, 130, w - 28, 24), p.Green,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            scroll.Controls.Add(optCard);
+            y = optCard.Bottom + 12;
+
+            // Stack Doctor Diagnostics Header + Results
+            var lblDoc = CreateSectionLabel("STACK DOCTOR DIAGNOSTICS", Math.Max(180, w - 150));
+            lblDoc.Location = new Point(6, y);
+            scroll.Controls.Add(lblDoc);
+
+            var btnRunDoc = new AppleButton
+            {
+                Text = "🩺 Run Stack Doctor",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 7f,
+                FontSizePt = 7.9f,
+                Size = new Size(138, 24),
+                Location = new Point(w - 138, y - 3),
+                Enabled = !_isBusy,
+            };
+            btnRunDoc.Click += async (_, _) => await RunDoctorCheckAsync();
+            scroll.Controls.Add(btnRunDoc);
+            y += 24;
+
+            if (_doctorResults is { Count: > 0 } checks)
+            {
+                int dRowH = 48;
+                var docCard = new AppleCardPanel
+                {
+                    Location = new Point(0, y),
+                    Size = new Size(w, checks.Count * dRowH + 8),
+                    DrawRowDividers = true,
+                    DividerLeftInset = 14,
+                };
+
+                int dy = 4;
+                foreach (var item in checks)
+                {
+                    var captured = item;
+                    var row = new Panel { Location = new Point(0, dy), Size = new Size(w, dRowH), BackColor = Color.Transparent };
+                    int rightLim = w - 14;
+                    if (!string.IsNullOrEmpty(item.FixActionId) && !string.IsNullOrEmpty(item.FixButtonLabel))
+                    {
+                        var btnFix = new AppleButton
+                        {
+                            Text = item.FixButtonLabel,
+                            Variant = item.Severity == DoctorSeverity.Error ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
+                            CornerRadius = 7f,
+                            FontSizePt = 7.7f,
+                            Size = new Size(116, 26),
+                            Location = new Point(w - 130, 11),
+                            Enabled = !_isBusy,
+                        };
+                        btnFix.Click += async (_, _) => await ExecuteDoctorFixAsync(captured.FixActionId!);
+                        row.Controls.Add(btnFix);
+                        rightLim = btnFix.Left - 10;
+                    }
+
+                    row.Paint += (_, pe) =>
+                    {
+                        var g = pe.Graphics;
+                        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                        var pal = AppleTheme.Current;
+                        var (icon, col) = captured.Severity switch
+                        {
+                            DoctorSeverity.Ok => (VectorIconKind.CheckCircle, pal.Green),
+                            DoctorSeverity.Warning => (VectorIconKind.AlertTriangle, pal.Orange),
+                            _ => (VectorIconKind.AlertTriangle, pal.Red),
+                        };
+                        VectorIcons.Draw(g, icon, new RectangleF(14, 16, 16, 16), col, 1.65f);
+                        using var tf = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
+                        using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
+                        int tw = Math.Max(80, rightLim - 40);
+                        TextRenderer.DrawText(g, captured.Title, tf, new Rectangle(38, 6, tw, 18), pal.TextPrimary,
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, captured.Detail, sf, new Rectangle(38, 25, tw, 16), pal.TextSecondary,
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    };
+
+                    docCard.Controls.Add(row);
+                    dy += dRowH;
+                }
+                scroll.Controls.Add(docCard);
+            }
+            else
+            {
+                var docHintCard = new AppleCardPanel
+                {
+                    Location = new Point(0, y),
+                    Size = new Size(w, 46),
+                    DrawRowDividers = false,
+                };
+                docHintCard.Paint += (_, pe) =>
                 {
                     var g = pe.Graphics;
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    var pal = AppleTheme.Current;
-                    var (icon, col) = captured.Severity switch
-                    {
-                        DoctorSeverity.Ok => (VectorIconKind.CheckCircle, pal.Green),
-                        DoctorSeverity.Warning => (VectorIconKind.AlertTriangle, pal.Orange),
-                        _ => (VectorIconKind.AlertTriangle, pal.Red),
-                    };
-                    VectorIcons.Draw(g, icon, new RectangleF(14, 16, 16, 16), col, 1.65f);
-                    using var tf = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
-                    using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
-                    int tw = Math.Max(80, rightLim - 40);
-                    TextRenderer.DrawText(g, captured.Title, tf, new Rectangle(38, 6, tw, 18), pal.TextPrimary,
-                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, captured.Detail, sf, new Rectangle(38, 25, tw, 16), pal.TextSecondary,
+                    using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+                    TextRenderer.DrawText(g, "Click 'Run Stack Doctor' to verify Strata, DSH bridge, plugins, MCP runtimes, and backup hygiene.",
+                        sf, new Rectangle(16, 0, w - 32, 46), AppleTheme.Current.TextSecondary,
                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 };
-
-                docCard.Controls.Add(row);
-                dy += dRowH;
+                scroll.Controls.Add(docHintCard);
             }
-            scroll.Controls.Add(docCard);
         }
 
         _contentHost.Controls.Add(scroll);
@@ -621,6 +987,7 @@ public sealed partial class MainForm
         try
         {
             _doctorResults = await LimeDoctorService.RunDiagnosticsAsync(_appsSnap, _dshSnap, _mcpSnap, _strataSnap);
+            _setupShowOptimizer = true;
             int issues = _doctorResults.Count(x => x.Severity != DoctorSeverity.Ok);
             RebuildActiveMainTab();
             _statusBanner.ShowMessage(
@@ -808,10 +1175,29 @@ public sealed partial class MainForm
     private async Task LaunchOrRestartComfyUiWithUiAsync()
     {
         if (_isBusy) return;
-        SetBusy(true, "Launching ComfyUI Desktop…", indeterminate: true);
+        var runtime = ComfyUiHostService.ResolveRuntime();
+        bool useHeadless = runtime.SupportsHeadless;
+        bool alreadyRunning = _comfyHost.IsRunning || _liveTelemetry.ComfyUiOnline;
+
+        SetBusy(true,
+            useHeadless
+                ? (alreadyRunning ? "Restarting headless ComfyUI backend…" : "Starting headless ComfyUI backend (127.0.0.1:8000)…")
+                : "Launching ComfyUI Desktop…",
+            indeterminate: true);
         try
         {
-            var res = await _appInstaller.LaunchOrRestartComfyUiAsync(_appsSnap);
+            OperationResult res;
+            if (useHeadless)
+            {
+                res = alreadyRunning
+                    ? await _comfyHost.RestartAsync(AppendLog)
+                    : await _comfyHost.EnsureStartedAsync(AppendLog);
+            }
+            else
+            {
+                res = await _appInstaller.LaunchOrRestartComfyUiAsync(_appsSnap);
+            }
+
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -993,8 +1379,11 @@ public sealed partial class MainForm
                 }
             }
 
-            UpdateProgressSafe(95f, "Restarting ComfyUI Desktop to load TRELLIS.2 PBR nodes…");
-            await _appInstaller.LaunchOrRestartComfyUiAsync(_appsSnap);
+            UpdateProgressSafe(95f, "Restarting ComfyUI backend to load TRELLIS.2 PBR nodes…");
+            if (ComfyUiHostService.ResolveRuntime().SupportsHeadless)
+                await _comfyHost.RestartAsync(AppendLog);
+            else
+                await _appInstaller.LaunchOrRestartComfyUiAsync(_appsSnap);
 
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage("TRELLIS.2 (4B Full PBR) is live! DSH will now generate 2048px PBR-textured 3D models automatically.", AppleBadgeTone.Green);

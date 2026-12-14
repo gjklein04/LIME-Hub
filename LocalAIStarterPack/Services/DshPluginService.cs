@@ -223,7 +223,9 @@ public sealed class DshPluginService
                 foreach (var dir in Directory.GetDirectories(profilesRoot))
                 {
                     var name = Path.GetFileName(dir);
-                    if (name.Equals("node_modules", StringComparison.OrdinalIgnoreCase) || name.StartsWith('.'))
+                    if (name.Equals("node_modules", StringComparison.OrdinalIgnoreCase) ||
+                        name.StartsWith('.') ||
+                        DshHostService.IsInternalEmbeddedProfile(name))
                         continue;
                     if (File.Exists(Path.Combine(dir, "package.json")))
                         foundProfiles.Add(name);

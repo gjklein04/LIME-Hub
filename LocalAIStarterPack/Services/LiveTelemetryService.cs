@@ -21,6 +21,9 @@ public sealed class LiveTelemetrySnapshot
     public int StrataApiLatencyMs { get; set; }
     public string? StrataApiModelId { get; set; }
 
+    public bool ComfyUiOnline { get; set; }
+    public string? ComfyUiUrl { get; set; }
+
     public DateTime CapturedAt { get; set; } = DateTime.Now;
 }
 
@@ -44,6 +47,7 @@ public sealed class VramFitEstimate
 public sealed class LiveTelemetryService
 {
     private static readonly HttpClient LocalHttp = new() { Timeout = TimeSpan.FromMilliseconds(900) };
+    private static readonly HttpClient ComfyProbeHttp = new() { Timeout = TimeSpan.FromMilliseconds(600) };
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
     private struct MEMORYSTATUSEX
@@ -84,7 +88,10 @@ public sealed class LiveTelemetryService
         // 3. Loopback Strata API check (127.0.0.1:47831/v1/models — purely local!)
         var apiTask = ProbeStrataApiAsync(snap, ct);
 
-        await Task.WhenAll(gpuTask, apiTask);
+        // 4. Loopback ComfyUI check (127.0.0.1:8000 then 8188 /system_stats — purely local!)
+        var comfyTask = ProbeComfyUiAsync(snap, ct);
+
+        await Task.WhenAll(gpuTask, apiTask, comfyTask);
         snap.CapturedAt = DateTime.Now;
         return snap;
     }
@@ -141,6 +148,25 @@ public sealed class LiveTelemetryService
             }
         }
         catch { /* Strata API closed */ }
+    }
+
+    private static async Task ProbeComfyUiAsync(LiveTelemetrySnapshot snap, CancellationToken ct)
+    {
+        string[] bases = [ComfyUiHostService.BaseUrl, "http://127.0.0.1:8188"];
+        foreach (var baseUrl in bases)
+        {
+            try
+            {
+                using var resp = await ComfyProbeHttp.GetAsync($"{baseUrl}/system_stats", ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    snap.ComfyUiOnline = true;
+                    snap.ComfyUiUrl = baseUrl;
+                    return;
+                }
+            }
+            catch { /* ComfyUI port not listening */ }
+        }
     }
 
     /// <summary>

@@ -9,15 +9,77 @@ namespace LocalAIStarterPack;
 public sealed partial class MainForm
 {
     private ScrollableContentPanel? _strataTabScroll;
+    private bool _strataShowAdvancedTweaks;
 
-    // ==================== TAB 4: COMPLETE STRATA DESKTOP TWEAKS v3.0 ====================
+    // Display order for the expanded Strata sub-tab bar (maps UI index -> internal _strataSubTabIndex)
+    private static readonly int[] StrataSubTabOrder = [4, 0, 1, 2, 3];
+
+    // ==================== TAB 4: MODELS & STRATA ENGINE TWEAKS ====================
     private void BuildStrataTweakerTab()
     {
         int y = 0;
+        bool showAdvanced = _strataShowAdvancedTweaks || _strataSubTabIndex != 4;
 
+        if (!showAdvanced)
+        {
+            // Minimal, dummy-proof Models view: clean header + subtle Advanced Engine Tweaks toggle
+            var activeInst = _strataNativeState?.ActiveReadyInstance;
+            bool hostOnline = _strataNativeState?.HostReachable == true || _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline;
+            string simpleSub = activeInst is not null
+                ? $"Active: {activeInst.Label}  •  Strata headless engine online (127.0.0.1:47831)"
+                : (hostOnline
+                    ? "Strata headless engine online  •  Start an installed model or download a new one below"
+                    : "Download, start, and manage local AI models on Strata");
+
+            var btnAdvanced = new AppleButton
+            {
+                Text = "⚙ Advanced Engine Tweaks ▸",
+                Variant = AppleButtonVariant.Subtle,
+                CornerRadius = 8f,
+                FontSizePt = 8.0f,
+                Size = new Size(188, 30),
+                Location = new Point(CardWidth - 188, 12),
+                Enabled = !_isBusy,
+            };
+            btnAdvanced.Click += (_, _) =>
+            {
+                _strataShowAdvancedTweaks = true;
+                RebuildActiveMainTab();
+            };
+
+            var simpleHeader = new StudioPageHeaderControl
+            {
+                Location = new Point(0, y),
+                Size = new Size(Math.Max(180, btnAdvanced.Left - 12), 56),
+                Title = LocalizationService.T("header.models", "Models"),
+                Subtitle = simpleSub,
+            };
+            _contentHost.Controls.Add(simpleHeader);
+            _contentHost.Controls.Add(btnAdvanced);
+            y += 62;
+
+            _strataTabScroll = new ScrollableContentPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(CardWidth, Math.Max(140, _contentHost.Height - y)),
+                AutoScroll = true,
+                BackColor = AppleTheme.Current.CanvasBackground,
+            };
+            _contentHost.Controls.Add(_strataTabScroll);
+
+            RebuildStrataSubTabContent();
+            return;
+        }
+
+        // Expanded Advanced Engine Tweaks mode: full model switcher, hero benchmark strip, and 5-tab bar
         var model = _activeModel;
         string headerTitle, headerSub;
-        if (model is null)
+        if (_strataSubTabIndex == 4)
+        {
+            headerTitle = LocalizationService.T("header.models", "Models");
+            headerSub = "Models, engine tweaks, ESP, loop adapters & full Strata model presets";
+        }
+        else if (model is null)
         {
             headerTitle = "Strata Tweaks";
             headerSub = "Open All Models sub-tab to pre-configure any Strata model";
@@ -37,7 +99,7 @@ public sealed partial class MainForm
 
         string badgeText;
         AppleBadgeTone badgeTone;
-        if (model is { IsVirtualCatalogProfile: true })
+        if (model is { IsVirtualCatalogProfile: true } && _strataSubTabIndex != 4)
         {
             badgeText = "Catalog Preset";
             badgeTone = AppleBadgeTone.Orange;
@@ -52,16 +114,33 @@ public sealed partial class MainForm
             badgeText = "Other Loaded";
             badgeTone = AppleBadgeTone.Blue;
         }
-        else if (_strataSnap.IsDesktopRunning)
+        else if (_strataSnap.IsDesktopRunning || _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline)
         {
-            badgeText = "Strata Open";
+            badgeText = "Strata Online";
             badgeTone = AppleBadgeTone.Green;
         }
         else
         {
-            badgeText = "Strata Closed";
+            badgeText = "Strata Stopped";
             badgeTone = AppleBadgeTone.Neutral;
         }
+
+        var btnCollapseTweaks = new AppleButton
+        {
+            Text = "⚙ Tweaks ▾",
+            Variant = AppleButtonVariant.Subtle,
+            CornerRadius = 8f,
+            FontSizePt = 7.9f,
+            Size = new Size(92, 28),
+            Location = new Point(CardWidth - 92, 13),
+            Enabled = !_isBusy,
+        };
+        btnCollapseTweaks.Click += (_, _) =>
+        {
+            _strataShowAdvancedTweaks = false;
+            _strataSubTabIndex = 4;
+            RebuildActiveMainTab();
+        };
 
         var badge = new AppleBadge
         {
@@ -69,7 +148,7 @@ public sealed partial class MainForm
             Tone = badgeTone,
             ShowDot = true,
         };
-        badge.Location = new Point(CardWidth - badge.Width, 16);
+        badge.Location = new Point(btnCollapseTweaks.Left - badge.Width - 8, 16);
 
         var btnSwitch = new AppleButton
         {
@@ -83,17 +162,18 @@ public sealed partial class MainForm
         btnSwitch.Location = new Point(badge.Left - btnSwitch.Width - 8, 13);
         btnSwitch.Click += (_, _) => ShowStrataModelSwitcherMenu(btnSwitch);
 
-        // 1. VODKA-style Spacious Page Header (sized strictly left of right-side controls so buttons are never occluded)
+        // 1. Page Header (sized strictly left of right-side controls so buttons are never occluded)
         var pageHeader = new StudioPageHeaderControl
         {
             Location = new Point(0, y),
-            Size = new Size(Math.Max(180, btnSwitch.Left - 12), 56),
+            Size = new Size(Math.Max(160, btnSwitch.Left - 12), 56),
             Title = headerTitle,
             Subtitle = headerSub,
         };
         _contentHost.Controls.Add(pageHeader);
         _contentHost.Controls.Add(btnSwitch);
         _contentHost.Controls.Add(badge);
+        _contentHost.Controls.Add(btnCollapseTweaks);
         y += 60;
 
         // 2. Hero 3-Column Metric Strip (click Speed Benchmark cell to run 10s live Speed Test!)
@@ -112,17 +192,21 @@ public sealed partial class MainForm
         _contentHost.Controls.Add(_strataHeroMetrics);
         y = _strataHeroMetrics.Bottom + 12;
 
-        // 3. Strata Sub-Tab Segmented Switcher
+        // 3. Full Strata Sub-Tab Segmented Switcher (Models first, then all engine tweak tabs)
+        int selectedUiIndex = Array.IndexOf(StrataSubTabOrder, Math.Clamp(_strataSubTabIndex, 0, 4));
+        if (selectedUiIndex < 0) selectedUiIndex = 0;
+
         var subTabs = new AppleSegmentedControl
         {
             Location = new Point(0, y),
             Size = new Size(CardWidth, 32),
-            Items = ["⚡ Speed", "✦ ESP & Loop", "⚙ Hidden", "❖ All Models", "↓ Downloads & Run"],
-            SelectedIndex = Math.Clamp(_strataSubTabIndex, 0, 4),
+            Items = ["↓ Models", "⚡ Speed & Config", "✦ ESP & Loop", "⚙ Hidden Options", "❖ All Models"],
+            SelectedIndex = selectedUiIndex,
         };
         subTabs.SelectedIndexChanged += (_, _) =>
         {
-            _strataSubTabIndex = subTabs.SelectedIndex;
+            int idx = Math.Clamp(subTabs.SelectedIndex, 0, StrataSubTabOrder.Length - 1);
+            _strataSubTabIndex = StrataSubTabOrder[idx];
             RebuildActiveMainTab();
             if (_strataSubTabIndex == 4)
                 _ = RefreshStrataNativeStateAsync(forceRefresh: true);
@@ -157,9 +241,13 @@ public sealed partial class MainForm
             });
     }
 
-    private void RebuildStrataSubTabContent()
+    private void RebuildStrataSubTabContent(bool preserveScroll = false)
     {
         if (_strataTabScroll is null || _strataTabScroll.IsDisposed) return;
+
+        int savedScrollY = preserveScroll && _strataTabScroll.IsHandleCreated
+            ? Math.Max(0, -_strataTabScroll.AutoScrollPosition.Y)
+            : 0;
 
         _suppressEvents = true;
         _strataTabScroll.SuspendLayout();
@@ -191,6 +279,8 @@ public sealed partial class MainForm
         finally
         {
             _strataTabScroll.ResumeLayout(true);
+            if (savedScrollY > 0 && !_strataTabScroll.IsDisposed)
+                _strataTabScroll.AutoScrollPosition = new Point(0, savedScrollY);
             _suppressEvents = false;
         }
     }
@@ -1073,9 +1163,12 @@ public sealed partial class MainForm
             return;
         }
 
-        if (isVirtual)
+        bool hasStrataRuntime = BundledRuntimeService.ResolveStrataRuntime().IsAvailable || !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
+        bool strataRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || _strataSnap.IsDesktopRunning;
+
+        if (isVirtual && _strataSubTabIndex != 4)
         {
-            _btnBottomPrimary.Text = _strataSnap.IsDesktopRunning ? "Open Strata App" : "Launch Strata";
+            _btnBottomPrimary.Text = strataRunning ? "Open Strata App" : "Launch Strata";
             _btnBottomPrimary.Enabled = !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
         }
         else if (unsaved)
@@ -1083,15 +1176,15 @@ public sealed partial class MainForm
             _btnBottomPrimary.Text = _prefs.AutoRestart ? "Apply & Restart" : "Apply Changes";
             _btnBottomPrimary.Enabled = model is not null;
         }
-        else if (_strataNeedsRestart && _strataSnap.IsDesktopRunning)
+        else if (_strataNeedsRestart && strataRunning)
         {
             _btnBottomPrimary.Text = "Restart to Apply";
-            _btnBottomPrimary.Enabled = !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
+            _btnBottomPrimary.Enabled = hasStrataRuntime;
         }
         else
         {
-            _btnBottomPrimary.Text = _strataSnap.IsDesktopRunning ? "Restart Strata" : "Launch Strata";
-            _btnBottomPrimary.Enabled = !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
+            _btnBottomPrimary.Text = strataRunning ? "Restart Strata" : "Launch Strata";
+            _btnBottomPrimary.Enabled = hasStrataRuntime;
         }
     }
 

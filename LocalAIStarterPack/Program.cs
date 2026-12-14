@@ -88,7 +88,16 @@ internal static class Program
                 case "settings" or "lang" or "language" or "7":
                     mainTabIndex = 7;
                     break;
+                case "chat" or "ai" or "8":
+                    mainTabIndex = 8;
+                    break;
             }
+        }
+        else if (prefs.AutoStartStackOnLaunch &&
+                 BundledRuntimeService.ResolveStrataRuntime().IsAvailable &&
+                 BundledRuntimeService.ResolveDshRuntime().IsAvailable)
+        {
+            mainTabIndex = 8;
         }
 
         Application.Run(new MainForm(mainTabIndex, subTabIndex));
