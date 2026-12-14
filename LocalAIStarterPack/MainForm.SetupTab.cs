@@ -239,7 +239,7 @@ public sealed partial class MainForm
         var coreCard = new AppleCardPanel
         {
             Location = new Point(0, y),
-            Size = new Size(w, rowH * 5 + 8),
+            Size = new Size(w, rowH * 6 + 8),
             DrawRowDividers = true,
             DividerLeftInset = 58,
         };
@@ -411,6 +411,49 @@ public sealed partial class MainForm
         rowMcpSkills.PrimaryClicked += (_, _) => _mainTabs.SelectedIndex = 3;
         rowMcpSkills.SecondaryClicked += (_, _) => _mainTabs.SelectedIndex = 2;
         coreCard.Controls.Add(rowMcpSkills);
+
+        // Row 6: ComfyUI Desktop (Optional Local Image & 3D AI + Seamless DSH Bridge Plugin)
+        var comfyBridgePlugin = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
+        bool comfyBridgeActive = comfyBridgePlugin is { IsInstalled: true, IsEnabled: true };
+        var rowComfy = new AppleSetupRow
+        {
+            Location = new Point(0, 4 + rowH * 5),
+            Size = new Size(w, rowH),
+            Glyph = "◆",
+            GlyphColor = AppleTheme.Current.InfoBlue,
+            Title = "ComfyUI Desktop (Optional • Local Image & 3D AI)",
+            Subtitle = _appsSnap.ComfyUiInstalled
+                ? $"Installed v{_appsSnap.ComfyUiVersion ?? "?"}  •  DSH Bridge: {(comfyBridgeActive ? "Connected (uses active ComfyUI model)" : "Not installed — click Bridge Plugin")}"
+                : $"Optional — installs official ComfyUI Desktop ({_appsSnap.ComfyUiLatest?.Version ?? "latest"}) + seamless DSH active-model bridge",
+            BadgeText = !_appsSnap.ComfyUiInstalled
+                ? (comfyBridgeActive ? "Bridge Ready" : "Optional")
+                : (_appsSnap.ComfyUiRunning ? "Running" : (comfyBridgeActive ? "Ready" : $"v{_appsSnap.ComfyUiVersion ?? "OK"}")),
+            BadgeTone = !_appsSnap.ComfyUiInstalled
+                ? (comfyBridgeActive ? AppleBadgeTone.Green : AppleBadgeTone.Neutral)
+                : AppleBadgeTone.Green,
+            ShowBadgeDot = _appsSnap.ComfyUiInstalled || comfyBridgeActive,
+        };
+        rowComfy.ConfigureButtons(
+            primaryText: !_appsSnap.ComfyUiInstalled ? "Install" : (_appsSnap.ComfyUiRunning ? "Restart" : "Launch"),
+            primaryVariant: !_appsSnap.ComfyUiInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Primary,
+            primaryEnabled: !_isBusy,
+            secondaryText: comfyBridgeActive ? (_appsSnap.ComfyUiInstalled ? "Reinstall" : null) : "Bridge Plugin",
+            secondaryEnabled: !_isBusy && (_appsSnap.DshInstalled || comfyBridgeActive));
+        rowComfy.PrimaryClicked += async (_, _) =>
+        {
+            if (!_appsSnap.ComfyUiInstalled)
+                await InstallOrUpdateComfyUiAsync();
+            else
+                await LaunchOrRestartComfyUiWithUiAsync();
+        };
+        rowComfy.SecondaryClicked += async (_, _) =>
+        {
+            if (!comfyBridgeActive)
+                await InstallComfyUiBridgePluginAsync();
+            else
+                await InstallOrUpdateComfyUiAsync();
+        };
+        coreCard.Controls.Add(rowComfy);
 
         scroll.Controls.Add(coreCard);
         y = coreCard.Bottom + 14;
@@ -752,6 +795,82 @@ public sealed partial class MainForm
         }
     }
 
+    private async Task InstallOrUpdateComfyUiAsync()
+    {
+        if (_isBusy) return;
+        if (!RequireOnline("ComfyUI Desktop download")) return;
+        SetBusy(true, "Downloading official ComfyUI Desktop Windows installer…", progressPct: 5f);
+        try
+        {
+            var res = await _appInstaller.DownloadAndInstallComfyUiAsync(_appsSnap.ComfyUiLatest, UpdateProgressSafe, AppendLog);
+            if (res.Success && _dshSnap.IsDshInstalled)
+            {
+                var bridge = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
+                if (bridge is not null && (!bridge.IsInstalled || !bridge.IsEnabled))
+                {
+                    UpdateProgressSafe(96f, "Installing seamless DSH ComfyUI Bridge plugin…");
+                    if (!bridge.IsInstalled)
+                        await _dshService.InstallStarterPluginAsync(bridge, _dshSnap, _prefs.PluginInstallSource, AppendLog);
+                    else
+                        _dshService.SetPluginEnabled(bridge, _dshSnap, enabled: true);
+                }
+            }
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task LaunchOrRestartComfyUiWithUiAsync()
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Launching ComfyUI Desktop…", indeterminate: true);
+        try
+        {
+            var res = await _appInstaller.LaunchOrRestartComfyUiAsync(_appsSnap);
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task InstallComfyUiBridgePluginAsync()
+    {
+        if (_isBusy) return;
+        var bridge = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
+        if (bridge is null) return;
+
+        SetBusy(true, "Installing DSH ComfyUI Bridge plugin…", indeterminate: true);
+        try
+        {
+            OperationResult res;
+            if (!bridge.IsInstalled)
+                res = await _dshService.InstallStarterPluginAsync(bridge, _dshSnap, _prefs.PluginInstallSource, AppendLog);
+            else
+                res = _dshService.SetPluginEnabled(bridge, _dshSnap, enabled: true);
+
+            if (res.Success && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(
+                res.Success
+                    ? "Installed & enabled DSH ComfyUI Bridge! Run /comfyui inside DeepSeek Harness to verify your live ComfyUI model."
+                    : res.Message,
+                res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     private async Task RunHardwareAutoOptimizeStrataAsync(bool use8GbTurbo = false)
     {
         if (_isBusy) return;
@@ -902,7 +1021,9 @@ public sealed partial class MainForm
             var bridgeRes = _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
             if (bridgeRes.Success) summarySteps.Add("Strata bridge wired");
 
-            var missingPlugins = _dshSnap.Plugins.Where(p => !p.IsCustomThirdParty && !p.IsInstalled).ToList();
+            var missingPlugins = _dshSnap.Plugins
+                .Where(p => !p.IsCustomThirdParty && !p.IsInstalled && (!(p.StarterDef?.IsOptional ?? false) || _appsSnap.ComfyUiInstalled))
+                .ToList();
             if (missingPlugins.Count > 0 && _dshSnap.IsDshInstalled)
             {
                 int done = 0;

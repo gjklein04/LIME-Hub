@@ -1442,10 +1442,12 @@ public sealed partial class MainForm : Form
 
         var tStrata = _appInstaller.FetchLatestStrataReleaseAsync();
         var tDsh = _appInstaller.FetchLatestDshReleaseAsync();
-        await Task.WhenAll(tStrata, tDsh);
+        var tComfy = _appInstaller.FetchLatestComfyUiReleaseAsync();
+        await Task.WhenAll(tStrata, tDsh, tComfy);
 
         _appsSnap.StrataLatest = tStrata.Result;
         _appsSnap.DshLatest = tDsh.Result;
+        _appsSnap.ComfyUiLatest = tComfy.Result;
 
         if (_appsSnap.StrataLatest is not null)
             AppendLog($"[Feed] Latest Strata Desktop release: v{_appsSnap.StrataLatest.Version}");
@@ -1928,7 +1930,8 @@ public sealed partial class MainForm : Form
 
     private bool IsEverythingGreen()
     {
-        bool allPluginsInstalled = _dshSnap.InstalledStarterCount >= _dshSnap.TotalStarterCount && _dshSnap.TotalStarterCount > 0;
+        var requiredStarter = _dshSnap.Plugins.Where(p => !p.IsCustomThirdParty && !(p.StarterDef?.IsOptional ?? false)).ToList();
+        bool allPluginsInstalled = requiredStarter.Count > 0 && requiredStarter.All(p => p.IsInstalled);
         return _appsSnap.StrataInstalled
             && _appsSnap.DshInstalled
             && _appsSnap.StrataBridgeConfigured

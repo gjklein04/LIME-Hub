@@ -52,6 +52,11 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
+### Highlights in v2.8.0 (Optional ComfyUI Desktop Installer & Seamless Active-Model DSH Bridge Plugin)
+
+- **Optional ComfyUI Desktop Auto-Installer (Setup Tab)** — One-click download & silent installation of official **ComfyUI Desktop** for Windows (completely optional — never forced by Auto-Setup All), with Launch/Restart status right on the Setup tab.
+- **Built-In `dsh-comfyui-bridge` Plugin (Embedded Inside `LIME Hub.exe`)** — Zero-dependency native DeepSeek Harness plugin that auto-discovers your running local ComfyUI instance (Desktop port `8000` or Portable port `8188`), inspects whichever local image or 3D model/workflow (**FLUX, SDXL, TRELLIS, Hunyuan3D**, etc.) is currently loaded in ComfyUI, and exposes `/comfyui` + 6 native tools (`comfyui_status`, `comfyui_list_models`, `comfyui_run_current`, `comfyui_generate_image`, `comfyui_generate_3d`, and `comfyui_free_vram` to instantly hand VRAM back to Strata Desktop).
+
 ### Highlights in v2.7.0 (Machine-Language Plugins & Native Standard Mode)
 
 - **Machine-Language / English-Only Shipped Plugins** — Automatically strips unused locale packs and patches hardcoded Chinese plugin defaults to match your Windows system (or Settings) language — keeping English-only on English PCs and English + your OS language on non-English PCs.
@@ -165,7 +170,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v2.7.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme embedded inside)* — or **`LIME-Hub-v2.7.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v2.8.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & ComfyUI Bridge embedded inside)* — or **`LIME-Hub-v2.8.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

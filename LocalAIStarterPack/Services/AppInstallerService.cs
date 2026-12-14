@@ -32,12 +32,20 @@ public sealed class CoreAppsSnapshot
 
     public bool StrataBridgeConfigured { get; set; }
     public int StrataBridgeModelCount { get; set; }
+
+    public bool ComfyUiInstalled { get; set; }
+    public string? ComfyUiExePath { get; set; }
+    public string? ComfyUiVersion { get; set; }
+    public bool ComfyUiRunning { get; set; }
+    public ReleaseAssetInfo? ComfyUiLatest { get; set; }
 }
 
 public sealed class AppInstallerService
 {
     public const string StrataLatestJsonUrl = "https://github.com/Niko1221/Strata/releases/latest/download/latest.json";
     public const string DshFeedUrl = "https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml";
+    public const string ComfyUiLatestApiUrl = "https://api.github.com/repos/Comfy-Org/desktop/releases/latest";
+    public const string ComfyUiWindowsInstallerUrl = "https://download.comfy.org/windows/nsis/x64";
     public const string StrataLocalBaseUrl = "http://127.0.0.1:47831/v1";
 
     private static readonly HttpClient Http = CreateHttpClient();
@@ -100,6 +108,28 @@ public sealed class AppInstallerService
             }
             catch { /* Ignore */ }
         }
+
+        // 4. ComfyUI Desktop (Optional Local Image & 3D AI engine)
+        string[] comfyCandidates =
+        [
+            Path.Combine(localAppData, "Programs", "ComfyUI", "ComfyUI.exe"),
+            Path.Combine(localAppData, "Programs", "@comfyorgcomfyui-electron", "ComfyUI.exe"),
+            Path.Combine(localAppData, "Programs", "comfyui-desktop", "ComfyUI.exe"),
+        ];
+        foreach (var cand in comfyCandidates)
+        {
+            if (!File.Exists(cand)) continue;
+            snap.ComfyUiInstalled = true;
+            snap.ComfyUiExePath = cand;
+            try
+            {
+                var vi = FileVersionInfo.GetVersionInfo(cand);
+                snap.ComfyUiVersion = CleanVersion(string.IsNullOrWhiteSpace(vi.ProductVersion) ? vi.FileVersion : vi.ProductVersion);
+            }
+            catch { /* Ignore */ }
+            break;
+        }
+        snap.ComfyUiRunning = IsProcessRunning("ComfyUI");
 
         return snap;
     }
@@ -382,6 +412,113 @@ public sealed class AppInstallerService
         catch (Exception ex)
         {
             return new OperationResult(false, $"DeepSeek Harness installation failed: {ex.Message}");
+        }
+    }
+
+    public async Task<ReleaseAssetInfo?> FetchLatestComfyUiReleaseAsync(CancellationToken ct = default)
+    {
+        if (NetworkGuard.OfflineMode) return null;
+        string ver = "latest";
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
+            var json = await Http.GetStringAsync(ComfyUiLatestApiUrl, cts.Token);
+            var root = JsonNode.Parse(json)?.AsObject();
+            var tag = root?["tag_name"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(tag))
+                ver = tag.Trim().TrimStart('v', 'V');
+        }
+        catch { /* Fallback to direct official installer URL */ }
+
+        return new ReleaseAssetInfo
+        {
+            Version = ver,
+            DownloadUrl = ComfyUiWindowsInstallerUrl,
+        };
+    }
+
+    public async Task<OperationResult> DownloadAndInstallComfyUiAsync(
+        ReleaseAssetInfo? release,
+        Action<float, string>? onProgress = null,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        if (!NetworkGuard.AllowNetwork("ComfyUI Desktop download", out string offlineReason))
+            return new OperationResult(false, offlineReason);
+
+        release ??= await FetchLatestComfyUiReleaseAsync(ct) ?? new ReleaseAssetInfo { Version = "latest", DownloadUrl = ComfyUiWindowsInstallerUrl };
+
+        onLog?.Invoke($"[ComfyUI] Preparing official ComfyUI Desktop ({release.Version}) Windows installer...");
+        var cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalAIStarterPack", "Downloads");
+        Directory.CreateDirectory(cacheDir);
+
+        string destPath = Path.Combine(cacheDir, $"ComfyUI-Setup-{release.Version}.exe");
+        if (!File.Exists(destPath) || new FileInfo(destPath).Length < 50 * 1024 * 1024)
+        {
+            var dl = await DownloadFileAsync(release.DownloadUrl, destPath, $"ComfyUI Desktop ({release.Version})", onProgress, onLog, ct);
+            if (!dl.Success) return dl;
+        }
+        else
+        {
+            onLog?.Invoke($"[ComfyUI] Reusing cached installer: {destPath}");
+        }
+
+        CloseProcessesQuietly("ComfyUI");
+        await Task.Delay(500, ct);
+
+        onProgress?.Invoke(92f, $"Installing ComfyUI Desktop ({release.Version}) silently…");
+        onLog?.Invoke($"[ComfyUI] Running official NSIS silent installer: \"{destPath}\" /S");
+
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = destPath,
+                Arguments = "/S",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            if (proc is null)
+                return new OperationResult(false, "Failed to launch ComfyUI Desktop installer.");
+
+            await proc.WaitForExitAsync(ct);
+            onProgress?.Invoke(100f, $"ComfyUI Desktop ({release.Version}) installed!");
+            onLog?.Invoke($"[ComfyUI] Installer exited with code {proc.ExitCode}.");
+            return proc.ExitCode == 0
+                ? new OperationResult(true, $"Installed ComfyUI Desktop ({release.Version})! Launch it and enable DSH ComfyUI Bridge to connect.")
+                : new OperationResult(false, $"ComfyUI installer exited with code {proc.ExitCode}.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"ComfyUI installation failed: {ex.Message}");
+        }
+    }
+
+    public async Task<OperationResult> LaunchOrRestartComfyUiAsync(CoreAppsSnapshot snap, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(snap.ComfyUiExePath) || !File.Exists(snap.ComfyUiExePath))
+            return new OperationResult(false, "ComfyUI Desktop is not installed yet.");
+
+        try
+        {
+            if (IsProcessRunning("ComfyUI"))
+            {
+                CloseProcessesQuietly("ComfyUI");
+                await Task.Delay(900, ct);
+            }
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = snap.ComfyUiExePath,
+                WorkingDirectory = Path.GetDirectoryName(snap.ComfyUiExePath) ?? "",
+                UseShellExecute = true,
+            });
+            return new OperationResult(true, "Launched ComfyUI Desktop.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Could not launch ComfyUI Desktop: {ex.Message}");
         }
     }
 

@@ -28,7 +28,8 @@ public sealed record StarterPluginDefinition(
     string DefaultVersion022,
     string DefaultVersion030,
     bool LocalArchiveOnly = false,
-    bool PreferLocalArchive = false);
+    bool PreferLocalArchive = false,
+    bool IsOptional = false);
 
 public sealed class DshPluginItemState
 {
@@ -181,6 +182,10 @@ public sealed class DshPluginService
         new("dsh-context", "dsh-context", "DSH Context Inspector (/context)",
             "Live context dashboard & pruning insights so long sessions stay fast without bloating KV cache",
             "Speed", DshPluginKind.DshBundle, "dsh-context-", "0.92.0", "0.92.0"),
+
+        new("comfyui-bridge", "dsh-comfyui-bridge", "DSH ComfyUI Bridge (Local Image & 3D AI)",
+            "Seamlessly connects DSH to your running local ComfyUI model & workflow (Desktop :8000 / Portable :8188) + VRAM release for Strata",
+            "Image & 3D", DshPluginKind.DshBundle, "dsh-comfyui-bridge-", "1.0.0", "1.0.0", LocalArchiveOnly: true, PreferLocalArchive: true, IsOptional: true),
 
         new("fastsh", "fastsh", "Fastsh Native Accelerator (DSH + Strata)",
             "0.03 ms native Windows command runner, web distiller & MCP server for DSH and Strata",
@@ -647,12 +652,14 @@ public sealed class DshPluginService
         }
 
         string spec;
-        if (item.PackageName.Equals("dsh-claude-style", StringComparison.OrdinalIgnoreCase))
+        if (item.PackageName.Equals("dsh-claude-style", StringComparison.OrdinalIgnoreCase)
+            || item.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase))
         {
+            string prefix = item.StarterDef?.ArchivePrefix ?? (item.PackageName + "-");
             var localZip = item.LocalArchivePath ?? DiscoverLocalArchives().FirstOrDefault(f =>
-                Path.GetFileName(f).StartsWith("dsh-claude-style-", StringComparison.OrdinalIgnoreCase));
+                Path.GetFileName(f).StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrEmpty(localZip) || !File.Exists(localZip))
-                return new OperationResult(false, "Embedded LIME Style theme archive not found.");
+                return new OperationResult(false, $"Embedded archive for {item.DisplayName} not found.");
             var prepared = PrepareLocalArchiveForPnpm(localZip, item.PackageName, onLog);
             if (!prepared.Success) return prepared;
             spec = prepared.Message;
