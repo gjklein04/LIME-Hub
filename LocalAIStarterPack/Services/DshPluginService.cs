@@ -184,8 +184,8 @@ public sealed class DshPluginService
             "Speed", DshPluginKind.DshBundle, "dsh-context-", "0.92.0", "0.92.0"),
 
         new("comfyui-bridge", "dsh-comfyui-bridge", "DSH ComfyUI Bridge (Local Image & 3D AI)",
-            "Seamlessly connects DSH to your running local ComfyUI model & workflow (Desktop :8000 / Portable :8188) + VRAM release for Strata",
-            "Image & 3D", DshPluginKind.DshBundle, "dsh-comfyui-bridge-", "1.0.0", "1.0.0", LocalArchiveOnly: true, PreferLocalArchive: true, IsOptional: true),
+            "Connects DSH to your running local ComfyUI model & workflow (Desktop :8000 / Portable :8188) with automatic Strata <-> ComfyUI VRAM handoff",
+            "Image & 3D", DshPluginKind.DshBundle, "dsh-comfyui-bridge-", "1.1.0", "1.1.0", LocalArchiveOnly: true, PreferLocalArchive: true, IsOptional: true),
 
         new("fastsh", "fastsh", "Fastsh Native Accelerator (DSH + Strata)",
             "0.03 ms native Windows command runner, web distiller & MCP server for DSH and Strata",

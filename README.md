@@ -52,6 +52,10 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
+### Highlights in v2.8.1 (Automatic Single-GPU Strata <-> ComfyUI VRAM Handoff)
+
+- **Automatic Strata <-> ComfyUI VRAM Handoff (`dsh-comfyui-bridge` v1.1.0)** — Enabled by default so a single GPU never overloads when generating 3D models or images while running Qwen4-35B in Strata. Before queuing ComfyUI, the plugin automatically unloads the active Strata LLM (`POST /api/models/unload`), runs ComfyUI at 100% GPU speed, frees ComfyUI VRAM (`POST /free`) immediately when finished (even on error), and reloads your exact Strata model (`POST /api/models/<id>/load`) so DeepSeek Harness continues seamlessly.
+
 ### Highlights in v2.8.0 (Optional ComfyUI Desktop Installer & Seamless Active-Model DSH Bridge Plugin)
 
 - **Optional ComfyUI Desktop Auto-Installer (Setup Tab)** — One-click download & silent installation of official **ComfyUI Desktop** for Windows (completely optional — never forced by Auto-Setup All), with Launch/Restart status right on the Setup tab.
@@ -170,7 +174,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v2.8.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & ComfyUI Bridge embedded inside)* — or **`LIME-Hub-v2.8.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v2.8.1-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & ComfyUI Bridge embedded inside)* — or **`LIME-Hub-v2.8.1-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 
