@@ -14,23 +14,24 @@ public sealed record HeroMetricCell(string Label, string Value, string Unit = ""
 /// </summary>
 public sealed class StudioSidebarControl : Control
 {
-    private readonly (string Key, string Fallback, VectorIconKind Icon)[] _items =
+    private readonly (int TabIndex, string Key, string Fallback, VectorIconKind Icon)[] _items =
     [
-        ("nav.setup",    "Setup",         VectorIconKind.Sparkles),
-        ("nav.plugins",  "Plugins & Hub", VectorIconKind.Blocks),
-        ("nav.skills",   "Skills Hub",    VectorIconKind.Layers),
-        ("nav.mcp",      "MCP Servers",   VectorIconKind.Server),
-        ("nav.strata",   "Strata Tweaks", VectorIconKind.Zap),
-        ("nav.hardware", "Hardware",      VectorIconKind.Cpu),
-        ("nav.guide",    "Guide",         VectorIconKind.Info),
-        ("nav.settings", "Settings",      VectorIconKind.Sliders),
+        (8, "nav.chat",     "Chat",            VectorIconKind.MessageSquare),
+        (0, "nav.setup",    "Setup",           VectorIconKind.Sparkles),
+        (1, "nav.plugins",  "Plugins & Hub",   VectorIconKind.Blocks),
+        (2, "nav.skills",   "Skills Hub",      VectorIconKind.Layers),
+        (3, "nav.mcp",      "MCP Servers",     VectorIconKind.Server),
+        (4, "nav.strata",   "Strata & Models", VectorIconKind.Zap),
+        (5, "nav.hardware", "Hardware",        VectorIconKind.Cpu),
+        (6, "nav.guide",    "Guide",           VectorIconKind.Info),
+        (7, "nav.settings", "Settings",        VectorIconKind.Sliders),
     ];
 
     private int _selectedIndex;
-    private int _hoverZone = -1; // 0..7 nav items, 10 = cmd card, 11 = github card, 12 = version/update card
+    private int _hoverZone = -1; // 0.._items.Length-1 nav rows, 100 = cmd card, 101 = github card, 102 = version/update card
 
     private RectangleF _brandDragRect;
-    private readonly RectangleF[] _navRects = new RectangleF[8];
+    private readonly RectangleF[] _navRects = new RectangleF[9];
     private RectangleF _cmdCardRect;
     private RectangleF _githubCardRect;
     private RectangleF _versionCardRect;
@@ -75,7 +76,7 @@ public sealed class StudioSidebarControl : Control
         get => _selectedIndex;
         set
         {
-            int next = Math.Clamp(value, 0, _items.Length - 1);
+            int next = Math.Clamp(value, 0, 8);
             if (_selectedIndex == next) return;
             _selectedIndex = next;
             Invalidate();
@@ -85,7 +86,7 @@ public sealed class StudioSidebarControl : Control
 
     public void SetSelectedSilent(int idx)
     {
-        _selectedIndex = Math.Clamp(idx, 0, _items.Length - 1);
+        _selectedIndex = Math.Clamp(idx, 0, 8);
         Invalidate();
     }
 
@@ -117,12 +118,12 @@ public sealed class StudioSidebarControl : Control
     {
         int w = Width;
         int h = Height;
-        _brandDragRect = new RectangleF(0, 0, w, 92);
+        _brandDragRect = new RectangleF(0, 0, w, 90);
 
-        int navTop = 94;
-        const int navH = 38;
+        int navTop = 92;
+        const int navH = 34;
         for (int i = 0; i < _items.Length; i++)
-            _navRects[i] = new RectangleF(12, navTop + i * (navH + 4), w - 24, navH);
+            _navRects[i] = new RectangleF(12, navTop + i * (navH + 3), w - 24, navH);
 
         // Bottom stack (version card, github card, command palette card)
         int verH = 38;
@@ -139,9 +140,9 @@ public sealed class StudioSidebarControl : Control
         ComputeLayout();
         for (int i = 0; i < _navRects.Length; i++)
             if (_navRects[i].Contains(pt)) return i;
-        if (_cmdCardRect.Contains(pt)) return 10;
-        if (_githubCardRect.Contains(pt)) return 11;
-        if (_versionCardRect.Contains(pt)) return 12;
+        if (_cmdCardRect.Contains(pt)) return 100;
+        if (_githubCardRect.Contains(pt)) return 101;
+        if (_versionCardRect.Contains(pt)) return 102;
         return -1;
     }
 
@@ -175,17 +176,17 @@ public sealed class StudioSidebarControl : Control
             int z = HitZone(e.Location);
             if (z >= 0 && z < _items.Length)
             {
-                SelectedIndex = z;
+                SelectedIndex = _items[z].TabIndex;
             }
-            else if (z == 10)
+            else if (z == 100)
             {
                 CommandPaletteClicked?.Invoke(this, EventArgs.Empty);
             }
-            else if (z == 11)
+            else if (z == 101)
             {
                 GitHubClicked?.Invoke(this, EventArgs.Empty);
             }
-            else if (z == 12)
+            else if (z == 102)
             {
                 CheckUpdatesClicked?.Invoke(this, EventArgs.Empty);
             }
@@ -244,7 +245,8 @@ public sealed class StudioSidebarControl : Control
         for (int i = 0; i < _items.Length; i++)
         {
             var r = _navRects[i];
-            bool active = i == _selectedIndex;
+            int tabIdx = _items[i].TabIndex;
+            bool active = tabIdx == _selectedIndex;
             bool hover = i == _hoverZone;
 
             if (active)
@@ -258,7 +260,7 @@ public sealed class StudioSidebarControl : Control
                 g.DrawPath(pen, path);
 
                 // Crisp LIME indicator strip on left edge of active item
-                using var barPath = AppleTheme.RoundedRect(new RectangleF(r.X + 3, r.Y + 9, 3.2f, r.Height - 18), 1.6f);
+                using var barPath = AppleTheme.RoundedRect(new RectangleF(r.X + 3, r.Y + 8, 3.2f, r.Height - 16), 1.6f);
                 using var bar = new SolidBrush(p.AccentBlue);
                 g.FillPath(bar, barPath);
             }
@@ -278,30 +280,34 @@ public sealed class StudioSidebarControl : Control
             TextRenderer.DrawText(g, navLabel, active ? fBold : fNorm, textR, active ? p.TextPrimary : p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-            // Subtle live indicators matching the reference image's clean right-side dots
-            if (i == 0 && (StrataOnline || DshRunning))
+            // Live status indicators mapped by real TabIndex
+            if (tabIdx == 8 && (DshRunning || StrataOnline))
+            {
+                DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, DshRunning ? p.AccentBlue : p.Orange);
+            }
+            else if (tabIdx == 0 && (StrataOnline || DshRunning))
             {
                 DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, StrataOnline ? p.AccentBlue : p.TextTertiary);
             }
-            else if (i == 1 && OutdatedPluginsCount > 0)
+            else if (tabIdx == 1 && OutdatedPluginsCount > 0)
             {
                 DrawMiniBadge(g, r.Right - 24, r.Y + (r.Height - 16) / 2f, OutdatedPluginsCount.ToString(), p.InfoBlue, fTiny);
             }
-            else if (i == 4 && PendingChangesCount > 0)
+            else if (tabIdx == 4 && PendingChangesCount > 0)
             {
                 DrawMiniBadge(g, r.Right - 24, r.Y + (r.Height - 16) / 2f, PendingChangesCount.ToString(), p.Orange, fTiny);
             }
-            else if (i == 5 && HasGpuTelemetry)
+            else if (tabIdx == 5 && HasGpuTelemetry)
             {
                 DrawDot(g, r.Right - 14, r.Y + r.Height / 2f, p.TextTertiary);
             }
         }
 
         // === BOTTOM UTILITY CARDS (only render if enough height below nav items) ===
-        if (_cmdCardRect.Y > _navRects[^1].Bottom + 12)
+        if (_cmdCardRect.Y > _navRects[^1].Bottom + 10)
         {
             // Card 1: Vibrant LIME Primary Utility Card (Command Palette Ctrl+K)
-            bool hoverCmd = _hoverZone == 10;
+            bool hoverCmd = _hoverZone == 100;
             using (var cp = AppleTheme.RoundedRect(_cmdCardRect, 10f))
             {
                 Color c1 = hoverCmd ? p.AccentBlueHover : p.AccentBlue;
@@ -320,7 +326,7 @@ public sealed class StudioSidebarControl : Control
                 Color.FromArgb(228, 255, 236), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             // Card 2: Sleek Emerald-Tinted Secondary Card (GitHub Repo)
-            bool hoverGh = _hoverZone == 11;
+            bool hoverGh = _hoverZone == 101;
             using (var gp = AppleTheme.RoundedRect(_githubCardRect, 10f))
             {
                 Color bgCol = p.IsDark
@@ -343,7 +349,7 @@ public sealed class StudioSidebarControl : Control
         }
 
         // Card 3: Bottom Version + Check Updates Pill (identical to "v0.7.0 | Check updates")
-        bool hoverVer = _hoverZone == 12;
+        bool hoverVer = _hoverZone == 102;
         bool hasUpd = !string.IsNullOrWhiteSpace(AvailableUpdateVersion);
         using (var vp = AppleTheme.RoundedRect(_versionCardRect, 9f))
         {

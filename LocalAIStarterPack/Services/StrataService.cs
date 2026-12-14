@@ -1300,9 +1300,11 @@ public sealed class StrataService
             return cvCmp != 0 ? cvCmp : string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
         });
 
-        // 5. Locate strata-desktop.exe & read version
+        // 5. Locate Strata runtime (bundled -> running -> installed) & read version
+        var bundledStrata = BundledRuntimeService.ResolveStrataRuntime();
         var exeCandidates = new[]
         {
+            bundledStrata.DesktopExePath,
             runningDesktopExe,
             Path.Combine(localAppData, "Programs", "Strata", "strata-desktop.exe"),
             snap.ControlDir is not null ? Path.Combine(Directory.GetParent(snap.ControlDir)?.FullName ?? "", "strata-desktop.exe") : null,
@@ -1318,10 +1320,15 @@ public sealed class StrataService
             }
             catch { /* Ignore */ }
         }
+        else if (!string.IsNullOrWhiteSpace(bundledStrata.Version))
+        {
+            snap.StrataDesktopVersion = bundledStrata.Version;
+        }
 
         // 6. Locate control dir, control VERSION, and official shipped ESP vector GGUF
         var controlCandidates = new[]
         {
+            bundledStrata.ControlDir,
             snap.StrataDesktopExePath is not null ? Path.Combine(Path.GetDirectoryName(snap.StrataDesktopExePath)!, "control") : null,
             Path.Combine(localAppData, "Programs", "Strata", "control"),
             snap.ControlDir,

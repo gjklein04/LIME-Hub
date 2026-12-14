@@ -1224,13 +1224,14 @@ public sealed partial class MainForm
     private async Task LaunchOrRestartDshDesktopAsync()
     {
         if (_isBusy) return;
-        SetBusy(true, _appsSnap.DshRunning ? "Restarting DeepSeek Harness…" : "Launching DeepSeek Harness…", indeterminate: true);
+        SetBusy(true, _dshHost.IsRunning ? "Reloading embedded DeepSeek Harness & plugins…" : "Starting embedded DeepSeek Harness…", indeterminate: true);
         try
         {
-            var res = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-            if (res.Success) _dshNeedsRestart = false;
+            _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
+            await RestartEmbeddedDshAndReloadChatAsync();
             RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+            if (_dshHost.IsRunning)
+                _mainTabs.SelectedIndex = 8;
         }
         finally
         {

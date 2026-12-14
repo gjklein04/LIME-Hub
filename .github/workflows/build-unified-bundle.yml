@@ -1,0 +1,31 @@
+name: Build Unified LIME Hub Bundle
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-unified-win-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout LIME-Hub
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build Unified LIME Hub + Strata + DeepSeek Harness Bundle
+        shell: pwsh
+        run: |
+          .\scripts\bundle-unified.ps1
+
+      - name: Upload Unified Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LIME-Hub-Unified-win-x64
+          path: dist/LIME-Hub-*-Unified-win-x64.zip
+          retention-days: 14

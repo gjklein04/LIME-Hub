@@ -71,32 +71,24 @@ public sealed class AppInstallerService
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        // 1. Strata Desktop
-        var strataExe = Path.Combine(localAppData, "Programs", "Strata", "strata-desktop.exe");
-        if (File.Exists(strataExe))
+        // 1. Strata Runtime (Bundled -> Managed -> Installed Desktop)
+        var strataRt = BundledRuntimeService.ResolveStrataRuntime();
+        if (strataRt.IsAvailable)
         {
             snap.StrataInstalled = true;
-            snap.StrataExePath = strataExe;
-            try
-            {
-                var vi = FileVersionInfo.GetVersionInfo(strataExe);
-                snap.StrataVersion = CleanVersion(string.IsNullOrWhiteSpace(vi.ProductVersion) ? vi.FileVersion : vi.ProductVersion);
-            }
-            catch { /* Ignore */ }
+            snap.StrataExePath = strataRt.DesktopExePath ?? strataRt.HostEntryPath;
+            snap.StrataVersion = CleanVersion(strataRt.Version);
         }
         snap.StrataRunning = IsProcessRunning("strata-desktop");
 
-        // 2. DeepSeek Harness Desktop
-        var dshExe = Path.Combine(localAppData, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe");
-        var dshCli = Path.Combine(localAppData, "Programs", "DeepSeek Harness", "resources", "runtime", "cli", "bin", "dsh.cmd");
-        if (File.Exists(dshExe))
+        // 2. DeepSeek Harness Runtime (Bundled -> Managed -> Installed Desktop)
+        var dshRt = BundledRuntimeService.ResolveDshRuntime();
+        if (dshRt.IsAvailable)
         {
             snap.DshInstalled = true;
-            snap.DshExePath = dshExe;
-            if (File.Exists(dshCli))
-                snap.DshCliPath = dshCli;
-
-            snap.DshVersion = DetectDshDesktopVersion(userProfile, localAppData);
+            snap.DshExePath = dshRt.DesktopExePath ?? dshRt.CliCmdPath;
+            snap.DshCliPath = dshRt.CliCmdPath;
+            snap.DshVersion = dshRt.Version;
         }
         snap.DshRunning = IsProcessRunning("DeepSeek Harness");
 
@@ -827,20 +819,47 @@ public sealed class AppInstallerService
             var patchPath = Path.Combine(profileDir, "cordis.patch.yml");
             string existing = File.Exists(patchPath) ? File.ReadAllText(patchPath, Encoding.UTF8) : "";
 
-            if (existing.Contains("127.0.0.1:47831", StringComparison.OrdinalIgnoreCase) &&
-                existing.Contains("strata:", StringComparison.OrdinalIgnoreCase))
+            bool hasStrataProvider = existing.Contains("127.0.0.1:47831", StringComparison.OrdinalIgnoreCase) &&
+                                     existing.Contains("strata:", StringComparison.OrdinalIgnoreCase);
+            bool hasAutoModel = existing.Contains("lime-active-model", StringComparison.OrdinalIgnoreCase);
+
+            if (hasStrataProvider && hasAutoModel)
             {
-                onLog?.Invoke($"[Bridge] Strata provider is already configured in {patchPath}.");
-                return new OperationResult(true, "Strata ↔ DeepSeek Harness provider is already configured.");
+                onLog?.Invoke($"[Bridge] Strata auto-model provider (lime-active-model) is already configured in {patchPath}.");
+                return new OperationResult(true, "Strata ↔ DeepSeek Harness auto-model bridge is already configured.");
             }
 
             if (File.Exists(patchPath))
                 File.Copy(patchPath, patchPath + ".bak", overwrite: true);
 
+            // If Strata provider already existed from an older LIME Hub version, inject lime-active-model
+            // right into providers.strata.models so chats automatically follow the active loaded model!
+            if (hasStrataProvider && !hasAutoModel)
+            {
+                var updated = Regex.Replace(
+                    existing,
+                    @"(\bmodels:\s*\r?\n)",
+                    "$1          - id: lime-active-model\r\n" +
+                    "            name: Auto (Active Loaded Strata Model)\r\n" +
+                    "            contextWindow: 131072\r\n" +
+                    "            input:\r\n" +
+                    "              - text\r\n" +
+                    "              - image\r\n" +
+                    "            reasoningEfforts:\r\n" +
+                    "              off: null\r\n" +
+                    "              low: low\r\n" +
+                    "              medium: medium\r\n" +
+                    "              high: high\r\n",
+                    RegexOptions.Multiline);
+                File.WriteAllText(patchPath, updated, new UTF8Encoding(false));
+                onLog?.Invoke($"[Bridge] Upgraded {patchPath} with lime-active-model auto-routing.");
+                return new OperationResult(true, "Upgraded Strata ↔ DeepSeek Harness bridge with Auto-Active-Model routing.");
+            }
+
             var sb = new StringBuilder();
             if (string.IsNullOrWhiteSpace(existing))
             {
-                sb.AppendLine("# Local AI Starter Pack — DeepSeek Harness + Strata local provider bridge");
+                sb.AppendLine("# LIME Hub — Unified DeepSeek Harness + Strata local auto-model bridge");
             }
             else
             {
@@ -848,7 +867,6 @@ public sealed class AppInstallerService
             }
 
             var modelEntries = installedModels.Where(m => !m.IsVirtualCatalogProfile).ToList();
-            string defaultModelId = modelEntries.FirstOrDefault()?.ModelName ?? "qwen4-35b-a3b-ud-q4_k_xl";
 
             if (!existing.Contains("id: agent-default-model", StringComparison.OrdinalIgnoreCase))
             {
@@ -856,7 +874,7 @@ public sealed class AppInstallerService
                 sb.AppendLine("  name: \"@deepseek-ai/dsh-agent-default-model\"");
                 sb.AppendLine("  config:");
                 sb.AppendLine("    provider: strata");
-                sb.AppendLine($"    model: {defaultModelId}");
+                sb.AppendLine("    model: lime-active-model");
                 sb.AppendLine("    reasoningEffort: high");
             }
 
@@ -882,6 +900,19 @@ public sealed class AppInstallerService
             sb.AppendLine("              $var: thinking.effort");
             sb.AppendLine("              omitWhenOff: true");
             sb.AppendLine("        models:");
+            // Virtual auto-routed model: Strata's native-gateway.mjs routes any non-catalog ID
+            // straight to whichever model is currently loaded in VRAM (zero restarts needed!)
+            sb.AppendLine("          - id: lime-active-model");
+            sb.AppendLine("            name: Auto (Active Loaded Strata Model)");
+            sb.AppendLine("            contextWindow: 131072");
+            sb.AppendLine("            input:");
+            sb.AppendLine("              - text");
+            sb.AppendLine("              - image");
+            sb.AppendLine("            reasoningEfforts:");
+            sb.AppendLine("              off: null");
+            sb.AppendLine("              low: low");
+            sb.AppendLine("              medium: medium");
+            sb.AppendLine("              high: high");
 
             if (modelEntries.Count > 0)
             {
@@ -900,19 +931,10 @@ public sealed class AppInstallerService
                     sb.AppendLine("              high: high");
                 }
             }
-            else
-            {
-                sb.AppendLine("          - id: qwen4-35b-a3b-ud-q4_k_xl");
-                sb.AppendLine("            name: Qwen4-35B-A3B (Strata)");
-                sb.AppendLine("            contextWindow: 262144");
-                sb.AppendLine("            input:");
-                sb.AppendLine("              - text");
-                sb.AppendLine("              - image");
-            }
 
             File.WriteAllText(patchPath, sb.ToString(), new UTF8Encoding(false));
-            onLog?.Invoke($"[Bridge] Wired Strata local API ({StrataLocalBaseUrl}) into {patchPath}.");
-            return new OperationResult(true, "Connected DeepSeek Harness to Strata local API (127.0.0.1:47831).");
+            onLog?.Invoke($"[Bridge] Wired Strata local auto-model API ({StrataLocalBaseUrl}) into {patchPath}.");
+            return new OperationResult(true, "Connected DeepSeek Harness to Strata auto-model API (127.0.0.1:47831).");
         }
         catch (Exception ex)
         {
