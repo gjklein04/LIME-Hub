@@ -1,4 +1,4 @@
-name: Build Unified LIME Hub Bundle
+name: Build & Publish LIME Hub Release
 
 on:
   workflow_dispatch:
@@ -6,8 +6,123 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
+  publish-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout LIME-Hub
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build Portable & Lite win-x64 binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v4.0.0" }
+          New-Item -ItemType Directory -Force -Path "dist\portable", "dist\lite", "dist\out" | Out-Null
+
+          dotnet publish "LocalAIStarterPack\LocalAIStarterPack.csproj" `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o "dist\portable"
+          if ($LASTEXITCODE -ne 0) { throw "Portable publish failed" }
+
+          dotnet publish "LocalAIStarterPack\LocalAIStarterPack.csproj" `
+            -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o "dist\lite"
+          if ($LASTEXITCODE -ne 0) { throw "Lite publish failed" }
+
+          $stagePortable = "dist\portable_zip_stage"
+          New-Item -ItemType Directory -Force -Path $stagePortable | Out-Null
+          Copy-Item "dist\portable\LIME Hub.exe" $stagePortable -Force
+          if (Test-Path "LICENSE") { Copy-Item "LICENSE" $stagePortable -Force }
+          if (Test-Path "THIRD_PARTY_NOTICES.md") { Copy-Item "THIRD_PARTY_NOTICES.md" $stagePortable -Force }
+
+          $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
+          $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
+
+          Compress-Archive -Path "$stagePortable\*" -DestinationPath $portableZip -Force
+          Copy-Item "dist\lite\LIME Hub.exe" $liteExe -Force
+
+          $pHash = (Get-FileHash -Algorithm SHA256 $portableZip).Hash.ToLower()
+          $lHash = (Get-FileHash -Algorithm SHA256 $liteExe).Hash.ToLower()
+          $pSize = "{0:N1} MB" -f ((Get-Item $portableZip).Length / 1MB)
+          $lSize = "{0:N1} MB" -f ((Get-Item $liteExe).Length / 1MB)
+
+          $notes = @'
+          ## LIME Hub __TAG__ — Unified Embedded Chat, Headless Strata Model Manager & Auto-Model Sync
+
+          ### What's New in __TAG__
+          - **Unified Embedded DeepSeek Harness Chat Tab**:
+            - Run **DeepSeek Harness (DSH)** directly inside LIME Hub's new top-level **Chat** tab via persistent **WebView2**, backed by a supervised headless DSH web host on a local loopback port.
+            - Includes an **Active Model & Controls** bar (`Switch Model ▾`, `Unload`, `↻ Reload`, `⚙ Models`) so you can inspect or swap local models without leaving chat.
+          - **Automatic Loaded-Model Sync (`lime-active-model` + `dsh-lime-strata-sync`)**:
+            - Automatically routes DeepSeek Harness chat requests to whichever local model is currently loaded in **Strata** (`EnsureStrataDshBridge` + embedded `dsh-lime-strata-sync-1.0.0` Cordis plugin).
+            - Adds `/strata` slash command and `strata_status` / `strata_load_model` tools inside DSH while keeping **100% compatibility with all existing DSH plugins, skills, and MCP servers** (`dsh-comfyui-bridge`, `dsh-blender`, etc.).
+          - **Headless Strata Model Manager & Global Settings (`↓ Downloads & Run`)**:
+            - New **Strata → `↓ Downloads & Run`** sub-tab backed by a supervised headless Strata App Host (`127.0.0.1:47831`).
+            - Browse the Strata model catalog, download/cancel models, load/unload or remove installed models, update the inference engine, and configure global Strata settings directly inside LIME Hub.
+          - **Bundled Runtime Resolution & Clean Process Lifecycle**:
+            - Resolves runtimes in priority order: bundled (`<AppDir>\runtimes\strata|dsh`), LIME-managed (`%LOCALAPPDATA%\LimeHub\runtimes\`), and standard installed paths.
+            - Uses a Win32 Kill-on-Close Job Object so headless Strata/DSH processes always exit cleanly when LIME Hub closes.
+
+          ---
+
+          ### Downloads & SHA-256 Checksums
+          | Asset | Size | SHA-256 | Recommended For |
+          |---|---:|---|---|
+          | `LIME-Hub-__TAG__-win-x64-Portable.zip` | __PSIZE__ | `__PHASH__` | Most users (self-contained, no .NET 10 runtime needed) |
+          | `LIME-Hub-__TAG__-Lite.exe` | __LSIZE__ | `__LHASH__` | Users who already have the .NET 10 Desktop Runtime |
+
+          > **Third-Party Disclaimer**: LIME Hub does not own, author, or verify third-party plugins, skills, or MCP servers. Install external community packages at your own risk. Third-party open-source attributions for Strata and DeepSeek Harness are included in `THIRD_PARTY_NOTICES.md`.
+          '@
+          $notes = $notes.Replace("__TAG__", $tag).Replace("__PSIZE__", $pSize).Replace("__PHASH__", $pHash).Replace("__LSIZE__", $lSize).Replace("__LHASH__", $lHash)
+          Set-Content -Path "dist\out\release_notes.md" -Value $notes -Encoding UTF8
+
+      - name: Upload Portable & Lite Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LIME-Hub-Release-win-x64
+          path: |
+            dist/out/LIME-Hub-*-win-x64-Portable.zip
+            dist/out/LIME-Hub-*-Lite.exe
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Continue"
+          $tag = $env:GITHUB_REF_NAME
+          $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
+          $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
+          $title = "LIME Hub $tag — Unified Embedded Chat, Headless Strata Model Manager & Auto-Model Sync"
+
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          if ($exists) {
+            gh release upload $tag $portableZip $liteExe --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+            gh release edit $tag --title $title --notes-file "dist\out\release_notes.md"
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+          } else {
+            gh release create $tag $portableZip $liteExe --title $title --notes-file "dist\out\release_notes.md" --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
+
   build-unified-win-x64:
+    needs: publish-release
     runs-on: windows-latest
     steps:
       - name: Checkout LIME-Hub
@@ -21,7 +136,9 @@ jobs:
       - name: Build Unified LIME Hub + Strata + DeepSeek Harness Bundle
         shell: pwsh
         run: |
-          .\scripts\bundle-unified.ps1
+          $ErrorActionPreference = "Stop"
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v4.0.0" }
+          .\scripts\bundle-unified.ps1 -ZipPath "dist\LIME-Hub-$tag-Unified-win-x64.zip"
 
       - name: Upload Unified Bundle Artifact
         uses: actions/upload-artifact@v4
@@ -29,3 +146,15 @@ jobs:
           name: LIME-Hub-Unified-win-x64
           path: dist/LIME-Hub-*-Unified-win-x64.zip
           retention-days: 14
+
+      - name: Attach Unified Bundle to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          $unifiedZip = "dist\LIME-Hub-$tag-Unified-win-x64.zip"
+          gh release upload $tag $unifiedZip --clobber
+
