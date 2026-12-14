@@ -37,6 +37,10 @@ public sealed class CoreAppsSnapshot
     public string? ComfyUiExePath { get; set; }
     public string? ComfyUiVersion { get; set; }
     public bool ComfyUiRunning { get; set; }
+    public string? ComfyUiCheckpointsDir { get; set; }
+    public bool ComfyHasHunyuan3D { get; set; }
+    public bool ComfyHasFluxSchnell { get; set; }
+    public bool ComfyTextTo3DReady => ComfyHasHunyuan3D && ComfyHasFluxSchnell;
     public ReleaseAssetInfo? ComfyUiLatest { get; set; }
 }
 
@@ -46,6 +50,8 @@ public sealed class AppInstallerService
     public const string DshFeedUrl = "https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml";
     public const string ComfyUiLatestApiUrl = "https://api.github.com/repos/Comfy-Org/desktop/releases/latest";
     public const string ComfyUiWindowsInstallerUrl = "https://download.comfy.org/windows/nsis/x64";
+    public const string Hunyuan3Dv21ModelUrl = "https://huggingface.co/Comfy-Org/hunyuan3D_2.1_repackaged/resolve/main/hunyuan_3d_v2.1.safetensors";
+    public const string FluxSchnellFp8ModelUrl = "https://huggingface.co/Comfy-Org/flux1-schnell/resolve/main/flux1-schnell-fp8.safetensors?download=true";
     public const string StrataLocalBaseUrl = "http://127.0.0.1:47831/v1";
 
     private static readonly HttpClient Http = CreateHttpClient();
@@ -130,6 +136,41 @@ public sealed class AppInstallerService
             break;
         }
         snap.ComfyUiRunning = IsProcessRunning("ComfyUI");
+
+        // Resolve ComfyUI checkpoints directory (from %APPDATA%\ComfyUI\config.json basePath or Documents\ComfyUI)
+        string comfyBase = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ComfyUI");
+        try
+        {
+            var cfgPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ComfyUI", "config.json");
+            if (File.Exists(cfgPath))
+            {
+                var cfgNode = JsonNode.Parse(File.ReadAllText(cfgPath, Encoding.UTF8))?.AsObject();
+                var bp = cfgNode?["basePath"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(bp)) comfyBase = bp.Trim();
+            }
+        }
+        catch { /* Fallback to Documents\ComfyUI */ }
+
+        string ckptDir = Path.Combine(comfyBase, "models", "checkpoints");
+        snap.ComfyUiCheckpointsDir = ckptDir;
+        if (Directory.Exists(ckptDir))
+        {
+            try
+            {
+                var files = Directory.GetFiles(ckptDir, "*.safetensors", SearchOption.TopDirectoryOnly)
+                    .Select(Path.GetFileName)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Cast<string>()
+                    .ToList();
+                snap.ComfyHasHunyuan3D = files.Any(f =>
+                    f.Contains("hunyuan_3d", StringComparison.OrdinalIgnoreCase) ||
+                    f.Contains("hunyuan3d", StringComparison.OrdinalIgnoreCase));
+                snap.ComfyHasFluxSchnell = files.Any(f =>
+                    !f.Contains("hunyuan_3d", StringComparison.OrdinalIgnoreCase) &&
+                    !f.Contains("hunyuan3d", StringComparison.OrdinalIgnoreCase));
+            }
+            catch { /* Ignore */ }
+        }
 
         return snap;
     }
@@ -520,6 +561,57 @@ public sealed class AppInstallerService
         {
             return new OperationResult(false, $"Could not launch ComfyUI Desktop: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Downloads the 100% free, offline Text-to-3D model checkpoints (Hunyuan3D 2.1 + FLUX.1 schnell FP8)
+    /// directly into ComfyUI's models\checkpoints folder, skipping any file already downloaded.
+    /// </summary>
+    public async Task<OperationResult> DownloadOfflineTextTo3DPackAsync(
+        CoreAppsSnapshot snap,
+        Action<float, string>? onProgress = null,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        if (!NetworkGuard.AllowNetwork("Offline Text-to-3D model download", out string offlineReason))
+            return new OperationResult(false, offlineReason);
+
+        string ckptDir = snap.ComfyUiCheckpointsDir
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ComfyUI", "models", "checkpoints");
+        Directory.CreateDirectory(ckptDir);
+
+        var downloads = new List<(string Name, string Url, string DestPath)>();
+        if (!snap.ComfyHasHunyuan3D)
+        {
+            downloads.Add(("Hunyuan3D 2.1 (6.9 GB)", Hunyuan3Dv21ModelUrl, Path.Combine(ckptDir, "hunyuan_3d_v2.1.safetensors")));
+        }
+        if (!snap.ComfyHasFluxSchnell)
+        {
+            downloads.Add(("FLUX.1 [schnell] FP8 (16.1 GB)", FluxSchnellFp8ModelUrl, Path.Combine(ckptDir, "flux1-schnell-fp8.safetensors")));
+        }
+
+        if (downloads.Count == 0)
+            return new OperationResult(true, "Offline Text-to-3D models (Hunyuan3D 2.1 + FLUX Schnell) are already installed!");
+
+        for (int i = 0; i < downloads.Count; i++)
+        {
+            var (label, url, dest) = downloads[i];
+            float sliceStart = i * (95f / downloads.Count);
+            float sliceSpan = 95f / downloads.Count;
+            onLog?.Invoke($"[3D Pack] Downloading {label} -> {dest}");
+
+            var dl = await DownloadFileAsync(
+                url,
+                dest,
+                label,
+                (pct, msg) => onProgress?.Invoke(sliceStart + (pct / 100f) * sliceSpan, msg),
+                onLog,
+                ct);
+            if (!dl.Success) return dl;
+        }
+
+        onProgress?.Invoke(100f, "Offline Text-to-3D pack ready!");
+        return new OperationResult(true, $"Downloaded {downloads.Count} offline Text-to-3D model{(downloads.Count == 1 ? "" : "s")} into {ckptDir}!");
     }
 
     public async Task<OperationResult> DownloadAndInstallStrataAsync(

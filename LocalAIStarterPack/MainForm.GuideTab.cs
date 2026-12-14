@@ -163,29 +163,33 @@ public sealed partial class MainForm
                 "Use LIME Hub's Game Engine MCP servers so Qwen4-35B places your cleaned, textured .glb straight into your scene and writes the gameplay scripts."),
         ]);
 
-        y = AddGuideStepCard(scroll, w, y, "ONE-TIME COMFYUI + AUTOMATIC VRAM HANDOFF SETUP",
+        y = AddGuideStepCard(scroll, w, y, "ONE-CLICK LIME HUB SETUP (ZERO MANUAL COMFYUI WIRING NEEDED!)",
         [
-            ("1. Install ComfyUI (Optional) & Bridge Plugin",
-                "On Setup → ComfyUI Desktop row, click Install (if not installed) and click Bridge Plugin to install LIME Hub's embedded dsh-comfyui-bridge plugin into DeepSeek Harness."),
-            ("2. Run Any Local (Non-'api_') Workflow Once in ComfyUI",
-                "Launch ComfyUI Desktop → Templates → 3D Model → scroll to the bottom → open 'Hunyuan3D 2.1' (or 'Hunyuan3D 2.0') → let it download the free local weights once → click Run once. That registers it as your active local ComfyUI workflow."),
-            ("3. Automatic Single-GPU VRAM Handoff (Zero GPU Overload!)",
-                "When Qwen4-35B calls comfyui_generate_3d or comfyui_generate_image, dsh-comfyui-bridge automatically:\n" +
-                "① Unloads Qwen4-35B from Strata (freeing full GPU VRAM) → ② Runs ComfyUI at 100% GPU speed → ③ Frees ComfyUI VRAM (/free) → ④ Reloads Qwen4-35B in Strata automatically!"),
+            ("1. Click 'Setup 3D Pack' (Below or on Setup Tab)",
+                "LIME Hub automatically handles everything in 1 click:\n" +
+                "• Installs ComfyUI Desktop (if missing),\n" +
+                "• Downloads the 100% free, zero-login offline Text-to-3D models (Hunyuan3D 2.1 + FLUX.1 [schnell] FP8) straight into ComfyUI's checkpoints folder (skipping any file you already have),\n" +
+                "• Installs & enables the autonomous dsh-comfyui-bridge v2.0 plugin in DeepSeek Harness."),
+            ("2. Just Ask Qwen4 in DeepSeek Harness — DSH Manages Everything!",
+                "You never even have to open ComfyUI or wire a workflow manually! Just tell Qwen4-35B:\n" +
+                "\"Generate a 3D medieval Japanese stone lantern using ComfyUI Text-to-3D, then import it into Blender to smooth, decimate, and refine the textures.\""),
+            ("3. Automatic Single-GPU VRAM Handoff & Auto-Launch (Zero GPU Overload!)",
+                "When Qwen4-35B calls comfyui_text_to_3d, dsh-comfyui-bridge v2.0 automatically:\n" +
+                "① Auto-launches ComfyUI if closed → ② Unloads Qwen4-35B from Strata (freeing full GPU VRAM) → ③ Generates a clean concept render (FLUX Schnell) & frees VRAM → ④ Generates the 3D .glb mesh (Hunyuan3D 2.1) & frees ComfyUI VRAM → ⑤ Reloads Qwen4-35B in Strata automatically!"),
             ("4. Useful Slash Commands Inside DeepSeek Harness",
-                "Type /comfyui to check connection, active local model & VRAM handoff status, or /comfyui free to manually unload ComfyUI models from GPU VRAM."),
+                "Type /comfyui to inspect offline 3D readiness & VRAM handoff, /comfyui start to boot ComfyUI, or /comfyui free to manually unload ComfyUI VRAM."),
         ]);
 
         y = AddGuideActionStrip(scroll, w, y,
         [
-            (_appsSnap.ComfyUiInstalled ? "Launch ComfyUI" : "Install ComfyUI (Optional)",
-                AppleButtonVariant.Primary,
+            ("Setup 3D Pack (1-Click)", AppleButtonVariant.Primary, async () => await SetupFullOfflineTextTo3DPackAsync()),
+            (_appsSnap.ComfyUiInstalled ? "Launch ComfyUI" : "Install ComfyUI Only",
+                AppleButtonVariant.Success,
                 async () =>
                 {
                     if (_appsSnap.ComfyUiInstalled) await LaunchOrRestartComfyUiWithUiAsync();
                     else await InstallOrUpdateComfyUiAsync();
                 }),
-            ("Install Bridge Plugin", AppleButtonVariant.Success, async () => await InstallComfyUiBridgePluginAsync()),
             ("See Best ComfyUI Models →", AppleButtonVariant.Secondary, () => { _guideSubTabIndex = 3; RebuildActiveMainTab(); }),
         ]);
 

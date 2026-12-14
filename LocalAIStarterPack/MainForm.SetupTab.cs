@@ -412,33 +412,39 @@ public sealed partial class MainForm
         rowMcpSkills.SecondaryClicked += (_, _) => _mainTabs.SelectedIndex = 2;
         coreCard.Controls.Add(rowMcpSkills);
 
-        // Row 6: ComfyUI Desktop (Optional Local Image & 3D AI + Seamless DSH Bridge Plugin)
+        // Row 6: ComfyUI Desktop (Optional Local Image & 3D AI + 1-Click Offline Text-to-3D Pack + DSH Bridge)
         var comfyBridgePlugin = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
         bool comfyBridgeActive = comfyBridgePlugin is { IsInstalled: true, IsEnabled: true };
+        bool comfyFull3DReady = _appsSnap.ComfyUiInstalled && _appsSnap.ComfyTextTo3DReady && comfyBridgeActive;
+        string comfyModelStatus = _appsSnap.ComfyTextTo3DReady
+            ? "Offline Text-to-3D Ready (FLUX + Hunyuan3D 2.1)"
+            : (_appsSnap.ComfyHasHunyuan3D
+                ? "Hunyuan3D 2.1 ✓  •  Click Setup 3D Pack to add FLUX Schnell"
+                : "Click Setup 3D Pack for 100% offline Text-to-3D (zero login)");
         var rowComfy = new AppleSetupRow
         {
             Location = new Point(0, 4 + rowH * 5),
             Size = new Size(w, rowH),
             Glyph = "◆",
             GlyphColor = AppleTheme.Current.InfoBlue,
-            Title = "ComfyUI Desktop (Optional • Local Image & 3D AI)",
+            Title = "ComfyUI Desktop (Optional • Offline Text-to-3D & Image)",
             Subtitle = _appsSnap.ComfyUiInstalled
-                ? $"Installed v{_appsSnap.ComfyUiVersion ?? "?"}  •  DSH Bridge: {(comfyBridgeActive ? "Connected (uses active ComfyUI model)" : "Not installed — click Bridge Plugin")}"
-                : $"Optional — installs official ComfyUI Desktop ({_appsSnap.ComfyUiLatest?.Version ?? "latest"}) + seamless DSH active-model bridge",
+                ? $"v{_appsSnap.ComfyUiVersion ?? "?"}  •  {comfyModelStatus}  •  Bridge: {(comfyBridgeActive ? "Active" : "Off")}"
+                : $"Optional — 1-click installs ComfyUI + offline Text-to-3D models (FLUX + Hunyuan3D) + autonomous DSH bridge",
             BadgeText = !_appsSnap.ComfyUiInstalled
                 ? (comfyBridgeActive ? "Bridge Ready" : "Optional")
-                : (_appsSnap.ComfyUiRunning ? "Running" : (comfyBridgeActive ? "Ready" : $"v{_appsSnap.ComfyUiVersion ?? "OK"}")),
+                : (comfyFull3DReady ? (_appsSnap.ComfyUiRunning ? "3D Running" : "3D Ready") : (_appsSnap.ComfyUiRunning ? "Running" : $"v{_appsSnap.ComfyUiVersion ?? "OK"}")),
             BadgeTone = !_appsSnap.ComfyUiInstalled
                 ? (comfyBridgeActive ? AppleBadgeTone.Green : AppleBadgeTone.Neutral)
-                : AppleBadgeTone.Green,
+                : (comfyFull3DReady ? AppleBadgeTone.Green : AppleBadgeTone.Blue),
             ShowBadgeDot = _appsSnap.ComfyUiInstalled || comfyBridgeActive,
         };
         rowComfy.ConfigureButtons(
             primaryText: !_appsSnap.ComfyUiInstalled ? "Install" : (_appsSnap.ComfyUiRunning ? "Restart" : "Launch"),
             primaryVariant: !_appsSnap.ComfyUiInstalled ? AppleButtonVariant.Secondary : AppleButtonVariant.Primary,
             primaryEnabled: !_isBusy,
-            secondaryText: comfyBridgeActive ? (_appsSnap.ComfyUiInstalled ? "Reinstall" : null) : "Bridge Plugin",
-            secondaryEnabled: !_isBusy && (_appsSnap.DshInstalled || comfyBridgeActive));
+            secondaryText: comfyFull3DReady ? "Reinstall" : "Setup 3D Pack",
+            secondaryEnabled: !_isBusy);
         rowComfy.PrimaryClicked += async (_, _) =>
         {
             if (!_appsSnap.ComfyUiInstalled)
@@ -448,8 +454,8 @@ public sealed partial class MainForm
         };
         rowComfy.SecondaryClicked += async (_, _) =>
         {
-            if (!comfyBridgeActive)
-                await InstallComfyUiBridgePluginAsync();
+            if (!comfyFull3DReady)
+                await SetupFullOfflineTextTo3DPackAsync();
             else
                 await InstallOrUpdateComfyUiAsync();
         };
@@ -861,9 +867,95 @@ public sealed partial class MainForm
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(
                 res.Success
-                    ? "Installed & enabled DSH ComfyUI Bridge! Run /comfyui inside DeepSeek Harness to verify your live ComfyUI model."
+                    ? "Installed & enabled DSH ComfyUI Bridge v2.0! Run /comfyui inside DeepSeek Harness to verify."
                     : res.Message,
                 res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task SetupFullOfflineTextTo3DPackAsync()
+    {
+        if (_isBusy) return;
+        var steps = new List<string>();
+        if (!_appsSnap.ComfyUiInstalled)
+            steps.Add("Install official ComfyUI Desktop for Windows (~215 MB)");
+        if (!_appsSnap.ComfyHasHunyuan3D)
+            steps.Add("Download Hunyuan3D 2.1 offline 3D model (~6.9 GB, zero sign-in)");
+        if (!_appsSnap.ComfyHasFluxSchnell)
+            steps.Add("Download FLUX.1 [schnell] FP8 offline concept-image model (~16.1 GB, zero sign-in)");
+        var bridge = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
+        if (bridge is not null && (!bridge.IsInstalled || !bridge.IsEnabled))
+            steps.Add("Install & enable autonomous dsh-comfyui-bridge v2.0 plugin in DeepSeek Harness");
+
+        if (steps.Count == 0)
+        {
+            _statusBanner.ShowMessage("Offline Text-to-3D Pack (ComfyUI + FLUX Schnell + Hunyuan3D 2.1 + DSH Bridge) is already ready!", AppleBadgeTone.Green);
+            return;
+        }
+
+        if (!ConfirmApplyAndRestart(
+            "Setup 100% Offline Text-to-3D Pack",
+            steps,
+            affectsStrata: false,
+            affectsDsh: bridge is not null && (!bridge.IsInstalled || !bridge.IsEnabled),
+            confirmButtonText: "Download & Setup"))
+            return;
+
+        bool needsOnline = !_appsSnap.ComfyUiInstalled || !_appsSnap.ComfyHasHunyuan3D || !_appsSnap.ComfyHasFluxSchnell;
+        if (needsOnline && !RequireOnline("Offline Text-to-3D Pack download"))
+            return;
+
+        SetBusy(true, "Setting up 100% Offline Text-to-3D Pack…", progressPct: 4f);
+        try
+        {
+            if (!_appsSnap.ComfyUiInstalled)
+            {
+                var cRes = await _appInstaller.DownloadAndInstallComfyUiAsync(_appsSnap.ComfyUiLatest, (pct, msg) => UpdateProgressSafe(4f + pct * 0.15f, msg), AppendLog);
+                if (!cRes.Success)
+                {
+                    _statusBanner.ShowMessage(cRes.Message, AppleBadgeTone.Red);
+                    return;
+                }
+                _appsSnap = _appInstaller.ScanInstalledApps(_prefs.PreferredDshProfile);
+            }
+
+            if (!_appsSnap.ComfyHasHunyuan3D || !_appsSnap.ComfyHasFluxSchnell)
+            {
+                var mRes = await _appInstaller.DownloadOfflineTextTo3DPackAsync(_appsSnap, (pct, msg) => UpdateProgressSafe(20f + pct * 0.70f, msg), AppendLog);
+                if (!mRes.Success)
+                {
+                    _statusBanner.ShowMessage(mRes.Message, AppleBadgeTone.Red);
+                    return;
+                }
+            }
+
+            if (_dshSnap.IsDshInstalled)
+            {
+                bridge = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase));
+                if (bridge is not null)
+                {
+                    UpdateProgressSafe(93f, "Installing autonomous DSH ComfyUI Bridge v2.0…");
+                    if (!bridge.IsInstalled)
+                        await _dshService.InstallStarterPluginAsync(bridge, _dshSnap, _prefs.PluginInstallSource, AppendLog);
+                    else
+                        _dshService.SetPluginEnabled(bridge, _dshSnap, enabled: true);
+
+                    if (AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+                    {
+                        UpdateProgressSafe(97f, "Restarting DeepSeek Harness to load ComfyUI Bridge…");
+                        await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                    }
+                }
+            }
+
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+            _statusBanner.ShowMessage(
+                "Offline Text-to-3D Pack Ready! Just ask Qwen4 in DeepSeek Harness to create any 3D model — DSH & ComfyUI handle everything automatically!",
+                AppleBadgeTone.Green);
         }
         finally
         {
