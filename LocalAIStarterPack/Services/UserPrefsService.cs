@@ -31,7 +31,7 @@ public sealed class AppProfileSettings
     public Dictionary<string, string> StrataModelConfigs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> EnabledPluginPackages { get; set; } = [];
-    public string DshAgentPreset { get; set; } = "qwen38"; // "qwen38" | "minimal"
+    public string DshAgentPreset { get; set; } = "standard"; // "standard" | "minimal"
 
     public AppProfileSettings Clone()
     {
@@ -151,8 +151,8 @@ public static class UserPrefsService
                 profile.SavedCatalogPresets ??= new Dictionary<string, ModelTweakState>(StringComparer.OrdinalIgnoreCase);
                 profile.SavedCatalogPresets = new Dictionary<string, ModelTweakState>(profile.SavedCatalogPresets, StringComparer.OrdinalIgnoreCase);
                 profile.EnabledPluginPackages ??= [];
-                if (string.IsNullOrWhiteSpace(profile.DshAgentPreset))
-                    profile.DshAgentPreset = "qwen38";
+                if (string.IsNullOrWhiteSpace(profile.DshAgentPreset) || profile.DshAgentPreset.Equals("qwen38", StringComparison.OrdinalIgnoreCase))
+                    profile.DshAgentPreset = "standard";
             }
             // Ship with Default & Max Speed built-in profiles (+ any custom profiles user creates on Setup).
             loaded.PreferredDshProfile = "desktop";

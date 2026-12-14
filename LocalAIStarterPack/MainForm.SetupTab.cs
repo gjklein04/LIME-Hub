@@ -158,7 +158,7 @@ public sealed partial class MainForm
             string desc = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
                 ? "Max Speed — Strata Max Speed, DSH Minimal context & speed-safe plugins only."
                 : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase)
-                    ? "Default — All shipped plugins + Qwen38 context preset & saved Strata settings."
+                    ? "Default — All shipped plugins + DSH Standard mode & saved Strata settings."
                     : $"Custom profile '{activeProf}' — stores its own Strata tweaks, plugins & DSH context.");
             TextRenderer.DrawText(g, desc, sf, new Rectangle(16, 31, maxW, 18), p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -363,7 +363,7 @@ public sealed partial class MainForm
             Glyph = "✦",
             GlyphColor = AppleTheme.Current.Orange,
             Title = $"DSH Starter Pack ({_dshSnap.TotalStarterCount}) & Live Plugin Hub",
-            Subtitle = "LIME Style UI, Save Token, Context, Qwen QoL, Ops, Better Sidebar, Free Search, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
+            Subtitle = "LIME Style UI, Save Token, Context, Ops, Better Sidebar, Free Search, Rewind, Skills, Fastsh + 7,900+ Hub plugins",
             BadgeText = $"{_dshSnap.InstalledStarterCount} / {_dshSnap.TotalStarterCount} Active",
             BadgeTone = allPluginsInstalled ? AppleBadgeTone.Green : AppleBadgeTone.Orange,
             ShowBadgeDot = true,
@@ -994,7 +994,7 @@ public sealed partial class MainForm
             .Where(p => p.IsInstalled && p.IsEnabled && p.Kind != DshPluginKind.NativeFastsh)
             .Select(p => p.PackageName)
             .ToList();
-        snap.DshAgentPreset = profileKey.Equals("max-speed", StringComparison.OrdinalIgnoreCase) ? "minimal" : "qwen38";
+        snap.DshAgentPreset = profileKey.Equals("max-speed", StringComparison.OrdinalIgnoreCase) ? "minimal" : "standard";
         UserPrefsService.Save(_prefs);
     }
 
@@ -1104,7 +1104,7 @@ public sealed partial class MainForm
         {
             toDisable = [];
             toEnable = dshBundles.Where(p => !p.IsEnabled).ToList();
-            targetDshPreset = "qwen38";
+            targetDshPreset = "standard";
         }
         else
         {
@@ -1116,7 +1116,9 @@ public sealed partial class MainForm
             toEnable = customSnap is not null && customSnap.EnabledPluginPackages.Count > 0
                 ? dshBundles.Where(p => !p.IsEnabled && desired.Contains(p.PackageName)).ToList()
                 : [];
-            targetDshPreset = string.IsNullOrWhiteSpace(customSnap?.DshAgentPreset) ? "qwen38" : customSnap.DshAgentPreset;
+            targetDshPreset = string.IsNullOrWhiteSpace(customSnap?.DshAgentPreset) || customSnap.DshAgentPreset.Equals("qwen38", StringComparison.OrdinalIgnoreCase)
+                ? "standard"
+                : customSnap.DshAgentPreset;
         }
 
         var summary = new List<string>();
@@ -1131,7 +1133,7 @@ public sealed partial class MainForm
         else if (isDefault)
         {
             summary.Add("Strata → Restore saved Default model settings");
-            summary.Add("DeepSeek Harness → Keep Qwen38 plugin enabled & set default context preset to 'qwen38'");
+            summary.Add("DeepSeek Harness → Use native Standard mode (no Qwen38 override)");
             summary.Add(toEnable.Count > 0
                 ? $"Plugins → Enable all {toEnable.Count} shipped starter plugin(s)"
                 : "Plugins → All shipped plugins already enabled");
@@ -1200,11 +1202,12 @@ public sealed partial class MainForm
                 AppendLog($"[{targetDisplay} Profile] {res.Message}");
             }
 
-            // 3. Apply DSH default context preset ("minimal" for Max Speed, "qwen38" for Default) & repair LIME Style composer
+            // 3. Apply DSH default context preset ("minimal" for Max Speed, native "standard" for Default) & clean plugin languages
             if (!string.IsNullOrWhiteSpace(_dshSnap.ProfileDir))
             {
                 DshPluginService.SetDshAgentPresetDefault(_dshSnap.ProfileDir, targetDshPreset, AppendLog);
                 DshPluginService.RepairLimeStyleComposerGlitch(_dshSnap.ProfileDir, AppendLog);
+                DshPluginService.EnforceEnglishAndCleanNonEnglishFiles(_dshSnap.ProfileDir, AppendLog);
             }
 
             _prefs.ActiveSetupProfile = targetKey;

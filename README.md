@@ -52,6 +52,11 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
+### Highlights in v2.7.0 (Machine-Language Plugins & Native Standard Mode)
+
+- **Machine-Language / English-Only Shipped Plugins** — Automatically strips unused locale packs and patches hardcoded Chinese plugin defaults to match your Windows system (or Settings) language — keeping English-only on English PCs and English + your OS language on non-English PCs.
+- **Removed `Qwen3.8 / Local Model QoL` Plugin & Restored Native Standard Mode** — Removed `dsh-qwen38-local-qol` from the starter pack (now 15 streamlined starter plugins) and switched the **Default** profile back to DeepSeek Harness's native **Standard** mode for cleaner, more reliable results.
+
 ### Highlights in v2.6.2 (Strata Tweaks Fit & Zero Horizontal Scroll)
 
 - **Eliminated Horizontal Scrollbar on Strata Tweaks** — Fixed sub-tab content height estimates (`Speed`, `ESP & Loop`, `Hidden`) and locked `ScrollableContentPanel` to vertical-only scrolling so every card fits cleanly inside the viewport without horizontal scrollbars.
@@ -160,7 +165,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v2.6.2-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme embedded inside)* — or **`LIME-Hub-v2.6.2-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
+2. Download **`LIME-Hub-v2.7.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme embedded inside)* — or **`LIME-Hub-v2.7.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
 3. Extract the folder and run **`LIME Hub.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 

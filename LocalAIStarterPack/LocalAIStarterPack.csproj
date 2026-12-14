@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\LimeHub.ico</ApplicationIcon>
     <AssemblyName>LIME Hub</AssemblyName>
     <RootNamespace>LocalAIStarterPack</RootNamespace>
-    <Version>2.6.2</Version>
+    <Version>2.7.0</Version>
     <AssemblyTitle>LIME Hub — Local AI Model Environment</AssemblyTitle>
     <Product>LIME Hub</Product>
     <Description>LIME Hub (Local AI Model Environment) — All-in-one Windows companion suite for Strata Desktop, DeepSeek Harness, DSH Plugin Hub, Skills Hub, MCP Servers, and hardware-tuned 8GB–24GB Local AI optimization</Description>
@@ -23,7 +23,6 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\LimeHub.png" LogicalName="LimeHub.png" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-claude-style-0.23.0-lime.zip" LogicalName="EmbeddedPlugin:dsh-claude-style-0.23.0-lime.zip" />
-    <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-qwen-local-qol-0.3.10.zip" LogicalName="EmbeddedPlugin:dsh-qwen-local-qol-0.3.10.zip" />
   </ItemGroup>
 
 </Project>

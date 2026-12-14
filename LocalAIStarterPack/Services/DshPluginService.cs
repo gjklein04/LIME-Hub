@@ -162,10 +162,6 @@ public sealed class DshPluginService
             "One-click whale-tail prompt enhancer in the composer with undo support",
             "Composer", DshPluginKind.DshBundle, "dsh-prompt-rewriter-", "1.11.1", "1.11.1"),
 
-        new("qwen-local-qol", "dsh-qwen38-local-qol", "Qwen3.8 / Local Model QoL",
-            "Local Qwen3.8 thinking budgets, vision+tools, and clean compaction preset for Strata/llama.cpp",
-            "Local AI", DshPluginKind.DshBundle, "dsh-qwen-local-qol-", "0.3.10", "0.3.10", LocalArchiveOnly: true, PreferLocalArchive: true),
-
         new("dsh-rewind", "dsh-rewind-plugin", "DSH Conversation Rewind",
             "In-window conversation checkpoints with full workspace file restore",
             "Safety", DshPluginKind.DshBundle, "dsh-rewind-", "0.26.0", "0.28.0"),
@@ -593,10 +589,7 @@ public sealed class DshPluginService
             }
             else if (def.LocalArchiveOnly)
             {
-                if (def.PackageName.Equals("dsh-qwen38-local-qol", StringComparison.OrdinalIgnoreCase))
-                    installSpec = "github:Yunado/dsh-qwen-local-qol#v0.3.10";
-                else
-                    return new OperationResult(false, $"Embedded archive for {def.DisplayName} could not be found.");
+                return new OperationResult(false, $"Embedded archive for {def.DisplayName} could not be found.");
             }
             else
             {
@@ -663,10 +656,6 @@ public sealed class DshPluginService
             var prepared = PrepareLocalArchiveForPnpm(localZip, item.PackageName, onLog);
             if (!prepared.Success) return prepared;
             spec = prepared.Message;
-        }
-        else if (item.StarterDef is { LocalArchiveOnly: true })
-        {
-            spec = "github:Yunado/dsh-qwen-local-qol";
         }
         else
         {
@@ -912,25 +901,31 @@ public sealed class DshPluginService
     }
 
     /// <summary>
-    /// Sets English as the default language for installed DSH plugins and safely strips non-English locale packs,
-    /// non-English documentation, screenshots, and source locale files from third-party plugins to reclaim disk space.
-    /// Never modifies @deepseek-ai/* core host runtime packages.
+    /// <summary>
+    /// Converts installed third-party DSH plugins to English-only (on English PCs) or English + the machine/selected
+    /// language (on non-English PCs), stripping unused locale packs/docs to save space and patching hardcoded Chinese
+    /// defaults to match the user's machine language. Never modifies @deepseek-ai/* core host runtime packages.
     /// </summary>
     public static (int FilesRemoved, long BytesFreed, int DefaultsPatched) EnforceEnglishAndCleanNonEnglishFiles(
-        string profileDir,
-        Action<string>? onLog = null)
-    {
-        // Preserves all plugin languages so the user's system/selected language works across plugins.
-        return (0, 0, 0);
-    }
-
-    private static (int FilesRemoved, long BytesFreed, int DefaultsPatched) LegacyEnforceEnglishUnused(
         string profileDir,
         Action<string>? onLog = null)
     {
         int removed = 0;
         long bytesFreed = 0;
         int patched = 0;
+
+        string activeLang = LocalizationService.ActiveLanguageCode;
+        if (string.IsNullOrWhiteSpace(activeLang)) activeLang = "en";
+        activeLang = activeLang.Trim().ToLowerInvariant();
+        bool keepExtraLang = !activeLang.Equals("en", StringComparison.OrdinalIgnoreCase);
+
+        bool ShouldKeepLocaleToken(string fileNameOrPath)
+        {
+            var fn = Path.GetFileName(fileNameOrPath);
+            if (fn.StartsWith("en", StringComparison.OrdinalIgnoreCase)) return true;
+            if (keepExtraLang && fn.StartsWith(activeLang, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
 
         var nodeModules = Path.Combine(profileDir, "node_modules");
         if (!Directory.Exists(nodeModules))
@@ -950,7 +945,6 @@ public sealed class DshPluginService
             foreach (var file in Directory.EnumerateFiles(nodeModules, "*", SearchOption.AllDirectories))
             {
                 var rel = Path.GetRelativePath(nodeModules, file).Replace('\\', '/');
-                // Strictly preserve DeepSeek Harness core packages
                 if (rel.StartsWith("@deepseek-ai/", StringComparison.OrdinalIgnoreCase))
                     continue;
 
@@ -958,34 +952,38 @@ public sealed class DshPluginService
                 var ext = Path.GetExtension(file);
                 var parentDirName = Path.GetFileName(Path.GetDirectoryName(file) ?? "");
 
-                // Case 1: Non-English locale JSON files inside locale/ or locales/ folders
+                // Case 1: Locale JSON files inside locale/ or locales/ folders — keep English (+ active machine language) only
                 if ((parentDirName.Equals("locale", StringComparison.OrdinalIgnoreCase) ||
                      parentDirName.Equals("locales", StringComparison.OrdinalIgnoreCase)) &&
                     ext.Equals(".json", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!fileName.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                    if (!ShouldKeepLocaleToken(fileName))
                     {
                         TryDeleteFile(file, ref removed, ref bytesFreed);
                     }
                     continue;
                 }
 
-                // Case 2: Non-English READMEs, changelogs, screenshots, banners, SVGs, and TS locale sources
+                // Case 2: Non-matching READMEs, changelogs, screenshots, banners, SVGs, and TS locale sources
                 if (safeDocOrAssetExts.Contains(ext) && nonEnglishLangFilePattern.IsMatch(fileName))
                 {
-                    // Guard against accidentally deleting code files that happen to contain short tokens like "es" in normal words
-                    bool isExplicitLangSuffix = Regex.IsMatch(
+                    var m = Regex.Match(
                         fileName,
-                        @"(?:[._\-](zh|zh[-_]cn|zh[-_]tw|zh[-_]hk|zh[-_]mo|ja|ko|ru|fr|de|es|pt|cn)|locales[-_](?!en)[a-z]{2}(?:[-_][a-z]{2})?)\.(md|png|svg|webp|jpg|jpeg|ts|txt)$",
+                        @"(?:[._\-](zh|zh[-_]cn|zh[-_]tw|zh[-_]hk|zh[-_]mo|ja|ko|ru|fr|de|es|pt|cn)|locales[-_](?!en)([a-z]{2})(?:[-_][a-z]{2})?)\.(md|png|svg|webp|jpg|jpeg|ts|txt)$",
                         RegexOptions.IgnoreCase);
-                    if (isExplicitLangSuffix)
+                    if (m.Success)
                     {
-                        TryDeleteFile(file, ref removed, ref bytesFreed);
+                        string langTag = (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).ToLowerInvariant();
+                        bool matchesActive = keepExtraLang && (langTag.StartsWith(activeLang, StringComparison.OrdinalIgnoreCase) || (activeLang == "zh" && langTag == "cn"));
+                        if (!matchesActive)
+                        {
+                            TryDeleteFile(file, ref removed, ref bytesFreed);
+                        }
                     }
                 }
             }
 
-            // Strip removed non-English locale paths from any dsh-plugin.json manifests so DSH never logs missing-file warnings
+            // Strip removed locale paths from any dsh-plugin.json manifests so DSH never logs missing-file warnings
             foreach (var manifest in Directory.EnumerateFiles(nodeModules, "dsh-plugin.json", SearchOption.AllDirectories))
             {
                 var rel = Path.GetRelativePath(nodeModules, manifest).Replace('\\', '/');
@@ -995,7 +993,7 @@ public sealed class DshPluginService
                     var text = File.ReadAllText(manifest, Encoding.UTF8);
                     var root = JsonNode.Parse(text)?.AsObject();
                     if (root is null) continue;
-                    bool changed = PruneNonEnglishLocalesInJson(root);
+                    bool changed = PruneNonEnglishLocalesInJson(root, activeLang);
                     if (changed)
                     {
                         File.WriteAllText(manifest, root.ToJsonString(JsonWriteOptions) + "\n", new UTF8Encoding(false));
@@ -1005,25 +1003,27 @@ public sealed class DshPluginService
                 catch { /* Ignore unreadable manifest */ }
             }
 
-            // Enforce English defaults on plugins known to ship defaulting to zh / zh-CN
-            patched += PatchPluginEnglishDefaults(nodeModules);
+            // Enforce machine-language defaults (English on EN machines) on plugins known to hardcode zh / zh-CN
+            patched += PatchPluginEnglishDefaults(nodeModules, activeLang);
 
             if (removed > 0 || patched > 0)
             {
                 double mb = bytesFreed / (1024.0 * 1024.0);
-                onLog?.Invoke($"[English Cleanup] Removed {removed} non-English plugin files ({mb:0.2} MB freed) and enforced English defaults ({patched} file(s) updated).");
+                string keptDesc = keepExtraLang ? $"English + {activeLang.ToUpperInvariant()}" : "English-only";
+                onLog?.Invoke($"[Plugin Language] Kept {keptDesc}: removed {removed} unused locale file(s) ({mb:0.2} MB freed) and updated {patched} default(s).");
             }
         }
         catch (Exception ex)
         {
-            onLog?.Invoke($"[English Cleanup] Warning: {ex.Message}");
+            onLog?.Invoke($"[Plugin Language] Warning: {ex.Message}");
         }
 
         return (removed, bytesFreed, patched);
     }
 
-    private static bool PruneNonEnglishLocalesInJson(JsonNode node)
+    private static bool PruneNonEnglishLocalesInJson(JsonNode node, string activeLang)
     {
+        bool keepExtra = !string.IsNullOrWhiteSpace(activeLang) && !activeLang.Equals("en", StringComparison.OrdinalIgnoreCase);
         bool changed = false;
         if (node is JsonObject obj)
         {
@@ -1034,8 +1034,10 @@ public sealed class DshPluginService
                     for (int i = arr.Count - 1; i >= 0; i--)
                     {
                         string val = arr[i]?.GetValue<string>() ?? "";
-                        if (!string.IsNullOrEmpty(val) &&
-                            !Path.GetFileName(val).StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                        string fn = Path.GetFileName(val);
+                        bool keep = fn.StartsWith("en", StringComparison.OrdinalIgnoreCase)
+                            || (keepExtra && fn.StartsWith(activeLang, StringComparison.OrdinalIgnoreCase));
+                        if (!string.IsNullOrEmpty(val) && !keep)
                         {
                             arr.RemoveAt(i);
                             changed = true;
@@ -1044,7 +1046,7 @@ public sealed class DshPluginService
                 }
                 else if (kv.Value is not null)
                 {
-                    if (PruneNonEnglishLocalesInJson(kv.Value)) changed = true;
+                    if (PruneNonEnglishLocalesInJson(kv.Value, activeLang)) changed = true;
                 }
             }
         }
@@ -1052,14 +1054,34 @@ public sealed class DshPluginService
         {
             foreach (var item in list)
             {
-                if (item is not null && PruneNonEnglishLocalesInJson(item)) changed = true;
+                if (item is not null && PruneNonEnglishLocalesInJson(item, activeLang)) changed = true;
             }
         }
         return changed;
     }
 
-    private static int PatchPluginEnglishDefaults(string nodeModules)
+    private static int PatchPluginEnglishDefaults(string nodeModules, string activeLang)
     {
+        // On Chinese OS/language keep native zh-CN defaults; on English and all other locales match the machine language
+        if (activeLang.Equals("zh", StringComparison.OrdinalIgnoreCase))
+            return 0;
+
+        string targetLang = string.IsNullOrWhiteSpace(activeLang) ? "en" : activeLang.ToLowerInvariant();
+        string targetMarket = targetLang switch
+        {
+            "es" => "es-ES",
+            "fr" => "fr-FR",
+            "de" => "de-DE",
+            "pt" => "pt-BR",
+            "ja" => "ja-JP",
+            "ko" => "ko-KR",
+            "ru" => "ru-RU",
+            _ => "en-US",
+        };
+        string acceptHeader = targetLang == "en"
+            ? "en-US,en;q=0.9"
+            : $"{targetMarket},{targetLang};q=0.9,en;q=0.8";
+
         int patched = 0;
 
         void PatchText(string relPath, params (string OldVal, string NewVal)[] replacements)
@@ -1082,19 +1104,19 @@ public sealed class DshPluginService
         }
 
         PatchText("dsh-free-search/lib/index.js",
-            ("lang: z.string().default(\"zh\").volatile()", "lang: z.string().default(\"en\").volatile()"),
-            ("bingMarket: z.string().default(\"zh-CN\").volatile()", "bingMarket: z.string().default(\"en-US\").volatile()"));
+            ("lang: z.string().default(\"zh\").volatile()", $"lang: z.string().default(\"{targetLang}\").volatile()"),
+            ("bingMarket: z.string().default(\"zh-CN\").volatile()", $"bingMarket: z.string().default(\"{targetMarket}\").volatile()"));
         PatchText("dsh-free-search/lib/client.js",
-            ("useState(\"zh-CN\")", "useState(\"en-US\")"),
-            ("v.bingMarket === undefined ? \"zh-CN\"", "v.bingMarket === undefined ? \"en-US\""));
+            ("useState(\"zh-CN\")", $"useState(\"{targetMarket}\")"),
+            ("v.bingMarket === undefined ? \"zh-CN\"", $"v.bingMarket === undefined ? \"{targetMarket}\""));
         PatchText("dsh-free-search/lib/mcp_server.js",
-            ("env(\"MCP_LANG\", \"zh\")", "env(\"MCP_LANG\", \"en\")"));
+            ("env(\"MCP_LANG\", \"zh\")", $"env(\"MCP_LANG\", \"{targetLang}\")"));
         PatchText("dsh-free-search/lib/engines/shared.js",
-            ("export const ACCEPT_LANG = \"zh-CN,zh;q=0.9,en;q=0.8\";", "export const ACCEPT_LANG = \"en-US,en;q=0.9\";"));
+            ("export const ACCEPT_LANG = \"zh-CN,zh;q=0.9,en;q=0.8\";", $"export const ACCEPT_LANG = \"{acceptHeader}\";"));
         PatchText("dsh-plugin/lib/http/diagnostics.js",
             ("https://api.dsh-plugin.org/plugins.zh.json", "https://api.dsh-plugin.org/plugins.en.json"));
         PatchText("dsh-ops/lib/panel/panel.html",
-            ("<html lang=\"zh-CN\">", "<html lang=\"en\">"));
+            ("<html lang=\"zh-CN\">", $"<html lang=\"{targetLang}\">"));
 
         return patched;
     }
@@ -1764,13 +1786,13 @@ public sealed class DshPluginService
     }
 
     /// <summary>
-    /// Sets DeepSeek Harness's default agent preset (e.g. "minimal" for Max Speed, "qwen38" for Default)
-    /// inside cordis.patch.yml cleanly and idempotently with a .bak backup.
+    /// Sets DeepSeek Harness's default agent preset ("minimal" for Max Speed, or "standard" to clear any
+    /// override and use DeepSeek Harness's native Standard mode) inside cordis.patch.yml cleanly with a .bak backup.
     /// </summary>
     public static OperationResult SetDshAgentPresetDefault(string profileDir, string presetId, Action<string>? onLog = null)
     {
-        if (string.IsNullOrWhiteSpace(profileDir) || string.IsNullOrWhiteSpace(presetId))
-            return new OperationResult(false, "Invalid DSH profile directory or preset ID.");
+        if (string.IsNullOrWhiteSpace(profileDir))
+            return new OperationResult(false, "Invalid DSH profile directory.");
 
         try
         {
@@ -1789,7 +1811,16 @@ public sealed class DshPluginService
             var managedPattern = new Regex(@"(?ms)\r?\n?# lime-agent-preset:start.*?# lime-agent-preset:end\r?\n?", RegexOptions.Compiled);
             string cleaned = managedPattern.Replace(existing, "\n").TrimEnd();
 
-            string safeId = presetId.Trim();
+            string safeId = (presetId ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(safeId)
+                || safeId.Equals("standard", StringComparison.OrdinalIgnoreCase)
+                || safeId.Equals("default", StringComparison.OrdinalIgnoreCase))
+            {
+                File.WriteAllText(patchPath, cleaned + "\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                onLog?.Invoke("[DSH Preset] Cleared preset override — DeepSeek Harness will use native Standard mode.");
+                return new OperationResult(true, "DeepSeek Harness set to native Standard mode.");
+            }
+
             string block =
                 "\n# lime-agent-preset:start\n" +
                 "- id: agent-preset-registry\n" +

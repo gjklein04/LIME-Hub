@@ -1176,6 +1176,7 @@ public sealed partial class MainForm : Form
                 }
                 _pendingPluginToggles.Clear();
                 DshPluginService.RepairLimeStyleComposerGlitch(_dshSnap.ProfileDir, AppendLog);
+                DshPluginService.EnforceEnglishAndCleanNonEnglishFiles(_dshSnap.ProfileDir, AppendLog);
             }
 
             // 3. Apply staged Strata Tweaks (and hardware args if preset was staged!)
