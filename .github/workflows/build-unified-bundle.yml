@@ -57,14 +57,18 @@ jobs:
           if (Test-Path "LICENSE") { Copy-Item "LICENSE" $stagePortable -Force }
           if (Test-Path "THIRD_PARTY_NOTICES.md") { Copy-Item "THIRD_PARTY_NOTICES.md" $stagePortable -Force }
 
+          $portableExe = "dist\out\LIME-Hub-$tag-Portable.exe"
           $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
           $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
 
+          Copy-Item "dist\portable\LIME Hub.exe" $portableExe -Force
           Compress-Archive -Path "$stagePortable\*" -DestinationPath $portableZip -Force
           Copy-Item "dist\lite\LIME Hub.exe" $liteExe -Force
 
+          $pExeHash = (Get-FileHash -Algorithm SHA256 $portableExe).Hash.ToLower()
           $pHash = (Get-FileHash -Algorithm SHA256 $portableZip).Hash.ToLower()
           $lHash = (Get-FileHash -Algorithm SHA256 $liteExe).Hash.ToLower()
+          $pExeSize = "{0:N1} MB" -f ((Get-Item $portableExe).Length / 1MB)
           $pSize = "{0:N1} MB" -f ((Get-Item $portableZip).Length / 1MB)
           $lSize = "{0:N1} MB" -f ((Get-Item $liteExe).Length / 1MB)
 
@@ -88,12 +92,13 @@ jobs:
           ### Downloads & SHA-256 Checksums
           | Asset | Size | SHA-256 | Recommended For |
           |---|---:|---|---|
-          | `LIME-Hub-__TAG__-win-x64-Portable.zip` | __PSIZE__ | `__PHASH__` | Most users (self-contained, no .NET 10 runtime needed) |
-          | `LIME-Hub-__TAG__-Lite.exe` | __LSIZE__ | `__LHASH__` | Users who already have the .NET 10 Desktop Runtime |
+          | `LIME-Hub-__TAG__-Portable.exe` | __PEXESIZE__ | `__PEXEHASH__` | Standalone single-file EXE — no .NET 10 runtime needed |
+          | `LIME-Hub-__TAG__-Lite.exe` | __LSIZE__ | `__LHASH__` | Lite single-file EXE — requires .NET 10 Desktop Runtime |
+          | `LIME-Hub-__TAG__-win-x64-Portable.zip` | __PSIZE__ | `__PHASH__` | Portable ZIP with LICENSE & THIRD_PARTY_NOTICES.md |
 
           > **Third-Party Disclaimer**: LIME Hub does not own, author, or verify third-party plugins, skills, or MCP servers. Install external community packages at your own risk. Third-party open-source attributions for Strata and DeepSeek Harness are included in `THIRD_PARTY_NOTICES.md`.
           '@
-          $notes = $notes.Replace("__TAG__", $tag).Replace("__PSIZE__", $pSize).Replace("__PHASH__", $pHash).Replace("__LSIZE__", $lSize).Replace("__LHASH__", $lHash)
+          $notes = $notes.Replace("__TAG__", $tag).Replace("__PEXESIZE__", $pExeSize).Replace("__PEXEHASH__", $pExeHash).Replace("__PSIZE__", $pSize).Replace("__PHASH__", $pHash).Replace("__LSIZE__", $lSize).Replace("__LHASH__", $lHash)
           Set-Content -Path "dist\out\release_notes.md" -Value $notes -Encoding UTF8
 
       - name: Upload Portable & Lite Artifacts
@@ -101,8 +106,9 @@ jobs:
         with:
           name: LIME-Hub-Release-win-x64
           path: |
-            dist/out/LIME-Hub-*-win-x64-Portable.zip
+            dist/out/LIME-Hub-*-Portable.exe
             dist/out/LIME-Hub-*-Lite.exe
+            dist/out/LIME-Hub-*-win-x64-Portable.zip
           retention-days: 14
 
       - name: Publish GitHub Release
@@ -113,6 +119,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Continue"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
+          $portableExe = "dist\out\LIME-Hub-$tag-Portable.exe"
           $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
           $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
           $title = "LIME Hub $tag — Single-App Auto-Start (Strata + DSH + ComfyUI) & Minimal Expandable UI"
@@ -121,12 +128,12 @@ jobs:
           $exists = ($LASTEXITCODE -eq 0)
           $ErrorActionPreference = "Stop"
           if ($exists) {
-            gh release upload $tag $portableZip $liteExe --clobber
+            gh release upload $tag $portableExe $portableZip $liteExe --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
             gh release edit $tag --title $title --notes-file "dist\out\release_notes.md"
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } else {
-            gh release create $tag $portableZip $liteExe --title $title --notes-file "dist\out\release_notes.md" --latest
+            gh release create $tag $portableExe $portableZip $liteExe --title $title --notes-file "dist\out\release_notes.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
 
@@ -168,4 +175,3 @@ jobs:
           $unifiedZip = "dist\LIME-Hub-$tag-Unified-win-x64.zip"
           gh release upload $tag $unifiedZip --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload unified failed" }
-
