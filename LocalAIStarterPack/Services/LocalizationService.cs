@@ -97,11 +97,12 @@ public static class LocalizationService
     {
         ["en"] = new()
         {
+            ["nav.chat"] = "Chat",
             ["nav.setup"] = "Setup",
             ["nav.plugins"] = "Plugins & Hub",
             ["nav.skills"] = "Skills Hub",
             ["nav.mcp"] = "MCP Servers",
-            ["nav.strata"] = "Strata Tweaks",
+            ["nav.strata"] = "Strata & Models",
             ["nav.hardware"] = "Hardware",
             ["nav.settings"] = "Settings",
             ["sidebar.quick_cmd"] = "Quick Command",

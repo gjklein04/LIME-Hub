@@ -27,6 +27,7 @@ public enum VectorIconKind
     History,
     Gauge,
     Info,
+    MessageSquare,
 }
 
 /// <summary>
@@ -222,6 +223,15 @@ public static class VectorIcons
                 g.DrawEllipse(pen, Px(3), Py(3), Px(21) - Px(3), Py(21) - Py(3));
                 g.DrawLine(pen, Pt(12, 11), Pt(12, 16.5f));
                 g.FillEllipse(brush, Px(11.1f), Py(7.1f), s * 0.085f, s * 0.085f);
+                break;
+
+            case VectorIconKind.MessageSquare:
+                g.DrawLines(pen,
+                [
+                    Pt(4, 5), Pt(20, 5), Pt(20, 16.5f), Pt(9, 16.5f), Pt(4, 20.5f), Pt(4, 5),
+                ]);
+                g.DrawLine(pen, Pt(8, 9.5f), Pt(16, 9.5f));
+                g.DrawLine(pen, Pt(8, 12.8f), Pt(13.5f, 12.8f));
                 break;
         }
 

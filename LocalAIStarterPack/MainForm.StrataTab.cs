@@ -117,13 +117,15 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(CardWidth, 32),
-            Items = ["⚡ Speed", "✦ ESP & Loop", "⚙ Hidden", "❖ All Models"],
-            SelectedIndex = _strataSubTabIndex,
+            Items = ["⚡ Speed", "✦ ESP & Loop", "⚙ Hidden", "❖ All Models", "↓ Downloads & Run"],
+            SelectedIndex = Math.Clamp(_strataSubTabIndex, 0, 4),
         };
         subTabs.SelectedIndexChanged += (_, _) =>
         {
             _strataSubTabIndex = subTabs.SelectedIndex;
             RebuildActiveMainTab();
+            if (_strataSubTabIndex == 4)
+                _ = RefreshStrataNativeStateAsync(forceRefresh: true);
         };
         _contentHost.Controls.Add(subTabs);
         y = subTabs.Bottom + 10;
@@ -168,6 +170,12 @@ public sealed partial class MainForm
                 c.Dispose();
             _strataTabScroll.Controls.Clear();
             _visibleStrataCheckBoxes.Clear();
+
+            if (_strataSubTabIndex == 4)
+            {
+                BuildStrataDownloadsAndRunSubTab(_strataTabScroll);
+                return;
+            }
 
             var model = _activeModel;
             if (model is null) return;
@@ -1345,12 +1353,17 @@ public sealed partial class MainForm
     private async Task ExecuteRestartOnlyAsync()
     {
         if (_isBusy) return;
-        SetBusy(true, _strataSnap.IsDesktopRunning ? "Restarting Strata Desktop…" : "Launching Strata Desktop…", indeterminate: true);
+        SetBusy(true, (_strataHost.IsOwnedByLimeHub || _strataSnap.IsDesktopRunning) ? "Restarting headless Strata engine…" : "Starting headless Strata engine…", indeterminate: true);
         try
         {
-            var res = await _strataService.RestartStrataDesktopAsync(_strataSnap);
-            if (res.Success) _strataNeedsRestart = false;
+            var res = await _strataHost.RestartAsync(AppendLog);
+            if (res.Success)
+            {
+                _strataNeedsRestart = false;
+                _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+            }
             RefreshAllState(showToast: false, allowAutoSelect: true);
+            UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
         finally
@@ -1524,7 +1537,7 @@ public sealed partial class MainForm
             }
         }
 
-        bool nowRunning = AppInstallerService.IsProcessRunning("strata-desktop");
+        bool nowRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || AppInstallerService.IsProcessRunning("strata-desktop");
         var nowLoadedInfo = _strataService.DetectLoadedModel();
         bool loadedChanged = !string.Equals(_strataSnap.LoadedModel?.ModelId, nowLoadedInfo?.ModelId, StringComparison.OrdinalIgnoreCase) ||
                              !string.Equals(_strataSnap.LoadedModel?.State, nowLoadedInfo?.State, StringComparison.OrdinalIgnoreCase);

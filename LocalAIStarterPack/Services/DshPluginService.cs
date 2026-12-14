@@ -183,6 +183,10 @@ public sealed class DshPluginService
             "Live context dashboard & pruning insights so long sessions stay fast without bloating KV cache",
             "Speed", DshPluginKind.DshBundle, "dsh-context-", "0.92.0", "0.92.0"),
 
+        new("lime-strata-sync", "dsh-lime-strata-sync", "LIME Strata Auto-Model Sync",
+            "Automatically keeps DeepSeek Harness pointed at whichever model is currently loaded in LIME Hub's embedded Strata engine (+ /strata command)",
+            "Core Bridge", DshPluginKind.DshBundle, "dsh-lime-strata-sync-", "1.0.0", "1.0.0", LocalArchiveOnly: true, PreferLocalArchive: true),
+
         new("comfyui-bridge", "dsh-comfyui-bridge", "DSH ComfyUI Bridge (Local Image & 3D AI)",
             "Auto-launches ComfyUI, TRELLIS.2 (4B Full PBR) + Hunyuan3D 2.1 (512^3), auto 3D plugin priority, floor-shadow cleaner & Strata Native VRAM handoff",
             "Image & 3D", DshPluginKind.DshBundle, "dsh-comfyui-bridge-", "2.3.0", "2.3.0", LocalArchiveOnly: true, PreferLocalArchive: true, IsOptional: true),
@@ -198,16 +202,13 @@ public sealed class DshPluginService
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        var dshExe = Path.Combine(localAppData, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe");
-        var dshCli = Path.Combine(localAppData, "Programs", "DeepSeek Harness", "resources", "runtime", "cli", "bin", "dsh.cmd");
-
-        if (File.Exists(dshExe))
+        var dshRt = BundledRuntimeService.ResolveDshRuntime();
+        if (dshRt.IsAvailable)
         {
             snap.IsDshInstalled = true;
-            snap.DshExePath = dshExe;
-            if (File.Exists(dshCli))
-                snap.DshCliPath = dshCli;
-            snap.DshHostVersion = AppInstallerService.DetectDshDesktopVersion(userProfile, localAppData);
+            snap.DshExePath = dshRt.DesktopExePath ?? dshRt.CliCmdPath;
+            snap.DshCliPath = dshRt.CliCmdPath;
+            snap.DshHostVersion = dshRt.Version;
         }
         snap.IsDshRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
         snap.IsHost030OrNewer = IsVersion030OrNewer(snap.DshHostVersion);
@@ -653,7 +654,8 @@ public sealed class DshPluginService
 
         string spec;
         if (item.PackageName.Equals("dsh-claude-style", StringComparison.OrdinalIgnoreCase)
-            || item.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase))
+            || item.PackageName.Equals("dsh-comfyui-bridge", StringComparison.OrdinalIgnoreCase)
+            || item.PackageName.Equals("dsh-lime-strata-sync", StringComparison.OrdinalIgnoreCase))
         {
             string prefix = item.StarterDef?.ArchivePrefix ?? (item.PackageName + "-");
             var localZip = item.LocalArchivePath ?? DiscoverLocalArchives().FirstOrDefault(f =>
@@ -1366,6 +1368,10 @@ public sealed class DshPluginService
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+
+        var dshRt = BundledRuntimeService.ResolveDshRuntime();
+        if (!string.IsNullOrEmpty(dshRt.PrimaryRuntimeDir) && Directory.Exists(dshRt.PrimaryRuntimeDir))
+            psi.Environment["DSH_PRIMARY_RUNTIME"] = dshRt.PrimaryRuntimeDir;
 
         using var proc = new Process { StartInfo = psi };
         proc.OutputDataReceived += (_, e) =>

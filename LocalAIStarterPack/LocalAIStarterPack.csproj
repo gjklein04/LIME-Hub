@@ -10,20 +10,27 @@
     <ApplicationIcon>Assets\LimeHub.ico</ApplicationIcon>
     <AssemblyName>LIME Hub</AssemblyName>
     <RootNamespace>LocalAIStarterPack</RootNamespace>
-    <Version>3.1.0</Version>
-    <AssemblyTitle>LIME Hub — Local AI Model Environment</AssemblyTitle>
+    <Version>4.0.0</Version>
+    <AssemblyTitle>LIME Hub — Unified Local AI Suite</AssemblyTitle>
     <Product>LIME Hub</Product>
-    <Description>LIME Hub (Local AI Model Environment) — All-in-one Windows companion suite for Strata Desktop, DeepSeek Harness, DSH Plugin Hub, Skills Hub, MCP Servers, and hardware-tuned 8GB–24GB Local AI optimization</Description>
+    <Description>LIME Hub (Local AI Model Environment) — Unified all-in-one Windows Local AI suite with embedded Strata engine/model manager, embedded DeepSeek Harness Chat tab, DSH Plugin Hub, Skills Hub, MCP Servers, and hardware-tuned 8GB–24GB Local AI optimization</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
+  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\LimeHub.png" LogicalName="LimeHub.png" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-claude-style-0.23.0-lime.zip" LogicalName="EmbeddedPlugin:dsh-claude-style-0.23.0-lime.zip" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-comfyui-bridge-2.3.0.zip" LogicalName="EmbeddedPlugin:dsh-comfyui-bridge-2.3.0.zip" />
+    <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-lime-strata-sync-1.0.0.zip" LogicalName="EmbeddedPlugin:dsh-lime-strata-sync-1.0.0.zip" />
   </ItemGroup>
 
 </Project>

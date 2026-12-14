@@ -611,36 +611,7 @@ public sealed partial class MainForm
     private async Task LaunchLocalAiStackAsync()
     {
         if (_isBusy) return;
-        SetBusy(true, "Starting Strata Desktop & waiting for local API (127.0.0.1:47831)…", indeterminate: true);
-        try
-        {
-            if (!_appsSnap.StrataRunning && _appsSnap.StrataInstalled)
-            {
-                await _strataService.RestartStrataDesktopAsync(_strataSnap);
-            }
-
-            // Wait up to 12 seconds for loopback API :47831 to come alive before launching DSH
-            bool apiReady = false;
-            for (int i = 0; i < 12; i++)
-            {
-                var t = await _telemetryService.PollAsync();
-                if (t.StrataApiOnline) { apiReady = true; break; }
-                await Task.Delay(1000);
-            }
-
-            UpdateProgressSafe(80f, apiReady
-                ? "Strata API ready — launching DeepSeek Harness…"
-                : "Launching DeepSeek Harness (load a model in Strata when ready)…");
-            var res = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-            RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(
-                apiReady ? "Local AI Stack launched — Strata API live & DeepSeek Harness started!" : res.Message,
-                res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
-        }
-        finally
-        {
-            SetBusy(false);
-        }
+        await StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: true);
     }
 
     private async Task RunDoctorCheckAsync()

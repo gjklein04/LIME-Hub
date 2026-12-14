@@ -1,0 +1,10 @@
+# Automatic Strata Active-Model Sync for LIME Hub
+- insert:
+    - id: lime-strata-sync
+      name: dsh-lime-strata-sync
+      config:
+        enabled: true
+        strataUrl: "http://127.0.0.1:47831"
+        autoSyncDefaultModel: true
+        autoLoadLastModelWhenIdle: true
+        pollIntervalMs: 4000
