@@ -1,0 +1,252 @@
+name: Capture LIME Harness Screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  capture-win-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout LIME-Hub
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build LIME Harness (Release)
+        shell: pwsh
+        run: |
+          dotnet build "LocalAIStarterPack\LocalAIStarterPack.csproj" -c Release
+
+      - name: Capture Screenshots of All Pages (Dark & Light)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          # 1. Stage sample Strata install config so Models / Presets / Loop / Recovery render populated controls
+          $strataInstallDir = Join-Path $env:LOCALAPPDATA "Strata\install"
+          New-Item -ItemType Directory -Force -Path $strataInstallDir | Out-Null
+          @'
+          {
+            "model": "qwen4-35b-a3b-balanced",
+            "args": ["--max-context", "131072", "--kv", "int8"]
+          }
+          '@ | Set-Content -Path (Join-Path $strataInstallDir "strata-qwen4-35b-a3b-balanced.json") -Encoding UTF8
+
+          # 2. Stage DSH profile cordis.patch.yml with Strata auto-default + sample Unsloth provider
+          $dshProfileDir = Join-Path $env:USERPROFILE ".dsh\profiles\desktop"
+          New-Item -ItemType Directory -Force -Path $dshProfileDir | Out-Null
+          @'
+          - id: agent-default-model
+            name: "@deepseek-ai/dsh-agent-default-model"
+            config:
+              provider: strata
+              model: lime-active-model
+              reasoningEffort: high
+          - id: llm-pi-ai
+            name: "@deepseek-ai/dsh-llm-pi-ai"
+            config:
+              providers:
+                strata:
+                  displayName: Strata
+                  api: openai-completions
+                  baseURL: http://127.0.0.1:47831/v1
+                  models:
+                    - id: lime-active-model
+                      name: "Auto · Qwen4-35B-A3B · Balanced"
+                      contextWindow: 131072
+                unsloth:
+                  displayName: Unsloth
+                  api: openai-completions
+                  baseURL: http://127.0.0.1:18080/v1
+                  models:
+                    - id: unsloth/Qwen3.5-35B-A3B-GGUF
+                      name: Qwen3.5-35B-A3B (Unsloth)
+          '@ | Set-Content -Path (Join-Path $dshProfileDir "cordis.patch.yml") -Encoding UTF8
+
+          # 3. Start lightweight loopback mock Strata API (127.0.0.1:47831) so Chat & Models show active running model
+          $nativeJson = @'
+          {
+            "available": true,
+            "checking": false,
+            "engine": { "version": "0.2.31", "backend": "cuda" },
+            "defaultId": "inst-qwen4",
+            "instances": [
+              {
+                "id": "inst-qwen4",
+                "model": "qwen4-35b-a3b-balanced",
+                "apiModelId": "qwen4-35b-a3b-balanced",
+                "label": "Qwen4-35B-A3B \u00B7 Balanced",
+                "status": "ready",
+                "port": 47832,
+                "vision": true
+              }
+            ],
+            "installed": {
+              "models": [
+                { "model": "qwen4-35b-a3b-balanced", "ready": true, "visionPrepared": true, "family": "Qwen4" },
+                { "model": "qwen3.5-35b-a3b-iq4_xs", "ready": true, "visionPrepared": false, "family": "Qwen3.5" }
+              ]
+            },
+            "catalog": {
+              "families": [
+                {
+                  "id": "qwen4",
+                  "name": "Qwen4",
+                  "sizes": [
+                    {
+                      "model": "qwen4-35b-a3b-balanced",
+                      "label": "Qwen4-35B-A3B \u00B7 Balanced",
+                      "summary": "Balanced 35B MoE local coding & reasoning model",
+                      "downloadGb": 19.4,
+                      "diskGb": 19.4,
+                      "supportsVision": true
+                    }
+                  ]
+                },
+                {
+                  "id": "qwen3.5",
+                  "name": "Qwen3.5",
+                  "sizes": [
+                    {
+                      "model": "qwen3.5-35b-a3b-iq4_xs",
+                      "label": "Qwen3.5-35B-A3B \u00B7 IQ4_XS",
+                      "summary": "Compact 4-bit MoE model for 16-24 GB GPUs",
+                      "downloadGb": 17.8,
+                      "diskGb": 17.8,
+                      "supportsVision": false
+                    }
+                  ]
+                }
+              ]
+            },
+            "jobs": []
+          }
+          '@
+          $mockJob = Start-Job -ArgumentList $nativeJson -ScriptBlock {
+            param($nativePayload)
+            $listener = New-Object System.Net.HttpListener
+            $listener.Prefixes.Add("http://127.0.0.1:47831/")
+            $listener.Start()
+            $modelsJson = '{"object":"list","data":[{"id":"qwen4-35b-a3b-balanced","object":"model"}]}'
+            try {
+              while ($listener.IsListening) {
+                $ctx = $listener.GetContext()
+                $path = $ctx.Request.Url.AbsolutePath
+                $body = if ($path -like "/v1/models*") { $modelsJson } else { $nativePayload }
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+                $ctx.Response.ContentType = "application/json"
+                $ctx.Response.ContentLength64 = $bytes.Length
+                $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+                $ctx.Response.Close()
+              }
+            } catch {} finally { $listener.Close() }
+          }
+
+          # 4. Compile Win32 PrintWindow helper for pixel-accurate window capture
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Drawing;
+          using System.Drawing.Imaging;
+          using System.Runtime.InteropServices;
+
+          public static class WinCapture {
+              [StructLayout(LayoutKind.Sequential)]
+              public struct RECT { public int Left, Top, Right, Bottom; }
+
+              [DllImport("user32.dll")]
+              public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+              [DllImport("user32.dll")]
+              public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
+              [DllImport("user32.dll")]
+              public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+              public static void CaptureHwnd(IntPtr hWnd, string path) {
+                  SetForegroundWindow(hWnd);
+                  RECT r;
+                  if (!GetWindowRect(hWnd, out r)) throw new Exception("GetWindowRect failed");
+                  int w = Math.Max(1, r.Right - r.Left);
+                  int h = Math.Max(1, r.Bottom - r.Top);
+                  using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+                      using (var g = Graphics.FromImage(bmp)) {
+                          IntPtr hdc = g.GetHdc();
+                          try {
+                              if (!PrintWindow(hWnd, hdc, 2)) {
+                                  PrintWindow(hWnd, hdc, 0);
+                              }
+                          } finally {
+                              g.ReleaseHdc(hdc);
+                          }
+                      }
+                      bmp.Save(path, ImageFormat.Png);
+                  }
+              }
+          }
+          '@ -ReferencedAssemblies System.Drawing
+
+          $exe = Resolve-Path "LocalAIStarterPack\bin\Release\net10.0-windows\win-x64\LIME Harness.exe"
+          $outDir = Join-Path $PWD "dist\screenshots"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          $pages = @(
+            @{ Name = "01-chat-dark.png";            Args = @("--tab=chat", "--dark", "--offline") },
+            @{ Name = "02-setup-dark.png";           Args = @("--tab=setup", "--dark", "--offline") },
+            @{ Name = "03-models-library-dark.png";  Args = @("--tab=models", "--dark", "--offline") },
+            @{ Name = "04-models-presets-dark.png";  Args = @("--tab=strata", "--dark", "--offline") },
+            @{ Name = "05-models-loop-dark.png";     Args = @("--tab=loop", "--dark", "--offline") },
+            @{ Name = "06-models-recovery-dark.png"; Args = @("--tab=recovery", "--dark", "--offline") },
+            @{ Name = "07-models-profiles-dark.png"; Args = @("--tab=profiles", "--dark", "--offline") },
+            @{ Name = "08-plugins-dark.png";         Args = @("--tab=plugins", "--dark", "--offline") },
+            @{ Name = "09-skills-dark.png";          Args = @("--tab=skills", "--dark", "--offline") },
+            @{ Name = "10-mcp-dark.png";             Args = @("--tab=mcp", "--dark", "--offline") },
+            @{ Name = "11-hardware-dark.png";        Args = @("--tab=hardware", "--dark", "--offline") },
+            @{ Name = "12-settings-dark.png";        Args = @("--tab=settings", "--dark", "--offline") },
+            @{ Name = "13-settings-light.png";       Args = @("--tab=settings", "--light", "--offline") },
+            @{ Name = "14-chat-light.png";           Args = @("--tab=chat", "--light", "--offline") }
+          )
+
+          try {
+            foreach ($p in $pages) {
+              Write-Host "Capturing $($p.Name)..."
+              $proc = Start-Process -FilePath $exe -ArgumentList $p.Args -PassThru
+              $hwnd = [IntPtr]::Zero
+              $deadline = (Get-Date).AddSeconds(20)
+              while ((Get-Date) -lt $deadline -and -not $proc.HasExited) {
+                $proc.Refresh()
+                if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
+                  $hwnd = $proc.MainWindowHandle
+                  break
+                }
+                Start-Sleep -Milliseconds 150
+              }
+              if ($hwnd -eq [IntPtr]::Zero) {
+                throw "Timed out waiting for window handle on $($p.Name)"
+              }
+              # Allow initial async telemetry/Strata state refresh and paint to settle
+              Start-Sleep -Milliseconds 3500
+              $dest = Join-Path $outDir $p.Name
+              [WinCapture]::CaptureHwnd($hwnd, $dest)
+              Write-Host "  Saved $dest ($((Get-Item $dest).Length) bytes)"
+              try { $proc.CloseMainWindow() | Out-Null } catch {}
+              if (-not $proc.WaitForExit(3000)) {
+                try { $proc.Kill() } catch {}
+              }
+              Start-Sleep -Milliseconds 400
+            }
+          }
+          finally {
+            Stop-Job $mockJob -ErrorAction SilentlyContinue
+            Remove-Job $mockJob -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Captured Screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: lime-harness-screenshots
+          path: dist/screenshots/*.png
+          retention-days: 7
