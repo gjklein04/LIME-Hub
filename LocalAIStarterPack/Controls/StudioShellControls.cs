@@ -333,7 +333,7 @@ public sealed class StudioSidebarControl : Control
                 g.FillPath(fill, path);
             }
 
-            string toggleText = _advancedExpanded ? "Advanced Tools ▾" : "Advanced Tools ▸";
+            string toggleText = _advancedExpanded ? "−  Advanced tools" : "+  Advanced tools";
             Color toggleCol = hoverToggle || _advancedExpanded || hasActiveAdvanced ? p.TextSecondary : p.TextTertiary;
             var toggleTextR = new Rectangle((int)_advToggleRect.X + 10, (int)_advToggleRect.Y, (int)_advToggleRect.Width - 34, (int)_advToggleRect.Height);
             TextRenderer.DrawText(g, toggleText, fToggle, toggleTextR, toggleCol,

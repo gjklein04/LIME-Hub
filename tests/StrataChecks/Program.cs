@@ -7,6 +7,34 @@ try
 {
     var engine = new StrataService();
     var snap = new StrataEnvironmentSnapshot();
+    var invalid = Path.Combine(dir.FullName, StrataService.Qwen4LoopFileName);
+    File.WriteAllText(invalid, "incomplete download");
+    var q4 = new StrataModelConfig { Family = StrataModelFamily.Qwen4Gguf, ModelDirectory = dir.FullName };
+    Check(!StrataLoopAdapter.Matches(q4, invalid), "invalid file");
+    Check(!await StrataLoopAdapter.VerifyAsync(invalid, default), "size check");
+    var hip = new StrataModelConfig { Family = StrataModelFamily.Qwen4Gguf, Backend = "hip" };
+    Check(!hip.SupportsLoop, "unsupported GGUF backend");
+    if (args.Length == 1)
+    {
+        var path = Path.GetFullPath(args[0]);
+        Check(await StrataLoopAdapter.VerifyAsync(path, default), "official SHA-256");
+        Check(StrataLoopAdapter.Matches(q4, path), "Qwen4 header");
+        Check(!StrataLoopAdapter.Matches(new StrataModelConfig { Family = StrataModelFamily.Qwen38Swift }, path), "wrong family");
+        snap.DiscoveredLoopAdapters.Add(path);
+        Check(engine.ResolveEffectiveLoopAdapterPath(q4, snap) == path, "discover verified adapter after invalid sibling");
+        q4.FilePath = Path.Combine(dir.FullName, "strata-gguf.json");
+        File.WriteAllText(q4.FilePath, """{"args":["--model","Qwen4.gguf","--loop","3","--loop-file","stale"]}""");
+        var state = new ModelTweakState();
+        state.Flags["loop_enabled"] = true;
+        state.Flags["loop_direct_t1"] = true;
+        Check(engine.ApplyTweakState(q4, state, snap).Success, "enable Loop");
+        var enabled = JsonNode.Parse(File.ReadAllText(q4.FilePath));
+        Check(enabled["qwen4_loop"].ToString() == path && enabled["loop_direct_t1"].GetValue<bool>(), "native settings");
+        Check(enabled["args"].ToJsonString().Contains("--loop-coda") && !enabled["args"].ToJsonString().Contains("stale"), "loop args");
+        state.Flags["loop_enabled"] = false;
+        Check(engine.ApplyTweakState(q4, state, snap).Success && !File.ReadAllText(q4.FilePath).Contains("loop"), "disable Loop");
+        Console.WriteLine("Official adapter verified, enabled and removed");
+    }
     foreach (var family in new[] { StrataModelFamily.Qwen4Strata, StrataModelFamily.Qwen4Gguf, StrataModelFamily.Qwen38FlashNext })
     {
         var file = Path.Combine(dir.FullName, $"strata-{family}.json");
@@ -25,10 +53,16 @@ try
         Check(direct["thinking"].ToString() == "off" && direct["effort"].ToString() == "off", "direct answers");
         Check(direct["reasoning_loop_recovery"].GetValue<bool>() && direct["reasoning_close_retry"].GetValue<bool>(), "saved recovery");
         Check(File.ReadAllText(file + ".bak") == original, "backup");
+        fast.ThinkingBudget = 4096;
+        fast.Flags["stop_on_loop"] = true;
+        Check(fast.ValueEquals(fast.Clone()), "budget clone");
+        Check(engine.ApplyTweakState(model, fast, snap).Success, "save budget");
+        var limited = JsonNode.Parse(File.ReadAllText(file));
+        Check(limited["reasoning_budget_tokens"].GetValue<int>() == 4096 && limited["reasoning_loop_recovery"].ToString() == "stop", "stop and budget");
         result = engine.ApplyTweakState(model, engine.BuildStockState(model), snap, resetOverrides: true);
         Check(result.Success, result.Message);
         var stock = JsonNode.Parse(File.ReadAllText(file));
-        foreach (var key in new[] { "thinking", "effort", "reasoning_loop_recovery", "reasoning_close_retry", "vram_reserve_mib", "user_args" })
+        foreach (var key in new[] { "thinking", "effort", "reasoning_loop_recovery", "reasoning_close_retry", "reasoning_budget_tokens", "vram_reserve_mib", "user_args" })
             Check(stock[key] == null, key);
         Check(JsonNode.DeepEquals(stock["args"], JsonNode.Parse("""["--model","test.gguf"]""")), "args");
         Check(JsonNode.DeepEquals(stock["args_written"], stock["args"]), "mirror");

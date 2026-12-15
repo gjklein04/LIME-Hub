@@ -67,11 +67,15 @@ internal static class Program
                     mainTabIndex = 4;
                     subTabIndex = 1;
                     break;
-                case "hidden":
+                case "recovery" or "hidden":
                     mainTabIndex = 4;
                     subTabIndex = 2;
                     break;
-                case "models" or "all":
+                case "models" or "library":
+                    mainTabIndex = 4;
+                    subTabIndex = 4;
+                    break;
+                case "profiles" or "all":
                     mainTabIndex = 4;
                     subTabIndex = 3;
                     break;

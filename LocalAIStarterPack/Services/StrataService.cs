@@ -132,17 +132,17 @@ public sealed class StrataModelConfig
             or StrataModelFamily.Qwen4Gguf
         || (Family == StrataModelFamily.Qwen4Strata && UsesMainEngineRoute);
 
-    public bool SupportsLoop =>
-        Family is StrataModelFamily.Qwen4Strata
-            or StrataModelFamily.Qwen4Gguf
-            or StrataModelFamily.Qwen38FlashNext
-            or StrataModelFamily.Qwen38Swift;
+    public bool IsQwen4 => Family is StrataModelFamily.Qwen4Strata or StrataModelFamily.Qwen4Gguf;
 
-    public bool SupportsLoopCd =>
-        Family is StrataModelFamily.Qwen4Gguf
-            or StrataModelFamily.Qwen38FlashNext
-            or StrataModelFamily.Qwen38Swift
-        || (Family == StrataModelFamily.Qwen4Strata && UsesMainEngineRoute);
+    public bool SupportsLoop => Family switch
+    {
+        StrataModelFamily.Qwen4Strata => Backend.ToLowerInvariant() is "cuda" or "hip" or "metal" or "sycl",
+        StrataModelFamily.Qwen4Gguf => Backend.ToLowerInvariant() is "cuda" or "metal",
+        StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift => true,
+        _ => false,
+    };
+
+    public bool SupportsLoopCd => Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift;
 
     public bool IsCompactQwen4Strata =>
         Family == StrataModelFamily.Qwen4Strata &&
@@ -602,7 +602,7 @@ public sealed class StrataService
             QualityImpact: "More concise output; lower Scale (0.5–0.8) if replies feel too brief"),
         new(
             Id: "loop_enabled",
-            Title: "Recurrent Loop Adapter (2–3 Steps)",
+            Title: "Loop (2 steps)",
             Subtitle: "Loops over hidden states for higher reasoning quality with shorter thinking",
             CategoryTag: "LOOP",
             Tab: FeatureTab.EspLoop,
@@ -644,7 +644,7 @@ public sealed class StrataService
         new(
             Id: "reasoning_loop_recovery",
             Title: "Reasoning Loop Recovery",
-            Subtitle: "Detects endless thinking loops and automatically recovers the final answer",
+            Subtitle: "Detect repeated thinking and recover or stop. No adapter required.",
             CategoryTag: "ALL",
             Tab: FeatureTab.Hidden,
             Scope: FeatureScope.AllModels,
@@ -886,38 +886,22 @@ public sealed class StrataService
 
     public string? ResolveEffectiveLoopAdapterPath(StrataModelConfig model, StrataEnvironmentSnapshot snap, string? overrideLoopPath = null)
     {
-        if (!string.IsNullOrWhiteSpace(overrideLoopPath) && File.Exists(overrideLoopPath))
-            return Path.GetFullPath(overrideLoopPath);
+        if (!model.SupportsLoop) return null;
+        foreach (var path in new[] { overrideLoopPath, model.CurrentState.CustomLoopAdapterPath, model.ActiveLoopAdapterPath })
+            if (StrataLoopAdapter.Matches(model, path)) return Path.GetFullPath(path!);
 
-        if (!string.IsNullOrWhiteSpace(model.CurrentState.CustomLoopAdapterPath) && File.Exists(model.CurrentState.CustomLoopAdapterPath))
-            return Path.GetFullPath(model.CurrentState.CustomLoopAdapterPath);
-
-        if (!string.IsNullOrWhiteSpace(model.ActiveLoopAdapterPath) && File.Exists(model.ActiveLoopAdapterPath))
-            return Path.GetFullPath(model.ActiveLoopAdapterPath);
-
-        bool isQwen4 = model.Family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
-        if (isQwen4)
+        if (model.IsQwen4)
         {
-            // 1. Check beside the model weights
             if (!string.IsNullOrWhiteSpace(model.ModelDirectory))
             {
                 var side = Path.Combine(model.ModelDirectory, Qwen4LoopFileName);
-                if (File.Exists(side)) return Path.GetFullPath(side);
+                if (StrataLoopAdapter.Matches(model, side)) return side;
             }
-
-            // 2. Check discovered Qwen4 loop adapters
-            var found = snap.DiscoveredLoopAdapters.FirstOrDefault(p =>
-                Path.GetFileName(p).Contains("qwen4", StringComparison.OrdinalIgnoreCase) && File.Exists(p));
-            if (found is not null) return found;
+            if (StrataLoopAdapter.Matches(model, StrataLoopAdapter.CachePath)) return StrataLoopAdapter.CachePath;
         }
-        else if (model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift)
-        {
-            var found = snap.DiscoveredLoopAdapters.FirstOrDefault(p =>
-                !Path.GetFileName(p).Contains("qwen4", StringComparison.OrdinalIgnoreCase) && File.Exists(p));
-            if (found is not null) return found;
-        }
-
-        return null;
+        return snap.DiscoveredLoopAdapters.FirstOrDefault(path =>
+            (!model.IsQwen4 || Path.GetFileName(path).Equals(Qwen4LoopFileName, StringComparison.OrdinalIgnoreCase))
+            && StrataLoopAdapter.Matches(model, path));
     }
 
     /// <summary>
@@ -1403,6 +1387,7 @@ public sealed class StrataService
             }
         }
         scanDirs.AddRange(snap.InstallDirectories);
+        scanDirs.AddRange(snap.Models.Select(m => m.ModelDirectory));
 
         var seenVecs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenLoops = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1508,11 +1493,14 @@ public sealed class StrataService
 
             // Extract model file directory for finding sibling adapters (e.g. Qwen4-35B-A3B-Loop.safetensors)
             string? modelFileArg = GetFlagValue(allArgs, "--native") ?? GetFlagValue(allArgs, "--model");
-            string? modelDir = !string.IsNullOrWhiteSpace(modelFileArg) ? Path.GetDirectoryName(modelFileArg) : null;
+            string baseDir = Path.GetDirectoryName(Path.GetFullPath(filePath))!;
+            if (!string.IsNullOrWhiteSpace(cwd)) baseDir = Path.GetFullPath(cwd, baseDir);
+            string? modelDir = !string.IsNullOrWhiteSpace(modelFileArg) ? Path.GetDirectoryName(Path.GetFullPath(modelFileArg, baseDir)) : null;
 
             var (cvecOn, vecPath, scale, cvecMode, rangeStart, rangeEnd) = InspectCvecState(allArgs);
             var (loopOn, loopPath, loopPasses, loopCoda, loopCdOmega, loopCdThinking) = InspectLoopState(root, allArgs, family);
 
+            if (!string.IsNullOrWhiteSpace(loopPath)) loopPath = Path.GetFullPath(loopPath, baseDir);
             var model = new StrataModelConfig
             {
                 FilePath = filePath,
@@ -1527,7 +1515,7 @@ public sealed class StrataService
                 Family = family,
                 ControlDir = cwd,
                 ModelDirectory = modelDir,
-                UsesMainEngineRoute = mainConverted,
+                UsesMainEngineRoute = mainConverted || onMainEnv,
                 VersionNote = versionNote,
                 ActiveControlVectorPath = vecPath,
                 ActiveLoopAdapterPath = loopPath,
@@ -1602,6 +1590,9 @@ public sealed class StrataService
             state.Flags["loop_cd_thinking"] = loopCdThinking;
 
             // Hidden Server features
+            state.Flags["stop_on_loop"] = root["reasoning_loop_recovery"]?.ToString() == "stop";
+            if (int.TryParse(root["reasoning_budget_tokens"]?.ToString(), out int budget) && budget > 0)
+                state.ThinkingBudget = budget;
             state.Flags["reasoning_loop_recovery"] = ReadTruthyConfigKey(root, "reasoning_loop_recovery");
             state.Flags["reasoning_close_retry"] = ReadTruthyConfigKey(root, "reasoning_close_retry");
             state.Flags["prevent_sleep"] = ReadTruthyConfigKey(root, "prevent_sleep");
@@ -1833,11 +1824,8 @@ public sealed class StrataService
         string? omega = GetFlagValue(args, "--loop-cd-omega");
         bool cdThinking = HasAnyFlag(args, "--loop-cd-thinking");
 
-        bool enabled = isQwen4
-            ? !string.IsNullOrWhiteSpace(q4KeyPath)
-            : !string.IsNullOrWhiteSpace(argAdapter);
-
-        string? adapterPath = !string.IsNullOrWhiteSpace(q4KeyPath) ? q4KeyPath : argAdapter;
+        string? adapterPath = isQwen4 && !string.IsNullOrWhiteSpace(q4KeyPath) ? q4KeyPath : argAdapter;
+        bool enabled = !string.IsNullOrWhiteSpace(adapterPath);
         return (enabled, adapterPath, passes, coda, omega, cdThinking);
     }
 
@@ -2159,9 +2147,19 @@ public sealed class StrataService
             }
 
             // === 3. RECURRENT LOOPING SETTINGS ===
+            if (model.IsQwen4)
+            {
+                SetCliFeature(LoopCdFlags, null, false);
+                if (!model.SupportsLoop)
+                {
+                    root.Remove("qwen4_loop");
+                    root.Remove("loop_direct_t1");
+                    SetCliFeature(AllLoopFlags, null, false);
+                }
+            }
             if (model.SupportsLoop)
             {
-                bool isQwen4 = model.Family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
+                bool isQwen4 = model.IsQwen4;
                 int maxPass = isQwen4 ? 3 : 8;
                 string passes = int.TryParse(desired.LoopPasses, out int lp) && lp >= 2 && lp <= maxPass ? lp.ToString() : "2";
 
@@ -2176,7 +2174,7 @@ public sealed class StrataService
                     if (isQwen4)
                     {
                         root["qwen4_loop"] = effectiveLoop!;
-                        bool standaloneQ4 = model.Family == StrataModelFamily.Qwen4Strata && !model.UsesMainEngineRoute;
+                        bool standaloneQ4 = model.Family == StrataModelFamily.Qwen4Strata && !desired.GetFlag("speed_qwen4_on_main");
                         if (!standaloneQ4)
                         {
                             string coda = desired.LoopCoda.ToLowerInvariant() switch
@@ -2200,7 +2198,7 @@ public sealed class StrataService
                 }
 
                 if (isQwen4)
-                    SetBoolKey("loop_direct_t1", desired.GetFlag("loop_direct_t1"));
+                    SetBoolKey("loop_direct_t1", wantLoop && desired.GetFlag("loop_direct_t1"));
 
                 if (model.SupportsLoopCd)
                 {
@@ -2222,7 +2220,12 @@ public sealed class StrataService
             }
 
             // === 4. UNIVERSAL HIDDEN SERVER TWEAKS ===
-            SetBoolKey("reasoning_loop_recovery", desired.GetFlag("reasoning_loop_recovery"));
+            if (desired.GetFlag("reasoning_loop_recovery") && desired.GetFlag("stop_on_loop"))
+                root["reasoning_loop_recovery"] = "stop";
+            else
+                SetBoolKey("reasoning_loop_recovery", desired.GetFlag("reasoning_loop_recovery"));
+            if (desired.ThinkingBudget > 0) root["reasoning_budget_tokens"] = desired.ThinkingBudget;
+            else root.Remove("reasoning_budget_tokens");
             SetBoolKey("reasoning_close_retry", desired.GetFlag("reasoning_close_retry"));
             SetBoolKey("prevent_sleep", desired.GetFlag("prevent_sleep"));
             SetBoolKey("codex_compaction_cache", desired.GetFlag("codex_compaction_cache"));

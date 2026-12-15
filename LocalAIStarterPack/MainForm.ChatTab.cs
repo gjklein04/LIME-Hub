@@ -170,6 +170,7 @@ public sealed partial class MainForm
         };
         _chatSplashStartBtn.Click += async (_, _) =>
         {
+            if (!_appsSnap.DshInstalled) { _mainTabs.SelectedIndex = 0; return; }
             if (_chatNeedsAuthRecovery || _dshHost.IsRunning)
                 await RestartEmbeddedDshAndReloadChatAsync();
             else
@@ -304,7 +305,8 @@ public sealed partial class MainForm
         }
         else if (!_chatStarting && !_dshHost.IsRunning && !_appsSnap.DshInstalled)
         {
-            SetChatSplashStatus("DeepSeek Harness isn't installed yet. Open Setup to auto-install your local AI stack.", startBtnEnabled: true);
+            SetChatSplashStatus("Install DeepSeek Harness to start chatting.", startBtnEnabled: true);
+            if (_chatSplashStartBtn != null) _chatSplashStartBtn.Text = "Open setup";
         }
     }
 
@@ -421,7 +423,7 @@ public sealed partial class MainForm
         }
         else if (_liveTelemetry.StrataApiOnline || _strataHost.IsOwnedByLimeHub)
         {
-            _chatModelBadge.Text = "Local · Strata Ready";
+            _chatModelBadge.Text = "Local · Choose a model";
             _chatModelBadge.Tone = AppleBadgeTone.Orange;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
             tooltipText = "Local Strata engine is ready — click to pick a local model (no login needed).";
@@ -543,11 +545,8 @@ public sealed partial class MainForm
                 await SyncChatEmbedThemeAsync();
             };
             menu.Items.Add(focus);
-            menu.Items.Add("Strata loop recovery…", null, (_, _) =>
-            {
-                _strataSubTabIndex = 2;
-                _mainTabs.SelectedIndex = 4;
-            });
+            menu.Items.Add("Repeated thinking · recovery", null, (_, _) => OpenModelSection(2));
+            menu.Items.Add("Loop adapter · 2 steps", null, (_, _) => OpenModelSection(1));
 
             const string swarm = "lime-swarm";
             bool exists = Directory.Exists(Path.Combine(SkillsHubService.GlobalDshSkillsDir, swarm))
@@ -1456,6 +1455,7 @@ public sealed partial class MainForm
             };
             panel.Controls.AddRange([headerLabel, searchHost, list, empty]);
             menu.Items.Add(new ToolStripControlHost(panel) { Padding = Padding.Empty, Margin = Padding.Empty, AutoSize = false, Size = panel.Size });
+            menu.Items.Add("Browse and download models…", null, (_, _) => OpenModelSection(4));
             void Filter()
             {
                 var prior = list.SelectedItem;
@@ -1466,7 +1466,7 @@ public sealed partial class MainForm
                     list.Items.Add(entry);
                 if (list.Items.Count > 0) list.SelectedIndex = prior != null && list.Items.Contains(prior) ? list.Items.IndexOf(prior) : 0;
                 list.EndUpdate();
-                empty.Text = rows.Count == 0 ? "No installed local models. Open Models to download one." : "No matching installed models";
+                empty.Text = rows.Count == 0 ? "No local models yet. Browse below to install one." : "No matching installed models";
                 empty.Visible = list.Items.Count == 0;
                 list.Visible = list.Items.Count != 0;
                 if (list.Items.Count == 0) empty.BringToFront();

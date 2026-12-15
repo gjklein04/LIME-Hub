@@ -167,16 +167,17 @@ public sealed partial class MainForm
         {
             var btnStartHost = new AppleButton
             {
-                Text = "🚀 Start Strata Engine",
+                Text = rt.IsAvailable ? "Start Strata" : "Open setup",
                 Variant = AppleButtonVariant.Primary,
                 CornerRadius = 8f,
                 FontSizePt = 8.2f,
                 Size = new Size(156, 30),
                 Location = new Point(rightX - 156, 17),
-                Enabled = !_isBusy && rt.IsAvailable,
+                Enabled = !_isBusy,
             };
             btnStartHost.Click += async (_, _) =>
             {
+                if (!rt.IsAvailable) { _mainTabs.SelectedIndex = 0; return; }
                 SetBusy(true, "Starting headless Strata host inside LIME Harness…", indeterminate: true);
                 try
                 {
@@ -211,7 +212,7 @@ public sealed partial class MainForm
                 ? $"Headless 127.0.0.1:47831  •  {(state?.ActiveReadyInstance is { } inst ? $"Active: {inst.Label}" : "No model loaded yet")}"
                 : (rt.IsAvailable
                     ? "Start the embedded headless engine to download, load, and run local AI models."
-                    : "Run Auto-Setup on the Setup tab or build the unified bundle to include Strata.");
+                    : "Open Setup to install the model engine.");
             TextRenderer.DrawText(g, title, tf, new Rectangle(16, 10, maxW, 20), online ? p.Green : p.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(g, sub, sf, new Rectangle(16, 32, maxW, 20), p.TextSecondary,
@@ -293,8 +294,8 @@ public sealed partial class MainForm
                     + (availableByFamily.Count > 4 ? $" +{availableByFamily.Count - 4} more" : "")
                 : "All catalog models are already installed";
 
-            string installTitle = $"Install Other Models ({availableEntries.Count} available)";
-            string installSub = availableEntries.Count > 0
+            string installTitle = hasInstalled ? $"Download more models ({availableEntries.Count})" : "Download your first model";
+            string installSub = NetworkGuard.OfflineMode ? "Downloads are off. Open Settings to leave offline mode." : availableEntries.Count > 0
                 ? $"Browse & download by family: {famPreview}"
                 : famPreview;
 
@@ -851,7 +852,7 @@ public sealed partial class MainForm
                     int sw = isExpanded ? 92 : 82;
                     var btnSettings = new AppleButton
                     {
-                        Text = isExpanded ? "⚙ Settings ▴" : "⚙ Settings",
+                        Text = isExpanded ? "Close settings" : "⚙ Settings",
                         Variant = isExpanded ? AppleButtonVariant.Secondary : AppleButtonVariant.Subtle,
                         CornerRadius = 7.5f,
                         FontSizePt = 7.8f,
@@ -889,7 +890,7 @@ public sealed partial class MainForm
                     int sw = isExpanded ? 92 : 82;
                     var btnSettings = new AppleButton
                     {
-                        Text = isExpanded ? "⚙ Settings ▴" : "⚙ Settings",
+                        Text = isExpanded ? "Close settings" : "⚙ Settings",
                         Variant = isExpanded ? AppleButtonVariant.Secondary : AppleButtonVariant.Subtle,
                         CornerRadius = 7.5f,
                         FontSizePt = 7.8f,
@@ -1029,7 +1030,7 @@ public sealed partial class MainForm
             int sw = isExpanded ? 92 : 82;
             var btnSettings = new AppleButton
             {
-                Text = isExpanded ? "⚙ Settings ▴" : "⚙ Settings",
+                Text = isExpanded ? "Close settings" : "⚙ Settings",
                 Variant = isExpanded ? AppleButtonVariant.Secondary : AppleButtonVariant.Subtle,
                 CornerRadius = 7.5f,
                 FontSizePt = 7.8f,
@@ -1311,7 +1312,7 @@ public sealed partial class MainForm
 
         var draft = _strataEditingEngineSettings;
 
-        const int hdrH = 32;
+        const int hdrH = 76;
         const int rowH = 44;
         const int footerH = 54;
         const int settingsCount = 12;
@@ -1322,6 +1323,24 @@ public sealed partial class MainForm
             Size = new Size(w, totalH),
             BackColor = Color.Transparent,
         };
+
+        var recoveryLink = new AppleButton
+        {
+            Text = "Repeated thinking", Bounds = new Rectangle(16, 37, 152, 30),
+            Variant = AppleButtonVariant.Secondary, Enabled = !_isBusy,
+        };
+        recoveryLink.Click += (_, _) => OpenModelSection(2);
+        subCard.Controls.Add(recoveryLink);
+        if (targetModel.SupportsLoop)
+        {
+            var loopLink = new AppleButton
+            {
+                Text = "Loop (2 steps)", Bounds = new Rectangle(176, 37, 132, 30),
+                Variant = AppleButtonVariant.Secondary, Enabled = !_isBusy,
+            };
+            loopLink.Click += (_, _) => OpenModelSection(1);
+            subCard.Controls.Add(loopLink);
+        }
 
         subCard.Paint += (_, e) =>
         {
@@ -1348,7 +1367,7 @@ public sealed partial class MainForm
             // Header bar inside attached sub-card
             using var hf = AppleTheme.MakeFont(8.0f, FontStyle.Bold);
             string hdrText = $"EDITING   {EditingLabel(targetModel)}   •   {targetModel.FileName}";
-            TextRenderer.DrawText(g, hdrText, hf, new Rectangle(16, 4, subCard.Width - 32, hdrH - 4), p.AccentBlue,
+            TextRenderer.DrawText(g, hdrText, hf, new Rectangle(16, 4, subCard.Width - 32, 28), p.AccentBlue,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             // Row dividers

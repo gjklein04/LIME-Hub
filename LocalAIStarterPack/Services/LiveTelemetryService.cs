@@ -221,7 +221,7 @@ public sealed class LiveTelemetryService
         else
         {
             int spillPct = Math.Clamp((int)Math.Round((1.0 - est.FitFraction) * 100.0), 5, 85);
-            est.VerdictText = $"~{spillPct}% MoE CPU/PCIe spill expected — use 8GB Turbo or pick a smaller Compact / IQ2 / SQ-10 quant.";
+            est.VerdictText = $"~{spillPct}% MoE CPU/PCIe spill expected — try the Small Cards preset or a smaller model.";
         }
 
         return est;

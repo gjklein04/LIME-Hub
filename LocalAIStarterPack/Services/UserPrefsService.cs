@@ -60,6 +60,7 @@ public sealed class ModelTweakState
     public string? CustomVectorPath { get; set; }
     public string TailSkipRank { get; set; } = "7";
     public string InklingTurboMode { get; set; } = "turbo";
+    public int ThinkingBudget { get; set; }
     public string LoopPasses { get; set; } = "2";
     public string LoopCoda { get; set; } = "auto";
     public string LoopCdOmega { get; set; } = "0.0";
@@ -76,6 +77,7 @@ public sealed class ModelTweakState
             CustomVectorPath = CustomVectorPath,
             TailSkipRank = TailSkipRank,
             InklingTurboMode = InklingTurboMode,
+            ThinkingBudget = ThinkingBudget,
             LoopPasses = LoopPasses,
             LoopCoda = LoopCoda,
             LoopCdOmega = LoopCdOmega,
@@ -90,7 +92,8 @@ public sealed class ModelTweakState
 
     public bool ValueEquals(ModelTweakState other)
     {
-        if (!string.Equals(EspScale, other.EspScale, StringComparison.OrdinalIgnoreCase) ||
+        if (ThinkingBudget != other.ThinkingBudget ||
+            !string.Equals(EspScale, other.EspScale, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(EspMode, other.EspMode, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(EspLayerStart, other.EspLayerStart, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(EspLayerEnd, other.EspLayerEnd, StringComparison.OrdinalIgnoreCase) ||

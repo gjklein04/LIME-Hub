@@ -64,7 +64,7 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(CardWidth, 30),
-            Items = [$"⬡ Installed & Studio MCPs ({_mcpSnap.ActiveCount})", "🌐 Discover & Install (MCP Hub)"],
+            Items = [$"My servers ({_mcpSnap.ActiveCount} active)", "Browse MCP Hub"],
             SelectedIndex = _mcpSubTabIndex,
         };
         subTabs.SelectedIndexChanged += async (_, _) =>
@@ -115,7 +115,7 @@ public sealed partial class MainForm
         int w = InnerWidthFor(scroll, estH);
         int cy = 0;
 
-        var lblBuiltIn = CreateSectionLabel("STUDIO & GAME ENGINE MCP SERVERS (STAGES CHANGES — PRESS APPLY & SAVE)", 500);
+        var lblBuiltIn = CreateSectionLabel("STUDIO & GAME ENGINE SERVERS", w - 200);
         lblBuiltIn.Location = new Point(6, cy + 5);
         scroll.Controls.Add(lblBuiltIn);
 
@@ -158,6 +158,7 @@ public sealed partial class MainForm
         foreach (var item in builtIns)
         {
             var row = CreateMcpRowControl(item, w, ry);
+            row.Name = "item-" + item.Config.ServerName;
             builtInCard.Controls.Add(row);
             ry += rowH;
         }
@@ -183,6 +184,7 @@ public sealed partial class MainForm
             foreach (var item in customs)
             {
                 var row = CreateMcpRowControl(item, w, kry);
+                row.Name = "item-" + item.Config.ServerName;
                 customCard.Controls.Add(row);
                 kry += rowH;
             }

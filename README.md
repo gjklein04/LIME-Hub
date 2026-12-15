@@ -8,9 +8,17 @@
 
 Open **Models → Settings** on the model you want to change. **Editing** identifies the file that will be saved. **Running** shows the current inference model. Opening **Presets & tuning** keeps the same editing target. Use **Change model** to switch.
 
-- For repeated thinking, open **Chat → ⋯ → Strata loop recovery** or search **Loop recovery** with Ctrl+K. Check the editing target, enable **Reasoning Loop Recovery** and **Auto-Close Stuck Thinking**, then apply. Try a new chat.
-- If the model still gets stuck, use **Repeated thinking?** in **Recovery & Server**. Applying this turns off thinking, effort and the recurrent adapter for that model. It can reduce reasoning quality. Restore Thinking Mode and Reasoning Effort to Auto in Settings and re-enable any desired adapter separately. Repeated tool requests or repeated final text may have a different cause.
+- **Repeated thinking** — Open **Models → Loop recovery**. Confirm the editing target, click **Enable recovery and limit thinking**, then **Apply & Save**. This enables Strata’s recovery and auto-close options and uses a 4,096-token thinking limit if none is set. Change the limit or select Auto to remove it. Individual requests can override the model default. Start a new chat after reload.
+- **If thinking still repeats**, choose **Stop** to end a detected loop, or **Still repeating?** to disable thinking, effort and the adapter. This can reduce reasoning quality. Restore Thinking Mode and Reasoning Effort to Auto under model Settings. Re-enable any desired adapter separately.
+- **Loop (2 steps)** — This optional adapter runs extra passes per token and may slow generation. For supported Qwen4-35B-A3B builds, open the model’s **Settings → Loop (2 steps)**. Switch Loop on if detected. Otherwise select **Download Loop · 147 MB**, then **Apply & Save**. LIME verifies the official [Strata adapter](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/main/Qwen4-35B-A3B-Loop.safetensors) against Strata’s published size and SHA-256. The file is cached under `%LOCALAPPDATA%\StrataDesktopTweaks\Adapters`. Offline users can use **Choose file**. Qwen3.8 needs its own compatible file. Qwen4 GGUF on HIP doesn't support this option.
+- **Ctrl+K** searches model settings, plugins, skills, MCP servers and commands.
 - **Presets → Stock** clears model tuning overrides for one model when applied. **Setup → Profiles & add-ons → Default** resets all installed models and clears catalog presets. Use **Reset defaults** if Default is already selected. Default also restores the standard DSH preset and enables installed plugins. Save a custom profile first if you want to retain your tuning. Model files remain installed.
+
+### Screenshots
+
+[Setup](docs/screenshots/model-controls/final-setup.png) · [Model editor](docs/screenshots/model-controls/editor.png) · [Presets](docs/screenshots/model-controls/final-presets.png) · [Loop adapter](docs/screenshots/model-controls/final-loop.png) · [Recovery](docs/screenshots/model-controls/final-recovery.png) · [Recovery in light mode](docs/screenshots/model-controls/light-rec.png) · [Settings](docs/screenshots/model-controls/light.png)
+
+Captured from the Windows build running offline under Wine with a sample Qwen4 configuration and the official adapter. The online download button becomes **Download settings** in offline mode.
 
 ## Getting started on another Windows PC
 
