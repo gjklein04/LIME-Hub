@@ -279,7 +279,9 @@ public sealed partial class MainForm
         finally
         {
             _strataTabScroll.ResumeLayout(true);
-            if (savedScrollY > 0 && !_strataTabScroll.IsDisposed)
+            if (_strataSubTabIndex == 4 && _scrollToExpandedSettingsPending)
+                ScrollExpandedModelSettingsIntoView(_strataTabScroll);
+            else if (savedScrollY > 0 && !_strataTabScroll.IsDisposed)
                 _strataTabScroll.AutoScrollPosition = new Point(0, savedScrollY);
             _suppressEvents = false;
         }

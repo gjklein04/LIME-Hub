@@ -10,6 +10,24 @@ public sealed partial class MainForm
 {
     private int _guideSubTabIndex; // 0 = Strata, 1 = DeepSeek Harness, 2 = ComfyUI Offline, 3 = Best ComfyUI Models
 
+    private static readonly Lazy<Image?> _showcaseOverviewImage = new(() => LoadEmbeddedShowcaseImage("Showcase:qwen4-tower-pc-overview.jpg"));
+    private static readonly Lazy<Image?> _showcaseCloseupImage = new(() => LoadEmbeddedShowcaseImage("Showcase:qwen4-tower-pc-closeup.jpg"));
+
+    private static Image? LoadEmbeddedShowcaseImage(string resourceName)
+    {
+        try
+        {
+            using var stream = typeof(MainForm).Assembly.GetManifestResourceStream(resourceName);
+            if (stream is null) return null;
+            using var raw = Image.FromStream(stream);
+            return new Bitmap(raw);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     // ==================== TAB 6: INTERACTIVE SETUP & MODEL GUIDE ====================
     private void BuildGuideTab()
     {
@@ -150,6 +168,8 @@ public sealed partial class MainForm
             "ComfyUI puts paid cloud 'api_*' templates at the top of the 3D Model list — those ask you to sign in. Ignore them! Scroll to the BOTTOM of the 3D Model list and pick local templates like 'Hunyuan3D 2.1' or 'Hunyuan3D 2.0' for 100% free offline generation.",
             AppleTheme.Current.Orange);
 
+        y = AddComfyShowcaseCard(scroll, w, y);
+
         y = AddGuideStepCard(scroll, w, y, "COMFYUI → BLENDER → GAME ENGINE PIPELINE (RECOMMENDED WORKFLOW)",
         [
             ("Step 1: Generate the Base 3D Mesh in ComfyUI (Free & Offline)",
@@ -252,6 +272,100 @@ public sealed partial class MainForm
         ]);
 
         return y;
+    }
+
+    private int AddComfyShowcaseCard(ScrollableContentPanel scroll, int w, int y)
+    {
+        var lbl = CreateSectionLabel("LOCAL 3D SHOWCASE — QWEN4-35B-A3B + COMFYUI + BLENDER", Math.Max(220, w - 12));
+        lbl.Location = new Point(6, y);
+        scroll.Controls.Add(lbl);
+        y += 20;
+
+        const int padX = 16;
+        const int gap = 14;
+        const string title = "Custom RGB Gaming PC Tower (Zero Cloud APIs)";
+        const string subtitle = "Produced locally from a generic prompt via LIME Harness — exported as .blend & .stl";
+        const string badgeText = "Qwen4-35B-A3B • Local";
+
+        int innerW = Math.Max(220, w - padX * 2);
+        int subH = MeasureWrappedHeight(subtitle, innerW, 8.1f, FontStyle.Regular);
+        int headerH = 12 + 22 + subH + 10;
+
+        int maxTile = Math.Max(110, (innerW - gap) / 2);
+        int tileSize = Math.Min(maxTile, 264);
+        int totalH = headerH + tileSize + 24 + 12;
+
+        var card = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, totalH),
+            DrawRowDividers = false,
+        };
+        card.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            using var tf = AppleTheme.MakeFont(9.3f, FontStyle.Bold);
+            using var sf = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
+            using var cf = AppleTheme.MakeFont(7.8f, FontStyle.Regular);
+            using var badgeFont = AppleTheme.MakeFont(7.4f, FontStyle.Bold);
+
+            var bSz = TextRenderer.MeasureText(g, badgeText, badgeFont, Size.Empty, TextFormatFlags.NoPadding);
+            int pillW = bSz.Width + 18;
+            int pillH = 20;
+            var pillRect = new RectangleF(card.Width - padX - pillW, 12, pillW, pillH);
+            AppleBadge.DrawPill(g, pillRect, badgeText, AppleBadgeTone.Green, badgeFont, showDot: true);
+
+            int titleW = Math.Max(120, (int)pillRect.Left - padX - 10);
+            TextRenderer.DrawText(g, title, tf, new Rectangle(padX, 11, titleW, 22), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, subtitle, sf, new Rectangle(padX, 34, innerW, subH), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+
+            int rowW = tileSize * 2 + gap;
+            int startX = Math.Max(padX, (card.Width - rowW) / 2);
+            int imgY = headerH;
+
+            DrawShowcaseTile(g, _showcaseOverviewImage.Value, new Rectangle(startX, imgY, tileSize, tileSize), "3/4 Exterior View", cf, p);
+            DrawShowcaseTile(g, _showcaseCloseupImage.Value, new Rectangle(startX + tileSize + gap, imgY, tileSize, tileSize), "Interior Hardware Close-Up", cf, p);
+        };
+
+        scroll.Controls.Add(card);
+        return card.Bottom + 14;
+    }
+
+    private static void DrawShowcaseTile(Graphics g, Image? img, Rectangle rect, string caption, Font captionFont, ApplePalette p)
+    {
+        var rectF = new RectangleF(rect.X, rect.Y, rect.Width, rect.Height);
+        using var clipPath = AppleTheme.RoundedRect(rectF, 10f);
+
+        var state = g.Save();
+        g.SetClip(clipPath);
+        using (var bg = new SolidBrush(p.ShellBackground))
+            g.FillRectangle(bg, rect);
+
+        if (img is not null && img.Width > 0 && img.Height > 0)
+        {
+            float scale = Math.Min((float)rect.Width / img.Width, (float)rect.Height / img.Height);
+            float dw = img.Width * scale;
+            float dh = img.Height * scale;
+            float dx = rect.X + (rect.Width - dw) / 2f;
+            float dy = rect.Y + (rect.Height - dh) / 2f;
+
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(img, dx, dy, dw, dh);
+        }
+        g.Restore(state);
+
+        using var borderPen = new Pen(p.CardBorder, 1f);
+        g.DrawPath(borderPen, clipPath);
+
+        TextRenderer.DrawText(g, caption, captionFont, new Rectangle(rect.X, rect.Bottom + 4, rect.Width, 18), p.TextSecondary,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
     private int AddGuideBanner(ScrollableContentPanel scroll, int w, int y, string title, string body, Color accent)

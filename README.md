@@ -34,6 +34,25 @@ In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected w
 
 ---
 
+## 3D Showcase — Generated 100% Locally with Qwen4-35B-A3B + ComfyUI + Blender
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/showcase/qwen4-tower-pc-overview.jpg" width="420" alt="Custom RGB Gaming PC Tower — 3/4 Exterior View generated locally with Qwen4-35B-A3B + ComfyUI + Blender" /><br />
+      <sub><strong>3/4 Exterior View</strong> — Panoramic glass chassis, RGB fans, 360mm AIO &amp; triple-fan GPU</sub>
+    </td>
+    <td align="center">
+      <img src="docs/showcase/qwen4-tower-pc-closeup.jpg" width="420" alt="Custom RGB Gaming PC Tower — Interior Hardware Close-Up generated locally with Qwen4-35B-A3B + ComfyUI + Blender" /><br />
+      <sub><strong>Interior Hardware Close-Up</strong> — Radiator tubing, pump block, RAM &amp; GPU detail</sub>
+    </td>
+  </tr>
+</table>
+
+> Produced from a **single generic prompt** running **Qwen4-35B-A3B** 100% locally via **Strata** + LIME Harness's **ComfyUI & Blender MCP** workflow — outputting ready-to-use `.blend` and `.stl` 3D assets with **zero cloud APIs**.
+
+---
+
 ## <img src="docs/icons/cpu.svg" width="20" height="20" align="absmiddle" alt="" /> Why LIME Harness Exists (Purpose)
 
 Running a fast, capable local AI setup on Windows usually means juggling half a dozen manual steps: downloading separate desktop engines, hand-editing `cordis.patch.yml` to wire local OpenAI endpoints, figuring out which GPU/VRAM flags speed up Mixture-of-Experts (MoE) models vs. which ones hurt quality, installing Node.js (`npx`) and Python (`uvx`) runtimes for MCP servers, and dealing with plugins breaking after a host update.

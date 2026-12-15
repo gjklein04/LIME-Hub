@@ -19,6 +19,7 @@
     const finish = pendingDirectory;
     pendingDirectory = null;
     finish(data.path || null);
+    window.setTimeout(() => evaluatePointer(0), 60);
   });
   window.addEventListener('keydown', event => {
     if(event.ctrlKey && !event.altKey && !event.shiftKey && event.code==='KeyK'){
@@ -27,28 +28,322 @@
       if(!event.repeat) bridge.postMessage({type:'lime-quick-commands'});
     }
   },true);
-  function expand(side){
-    if(!side || side.closest('[data-sidebar-drawer]')) return;
-    if(side.querySelector('[class*="_collapsed"],button[aria-label="Open sidebar"]'))
-      side.querySelector('button[class*="_toggle"],button[aria-label="Open sidebar"]')?.click();
+  // Keep DSH in its native small-screen / collapsed sidebar state at all window sizes,
+  // and cleanly expand via DSH's own native toggle/opener after a deliberate ~300ms hover dwell.
+  const OPEN_DWELL_MS = 300;
+  const CLOSE_GRACE_MS = 250;
+  const DRAWER_EDGE_PX = 14;
+  const DRAWER_OPEN_SETTLE_MS = 350;
+
+  let openTimer = null;
+  let closeTimer = null;
+  let autoCollapseTimer = null;
+  let hoverOpened = false;
+  let openedAt = 0;
+  let programmaticToggle = false;
+  let lastManualToggleAt = 0;
+  let suppressHoverUntilLeave = false;
+  let autoCollapseAttempts = 0;
+  let lastPointer = null;
+  let observedFrame = null;
+  let frameObserver = null;
+
+  function getFrame(){
+    return document.querySelector('#root [class$="_frame"]:has(> [class$="_sidebarCol"])')
+      || document.querySelector('#root [class$="_frame"]');
   }
-  function closeNarrowDrawer(side){
-    const frame = side?.closest?.('[data-sidebar-drawer]:not([data-sidebar-collapsed])');
-    if(frame) frame.querySelector('[data-sidebar-mask]')?.click();
+  function getSidebarCol(frame){
+    return frame?.querySelector(':scope > [class$="_sidebarCol"]') || null;
   }
-  document.addEventListener('pointerover', e => {
-    const side = e.target.closest?.('[class$="_sidebarCol"]');
-    if(side && (!(e.relatedTarget instanceof Node) || !side.contains(e.relatedTarget))) expand(side);
-  },true);
-  document.addEventListener('pointerout', e => {
-    const side = e.target.closest?.('[class$="_sidebarCol"]');
-    if(side && (!(e.relatedTarget instanceof Node) || !side.contains(e.relatedTarget)) && !side.contains(document.activeElement))
-      closeNarrowDrawer(side);
-  },true);
+  function getLeading(frame){
+    return frame?.querySelector(':scope > [data-shell-leading]') || null;
+  }
+  function isCollapsed(frame){
+    return !!frame?.hasAttribute('data-sidebar-collapsed');
+  }
+  function isDrawer(frame){
+    return !!frame?.hasAttribute('data-sidebar-drawer');
+  }
+  function isClaudePeeking(frame){
+    return !!frame?.hasAttribute('data-dsh-claude-sidebar-peek');
+  }
+  function isFocusMode(){
+    return document.documentElement.hasAttribute('data-lime-focus');
+  }
+  function pointInRect(rect, x, y){
+    return !!rect && rect.width > 0 && rect.height > 0 &&
+      x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+  function hasOpenFloatingOverlay(side){
+    const overlays = document.querySelectorAll('[role="menu"],[data-menu-popup],[role="listbox"],[role="dialog"][aria-modal="true"]');
+    for(const el of overlays){
+      if(el.getAttribute('data-shortcut-modal') === 'sidebar') continue;
+      if(side && el === side) continue;
+      if(el.closest('[hidden]')) continue;
+      if(el.getClientRects().length > 0) return true;
+    }
+    return false;
+  }
+  function hasFocusedSidebarInput(side){
+    const active = document.activeElement;
+    if(!side || !active || !side.contains(active)) return false;
+    if(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) return true;
+    return active instanceof HTMLElement && active.isContentEditable;
+  }
+  function findToggleButton(frame){
+    return frame?.querySelector('[data-sidebar-toggle],[class$="_sidebarCol"] button[class*="_toggle"],[class$="_sidebarCol"] button[aria-label="Open sidebar"],[class$="_sidebarCol"] button[aria-label="Collapse sidebar"]') || null;
+  }
+  function findOpenerButton(frame){
+    return frame?.querySelector('[data-sidebar-opener],[data-shell-leading] button') || null;
+  }
+  function clearOpenTimer(){
+    if(openTimer !== null){ window.clearTimeout(openTimer); openTimer = null; }
+  }
+  function clearCloseTimer(){
+    if(closeTimer !== null){ window.clearTimeout(closeTimer); closeTimer = null; }
+  }
+  function clearPeekStyle(frame){
+    if(!frame) return;
+    frame.removeAttribute('data-lime-sidebar-peek');
+    frame.style.removeProperty('--lime-peek-columns');
+  }
+  function isPointerInOpenTrigger(frame, x, y){
+    if(isDrawer(frame)){
+      const leading = getLeading(frame);
+      if(leading && pointInRect(leading.getBoundingClientRect(), x, y)) return true;
+      const fr = frame.getBoundingClientRect();
+      return fr.width > 0 && fr.height > 0 &&
+        x >= fr.left && x <= fr.left + DRAWER_EDGE_PX && y >= fr.top && y <= fr.bottom;
+    }
+    const side = getSidebarCol(frame);
+    return side ? pointInRect(side.getBoundingClientRect(), x, y) : false;
+  }
+  function isPointerKeepingOpen(frame, x, y){
+    const side = getSidebarCol(frame);
+    if(side && pointInRect(side.getBoundingClientRect(), x, y)) return true;
+    if(isDrawer(frame) && Date.now() - openedAt < DRAWER_OPEN_SETTLE_MS){
+      return isPointerInOpenTrigger(frame, x, y);
+    }
+    return false;
+  }
+  function clickNative(btn){
+    if(!btn) return false;
+    programmaticToggle = true;
+    try { btn.click(); return true; }
+    finally { programmaticToggle = false; }
+  }
+  function openNativeSidebar(frame){
+    if(!frame || !isCollapsed(frame) || isFocusMode() || isClaudePeeking(frame)) return false;
+    clearOpenTimer();
+    clearCloseTimer();
+    if(isDrawer(frame)){
+      const opener = findOpenerButton(frame);
+      if(!opener) return false;
+      hoverOpened = true;
+      openedAt = Date.now();
+      return clickNative(opener);
+    }
+    const toggle = findToggleButton(frame);
+    if(!toggle) return false;
+    const cols = frame.style.getPropertyValue('grid-template-columns');
+    if(cols) frame.style.setProperty('--lime-peek-columns', cols);
+    frame.setAttribute('data-lime-sidebar-peek', 'open');
+    hoverOpened = true;
+    openedAt = Date.now();
+    return clickNative(toggle);
+  }
+  function closeNativeSidebar(frame){
+    clearOpenTimer();
+    clearCloseTimer();
+    if(!frame || isCollapsed(frame) || isClaudePeeking(frame)){
+      hoverOpened = false;
+      clearPeekStyle(frame);
+      return;
+    }
+    const btn = isDrawer(frame)
+      ? (findToggleButton(frame) || frame.querySelector('[data-sidebar-mask]'))
+      : findToggleButton(frame);
+    if(!btn) return;
+    hoverOpened = false;
+    clickNative(btn);
+    window.setTimeout(() => {
+      if(isCollapsed(frame)) clearPeekStyle(frame);
+    }, 60);
+  }
+  function ensureCollapsedOnWide(frame){
+    if(!frame || isFocusMode()) return;
+    if(isCollapsed(frame)){
+      autoCollapseAttempts = 0;
+      hoverOpened = false;
+      clearPeekStyle(frame);
+      return;
+    }
+    if(isDrawer(frame)){
+      clearPeekStyle(frame);
+      return;
+    }
+    if(hoverOpened || isClaudePeeking(frame)) return;
+    if(Date.now() - lastManualToggleAt < 500) return;
+    const side = getSidebarCol(frame);
+    if(hasOpenFloatingOverlay(side) || hasFocusedSidebarInput(side)) return;
+    if(autoCollapseAttempts >= 3) return;
+    const toggle = findToggleButton(frame);
+    if(!toggle) return;
+    autoCollapseAttempts++;
+    clickNative(toggle);
+    if(autoCollapseTimer !== null) window.clearTimeout(autoCollapseTimer);
+    autoCollapseTimer = window.setTimeout(() => {
+      autoCollapseTimer = null;
+      ensureCollapsedOnWide(getFrame());
+    }, 180);
+  }
+  function evaluatePointer(buttons){
+    const frame = getFrame();
+    if(!frame || isFocusMode()){
+      clearOpenTimer();
+      clearCloseTimer();
+      return;
+    }
+    if(isClaudePeeking(frame)){
+      clearOpenTimer();
+      clearCloseTimer();
+      clearPeekStyle(frame);
+      hoverOpened = false;
+      return;
+    }
+    const side = getSidebarCol(frame);
+    if(isCollapsed(frame)){
+      clearCloseTimer();
+      const inTrigger = !!lastPointer && isPointerInOpenTrigger(frame, lastPointer.x, lastPointer.y);
+      if(!inTrigger){
+        suppressHoverUntilLeave = false;
+        clearOpenTimer();
+        return;
+      }
+      if(suppressHoverUntilLeave || buttons !== 0 || hasOpenFloatingOverlay(side)){
+        clearOpenTimer();
+        return;
+      }
+      if(openTimer === null){
+        openTimer = window.setTimeout(() => {
+          openTimer = null;
+          const f = getFrame();
+          if(!f || !isCollapsed(f) || isFocusMode() || isClaudePeeking(f) || suppressHoverUntilLeave || !lastPointer) return;
+          if(!isPointerInOpenTrigger(f, lastPointer.x, lastPointer.y)) return;
+          if(hasOpenFloatingOverlay(getSidebarCol(f))) return;
+          openNativeSidebar(f);
+        }, OPEN_DWELL_MS);
+      }
+      return;
+    }
+    clearOpenTimer();
+    const keepOpen = buttons !== 0
+      || !!pendingDirectory
+      || (!!lastPointer && isPointerKeepingOpen(frame, lastPointer.x, lastPointer.y))
+      || hasOpenFloatingOverlay(side)
+      || hasFocusedSidebarInput(side);
+    if(keepOpen){
+      clearCloseTimer();
+      return;
+    }
+    if(closeTimer === null){
+      closeTimer = window.setTimeout(() => {
+        closeTimer = null;
+        const f = getFrame();
+        if(!f || isCollapsed(f) || isClaudePeeking(f)) return;
+        const s = getSidebarCol(f);
+        if(!!pendingDirectory
+          || (!!lastPointer && isPointerKeepingOpen(f, lastPointer.x, lastPointer.y))
+          || hasOpenFloatingOverlay(s)
+          || hasFocusedSidebarInput(s)) return;
+        closeNativeSidebar(f);
+      }, CLOSE_GRACE_MS);
+    }
+  }
+  function syncFrameObserver(){
+    const frame = getFrame();
+    if(!frame) return;
+    if(frame !== observedFrame){
+      frameObserver?.disconnect();
+      observedFrame = frame;
+      autoCollapseAttempts = 0;
+      frameObserver = new MutationObserver(() => {
+        if(!observedFrame || !observedFrame.isConnected) return;
+        if(isCollapsed(observedFrame)){
+          clearPeekStyle(observedFrame);
+          hoverOpened = false;
+          autoCollapseAttempts = 0;
+          clearCloseTimer();
+          return;
+        }
+        if(isDrawer(observedFrame)){
+          clearPeekStyle(observedFrame);
+          return;
+        }
+        if(isClaudePeeking(observedFrame)){
+          clearPeekStyle(observedFrame);
+          clearOpenTimer();
+          clearCloseTimer();
+          hoverOpened = false;
+          return;
+        }
+        ensureCollapsedOnWide(observedFrame);
+      });
+      frameObserver.observe(frame, {
+        attributes: true,
+        attributeFilter: ['data-sidebar-collapsed', 'data-sidebar-drawer', 'data-dsh-claude-sidebar-peek']
+      });
+    }
+    ensureCollapsedOnWide(frame);
+  }
+  document.addEventListener('pointermove', e => {
+    lastPointer = { x: e.clientX, y: e.clientY };
+    evaluatePointer(e.buttons);
+  }, { capture: true, passive: true });
+  document.addEventListener('pointerdown', e => {
+    clearOpenTimer();
+    lastPointer = { x: e.clientX, y: e.clientY };
+  }, true);
+  document.addEventListener('pointerup', e => {
+    lastPointer = { x: e.clientX, y: e.clientY };
+    evaluatePointer(e.buttons);
+  }, true);
+  document.documentElement.addEventListener('pointerleave', () => {
+    lastPointer = null;
+    suppressHoverUntilLeave = false;
+    clearOpenTimer();
+    evaluatePointer(0);
+  });
+  window.addEventListener('blur', () => {
+    clearOpenTimer();
+  });
+  document.addEventListener('focusout', () => {
+    window.setTimeout(() => evaluatePointer(0), 60);
+  }, true);
   document.addEventListener('click', e => {
-    const side = e.target.closest?.('[class$="_sidebarCol"]');
-    if(side && e.target === side) expand(side);
-  },true);
+    if(programmaticToggle) return;
+    const target = e.target instanceof Element ? e.target : null;
+    const isToggleControl = !!target?.closest('[data-sidebar-toggle],[data-sidebar-opener],[data-sidebar-mask]');
+    if(isToggleControl){
+      clearOpenTimer();
+      clearCloseTimer();
+      lastManualToggleAt = Date.now();
+      const frame = getFrame();
+      if(frame && !isCollapsed(frame)){
+        hoverOpened = false;
+        suppressHoverUntilLeave = true;
+      } else if(frame && isCollapsed(frame)){
+        hoverOpened = true;
+        openedAt = Date.now();
+        suppressHoverUntilLeave = false;
+      }
+      return;
+    }
+    window.setTimeout(() => evaluatePointer(0), 60);
+  }, true);
+  window.addEventListener('resize', () => {
+    window.setTimeout(() => syncFrameObserver(), 80);
+  }, { passive: true });
   const host = document.createElement('div');
   host.style.cssText = 'flex:none;min-width:0;position:relative;z-index:10';
   const root = host.attachShadow({mode:'open'});
@@ -57,7 +352,7 @@
       :host{font:13px/1.45 "Segoe UI",sans-serif;color:var(--lime-text,#eee);--line:var(--lime-border,#383839);--green:var(--lime-accent-bright,#4ade80)}
       *{box-sizing:border-box} [hidden]{display:none!important}
       .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-      nav{padding:5px 12px;border-bottom:1px solid var(--line)}
+      nav{padding:7px 12px 7px max(12px,var(--dsh-frame-leading-clearance,12px));border-bottom:1px solid var(--line)}
       button,select{font:inherit;color:inherit;border:1px solid var(--line);cursor:pointer;background:var(--lime-input,#232427);padding:6px 11px;border-radius:8px}
       button:hover,button:focus-visible,button[aria-expanded=true]{color:var(--green);border-color:var(--green)}
       nav button{background:transparent;font-weight:600;padding:4px 10px}
@@ -151,15 +446,17 @@
   const panel = root.querySelector('aside');
   function nativeAction(selector){
     show('');
-    const side = document.querySelector('#root [class$="_sidebarCol"]');
-    const action = side?.querySelector(selector);
+    const frame = getFrame();
+    const side = getSidebarCol(frame);
+    const live = !isDrawer(frame) || !isCollapsed(frame);
+    const action = live ? side?.querySelector(selector) : null;
     if(action){ action.click(); return; }
-    expand(side);
+    openNativeSidebar(frame);
     window.setTimeout(() => {
-      const button = side?.querySelector(selector);
+      const button = getSidebarCol(getFrame())?.querySelector(selector);
       if(button) button.click();
       else { get('notice').textContent='Open the DSH sidebar to use this action.'; panel.hidden=false; }
-    },250);
+    },260);
   }
   get('session').onclick = () => nativeAction('button[class*="_newSession"],button[aria-label="New session"]');
   get('folder').onclick = () => nativeAction('button[aria-label="Add workspace"],button[aria-label="添加工作区"],button[aria-keyshortcuts*="O" i]');
@@ -375,10 +672,15 @@
   function mount(){
     const center = document.querySelector('#root [class$="_centerCol"]');
     if(center && host.parentElement!==center) center.prepend(host);
+    syncFrameObserver();
   }
   function start(){
     mount();
-    new MutationObserver(() => { if(!host.isConnected) mount(); }).observe(document.body,{subtree:true,childList:true});
+    new MutationObserver(() => {
+      if(!host.isConnected || !observedFrame || !observedFrame.isConnected) mount();
+      else if(observedFrame && !isCollapsed(observedFrame) && !hoverOpened && !isDrawer(observedFrame) && !isClaudePeeking(observedFrame))
+        ensureCollapsedOnWide(observedFrame);
+    }).observe(document.body,{subtree:true,childList:true});
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true});
   else start();

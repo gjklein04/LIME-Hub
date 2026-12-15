@@ -195,11 +195,13 @@ public sealed class StrataEnvironmentSnapshot
 
 public sealed class StrataModelEngineSettings
 {
-    /// <summary>Context length in tokens ("8192", "16384", "32768", "65536", "131072", "262144", or "" for Auto).</summary>
+    /// <summary>Context length in tokens ("8192", "16384", "32768", "65536", "131072", "262144", "524288", "1048576", or "" for Auto).</summary>
     public string MaxContext { get; set; } = "";
+    /// <summary>Detected maximum context ceiling from GGUF metadata or model config (null if unknown).</summary>
+    public int? DetectedMaxContext { get; set; }
     /// <summary>KV cache quantization ("int8", "fp16", "q4", or "" for Auto).</summary>
     public string KvQuant { get; set; } = "";
-    /// <summary>GPU-resident KV token window ("8192", "16384", "32768", "65536", "131072", or "" for Auto).</summary>
+    /// <summary>GPU-resident KV token window ("8192", "16384", "32768", "65536", "131072", "262144", "524288", "1048576", or "" for Auto).</summary>
     public string KvResident { get; set; } = "";
     /// <summary>VRAM reserve in MiB ("256", "512", "768", "1024", "2048", "4096", or "" for Auto).</summary>
     public string VramReserveMib { get; set; } = "";
@@ -2396,6 +2398,7 @@ public sealed class StrataService
             }
 
             s.MaxContext = NormalizeAuto(GetFlagValue(args, "--max-context"));
+            s.DetectedMaxContext = TryDetectModelMaxContext(root, args, model.FilePath);
             s.KvQuant = NormalizeAuto(GetFlagValue(userArgs, "--kv") ?? GetFlagValue(args, "--kv")).ToLowerInvariant();
             s.KvResident = NormalizeAuto(GetFlagValue(userArgs, "--kv-resident") ?? GetFlagValue(args, "--kv-resident"));
 
@@ -2467,6 +2470,209 @@ public sealed class StrataService
         catch { /* Return defaults on malformed JSON */ }
 
         return s;
+    }
+
+    private static int? TryDetectModelMaxContext(JsonObject root, List<string> args, string configFilePath)
+    {
+        static int? TryReadValidCtx(JsonNode? node)
+        {
+            if (node is not JsonValue val) return null;
+            try
+            {
+                if (val.TryGetValue<long>(out long l) && l >= 1024 && l <= 16_777_216)
+                    return (int)l;
+                if (val.TryGetValue<string>(out string? s) &&
+                    int.TryParse(s?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) &&
+                    parsed >= 1024 && parsed <= 16_777_216)
+                    return parsed;
+            }
+            catch { /* Ignore non-numeric */ }
+            return null;
+        }
+
+        // 1. Check strata-*.json metadata fields if present
+        foreach (string key in new[] { "native_context", "context_length", "max_position_embeddings", "model_max_context" })
+        {
+            if (TryReadValidCtx(root[key]) is int jsonCtx)
+                return jsonCtx;
+        }
+
+        string? configDir = Path.GetDirectoryName(configFilePath);
+
+        string? ResolveArgPath(string raw)
+        {
+            string p = raw.Trim().Trim('"');
+            if (string.IsNullOrEmpty(p)) return null;
+            if (File.Exists(p)) return p;
+            if (!string.IsNullOrEmpty(configDir))
+            {
+                string combined = Path.Combine(configDir, p);
+                if (File.Exists(combined)) return combined;
+            }
+            return null;
+        }
+
+        // 2. Read *.context_length directly from main model .gguf header if referenced in args
+        string? ggufPath = null;
+        string? modelDir = null;
+        foreach (string arg in args)
+        {
+            if (string.IsNullOrWhiteSpace(arg) || arg.StartsWith('-')) continue;
+            if (arg.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) &&
+                !arg.Contains("PLE", StringComparison.OrdinalIgnoreCase) &&
+                !arg.Contains("mmproj", StringComparison.OrdinalIgnoreCase) &&
+                !arg.Contains("cvec", StringComparison.OrdinalIgnoreCase) &&
+                !arg.Contains("projection", StringComparison.OrdinalIgnoreCase))
+            {
+                string? resolved = ResolveArgPath(arg);
+                if (resolved is not null)
+                {
+                    ggufPath = resolved;
+                    modelDir ??= Path.GetDirectoryName(resolved);
+                    break;
+                }
+            }
+            else if (arg.EndsWith(".strata", StringComparison.OrdinalIgnoreCase))
+            {
+                string? resolved = ResolveArgPath(arg);
+                if (resolved is not null)
+                    modelDir ??= Path.GetDirectoryName(resolved);
+            }
+        }
+
+        if (ggufPath is not null && TryReadGgufContextLength(ggufPath) is int ggufCtx)
+            return ggufCtx;
+
+        // 3. Fallback: inspect sibling config.json (e.g. HuggingFace / .strata model directory)
+        if (!string.IsNullOrEmpty(modelDir))
+        {
+            string hfConfig = Path.Combine(modelDir, "config.json");
+            if (File.Exists(hfConfig))
+            {
+                try
+                {
+                    var hfRoot = JsonNode.Parse(File.ReadAllText(hfConfig, Encoding.UTF8))?.AsObject();
+                    if (hfRoot is not null)
+                    {
+                        foreach (string key in new[] { "max_position_embeddings", "max_sequence_length", "context_length", "n_ctx" })
+                        {
+                            if (TryReadValidCtx(hfRoot[key]) is int cfgCtx)
+                                return cfgCtx;
+                        }
+                        if (hfRoot["text_config"] is JsonObject textCfg)
+                        {
+                            foreach (string key in new[] { "max_position_embeddings", "max_sequence_length", "context_length" })
+                            {
+                                if (TryReadValidCtx(textCfg[key]) is int txtCtx)
+                                    return txtCtx;
+                            }
+                        }
+                    }
+                }
+                catch { /* Ignore unreadable config.json */ }
+            }
+        }
+
+        return null;
+    }
+
+    private static int? TryReadGgufContextLength(string ggufPath)
+    {
+        try
+        {
+            using var fs = new FileStream(ggufPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (fs.Length < 24) return null;
+            using var br = new BinaryReader(fs, Encoding.UTF8, leaveOpen: false);
+
+            var magic = Encoding.ASCII.GetString(br.ReadBytes(4));
+            if (magic != "GGUF") return null;
+
+            uint version = br.ReadUInt32();
+            if (version is < 2 or > 3) return null;
+
+            _ = br.ReadUInt64(); // tensor count
+            ulong kvCount = br.ReadUInt64();
+            if (kvCount == 0 || kvCount > 65536) return null;
+
+            string ReadGgufString()
+            {
+                ulong len = br.ReadUInt64();
+                if (len > 256 * 1024) throw new InvalidDataException("GGUF key/string too large.");
+                return Encoding.UTF8.GetString(br.ReadBytes((int)len));
+            }
+
+            void SkipGgufString()
+            {
+                ulong len = br.ReadUInt64();
+                if (len > (ulong)fs.Length) throw new InvalidDataException("Invalid GGUF string length.");
+                fs.Seek((long)len, SeekOrigin.Current);
+            }
+
+            void SkipGgufValue(uint valType)
+            {
+                switch (valType)
+                {
+                    case 0 or 1 or 7: fs.Seek(1, SeekOrigin.Current); break;
+                    case 2 or 3: fs.Seek(2, SeekOrigin.Current); break;
+                    case 4 or 5 or 6: fs.Seek(4, SeekOrigin.Current); break;
+                    case 8: SkipGgufString(); break;
+                    case 9:
+                        uint elemType = br.ReadUInt32();
+                        ulong arrLen = br.ReadUInt64();
+                        long fixedElemSize = elemType switch
+                        {
+                            0 or 1 or 7 => 1,
+                            2 or 3 => 2,
+                            4 or 5 or 6 => 4,
+                            10 or 11 or 12 => 8,
+                            _ => -1,
+                        };
+                        if (fixedElemSize > 0)
+                        {
+                            fs.Seek((long)(arrLen * (ulong)fixedElemSize), SeekOrigin.Current);
+                        }
+                        else if (elemType == 8)
+                        {
+                            for (ulong j = 0; j < arrLen; j++) SkipGgufString();
+                        }
+                        else
+                        {
+                            for (ulong j = 0; j < arrLen; j++) SkipGgufValue(elemType);
+                        }
+                        break;
+                    case 10 or 11 or 12: fs.Seek(8, SeekOrigin.Current); break;
+                    default: throw new InvalidDataException($"Unknown GGUF value type {valType}.");
+                }
+            }
+
+            for (ulong i = 0; i < kvCount; i++)
+            {
+                string key = ReadGgufString();
+                uint valType = br.ReadUInt32();
+                if (key.EndsWith(".context_length", StringComparison.OrdinalIgnoreCase))
+                {
+                    long? raw = valType switch
+                    {
+                        4 => br.ReadUInt32(),
+                        5 => br.ReadInt32(),
+                        10 => (long)br.ReadUInt64(),
+                        11 => br.ReadInt64(),
+                        _ => null,
+                    };
+                    if (raw is >= 1024 and <= 16_777_216)
+                        return (int)raw.Value;
+                    if (raw is null)
+                        SkipGgufValue(valType);
+                }
+                else
+                {
+                    SkipGgufValue(valType);
+                }
+            }
+        }
+        catch { /* Best-effort metadata inspection */ }
+
+        return null;
     }
 
     public OperationResult SaveModelEngineSettings(StrataModelConfig model, StrataModelEngineSettings settings)

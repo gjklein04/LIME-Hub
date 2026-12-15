@@ -1,4 +1,6 @@
+using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Globalization;
 using LocalAIStarterPack.Controls;
 using LocalAIStarterPack.Services;
 using LocalAIStarterPack.Theme;
@@ -10,10 +12,12 @@ public sealed partial class MainForm
     private StrataNativeStateSnapshot? _strataNativeState;
     private bool _refreshingStrataNative;
     private bool _strataShowEngineSettings;
-    private bool _strataShowModelSettings;
-    private string? _strataSelectedSettingsModelId;
+    private bool? _strataShowInstallCatalog;
+    private string? _expandedSettingsModelId;
     private StrataModelEngineSettings? _strataEditingEngineSettings;
     private string? _strataEditingEngineSettingsModelId;
+    private bool _scrollToExpandedSettingsPending;
+    private Control? _expandedSettingsScrollTarget;
 
     private async Task RefreshStrataNativeStateAsync(bool forceRefresh = false)
     {
@@ -21,13 +25,22 @@ public sealed partial class MainForm
         _refreshingStrataNative = true;
         try
         {
+            bool wasOnline = _strataNativeState?.HostReachable == true;
             var next = await _strataHost.GetNativeStateAsync(refresh: forceRefresh);
             _strataNativeState = next;
+
+            if (forceRefresh && next.Catalog.Any(c => (c.IsReady || c.IsLoaded) && FindStrataModelConfigForCatalogId(c.ModelId) is null))
+            {
+                _strataSnap = _strataService.ScanEnvironment();
+            }
+
             PreferReadyStrata();
             UpdateChatActiveModelHeader();
 
             if (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4 && !_isBusy)
             {
+                if (!wasOnline && next.HostReachable && !string.IsNullOrWhiteSpace(_expandedSettingsModelId))
+                    _scrollToExpandedSettingsPending = true;
                 RebuildStrataSubTabContent(preserveScroll: true);
             }
         }
@@ -39,25 +52,56 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// Clean Strata Models Manager (Installed, Active & Catalog Downloads front-and-center)
-    /// with Engine Settings & Storage neatly tucked inside a 1-click collapsible drawer.
-    /// Driven directly over loopback HTTP (/api/native/*) against LIME Harness's headless Strata App Host.
+    /// Clean Strata Models Manager:
+    /// 1. Top: Compact Strata Host status bar, active job banner, and collapsible Engine Settings & Storage drawer.
+    /// 2. Middle: Separate collapsible Install Other Models section (downloadable catalog grouped by family).
+    /// 3. Bottom: Installed Models section with inline per-model Engine Settings expanding directly beneath each model.
     /// </summary>
     private void BuildStrataDownloadsAndRunSubTab(ScrollableContentPanel scroll)
     {
+        _expandedSettingsScrollTarget = null;
+
         var state = _strataNativeState;
         bool online = state?.HostReachable == true;
         var rt = BundledRuntimeService.ResolveStrataRuntime();
 
-        int catalogCount = state?.Catalog.Count ?? 0;
-        var installedRealModels = _strataSnap.Models.Where(m => !m.IsVirtualCatalogProfile && File.Exists(m.FilePath)).ToList();
-        int estH = 74 + (state?.ActiveJob is not null ? 76 : 0) + 28 + Math.Max(1, catalogCount) * 58 + 70
-            + (installedRealModels.Count > 0 ? 58 + (_strataShowModelSettings ? 710 : 0) : 0)
-            + (_strataShowEngineSettings ? 280 : 0);
+        var installedRealModels = _strataSnap.Models
+            .Where(m => !m.IsVirtualCatalogProfile && File.Exists(m.FilePath))
+            .ToList();
+
+        var catalog = state?.Catalog ?? [];
+        var installedEntries = catalog
+            .Where(c => c.IsLoaded || c.IsReady)
+            .OrderByDescending(c => c.IsLoaded)
+            .ThenBy(c => c.FamilyName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var availableEntries = catalog
+            .Where(c => !c.IsLoaded && !c.IsReady)
+            .OrderBy(c => c.FamilyName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.DownloadGb ?? c.DiskGb ?? double.MaxValue)
+            .ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var availableByFamily = availableEntries
+            .GroupBy(c => string.IsNullOrWhiteSpace(c.FamilyName) ? "Other Models" : c.FamilyName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        bool hasInstalled = online ? installedEntries.Count > 0 : installedRealModels.Count > 0;
+        bool showInstallCatalog = _strataShowInstallCatalog ?? !hasInstalled;
+        bool hasAnyExpanded = !string.IsNullOrWhiteSpace(_expandedSettingsModelId);
+
+        int estH = 76
+            + (state?.ActiveJob is not null ? 76 : 0)
+            + (online ? 58 + (_strataShowEngineSettings ? 268 : 0) : 0)
+            + (online ? 58 + (showInstallCatalog ? Math.Max(64, availableByFamily.Count * 28 + availableEntries.Count * 54 + 12) : 0) : 0)
+            + 28 + Math.Max(1, online ? installedEntries.Count : installedRealModels.Count) * 58
+            + (hasAnyExpanded ? 660 : 0)
+            + 24;
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
 
-        // 1. Compact Headless Strata Host Status Bar
+        // ==================== 1. TOP: HOST STATUS BAR + ACTIVE JOB + ENGINE SETTINGS & STORAGE ====================
         var hostCard = new AppleCardPanel
         {
             Location = new Point(0, y),
@@ -158,15 +202,15 @@ public sealed partial class MainForm
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
         scroll.Controls.Add(hostCard);
-        y = hostCard.Bottom + 12;
+        y = hostCard.Bottom + 10;
 
-        // 2. Active Background Job Banner (Downloads / Loads / Updates)
+        // Active Background Job Banner (Downloads / Loads / Updates)
         if (state?.ActiveJob is { } job)
         {
             var jobCard = new AppleCardPanel
             {
                 Location = new Point(0, y),
-                Size = new Size(w, 64),
+                Size = new Size(w, 66),
                 DrawRowDividers = false,
             };
 
@@ -177,7 +221,7 @@ public sealed partial class MainForm
                 CornerRadius = 8f,
                 FontSizePt = 8.0f,
                 Size = new Size(76, 28),
-                Location = new Point(w - 88, 18),
+                Location = new Point(w - 88, 17),
                 Enabled = !_isBusy,
             };
             btnCancelJob.Click += async (_, _) =>
@@ -192,273 +236,319 @@ public sealed partial class MainForm
             {
                 var g = e.Graphics;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
                 var p = AppleTheme.Current;
                 using var tf = AppleTheme.MakeFont(9.0f, FontStyle.Bold);
                 using var sf = AppleTheme.MakeFont(7.9f, FontStyle.Regular);
                 string pct = job.ProgressPct is double pr ? $" ({pr:0.#}%)" : "";
                 TextRenderer.DrawText(g, $"Running: {job.Kind} {job.Model ?? ""}{pct}".Trim(), tf,
-                    new Rectangle(16, 10, w - 116, 20), p.AccentBlue,
+                    new Rectangle(16, 8, w - 116, 20), p.AccentBlue,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 TextRenderer.DrawText(g, string.IsNullOrWhiteSpace(job.Summary) ? "Working…" : job.Summary, sf,
-                    new Rectangle(16, 33, w - 116, 20), p.TextSecondary,
+                    new Rectangle(16, 29, w - 116, 18), p.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                var trackRect = new RectangleF(16, 53, Math.Max(40, w - 32), 4.5f);
+                using (var trackPath = AppleTheme.RoundedRect(trackRect, 2.2f))
+                using (var trackBrush = new SolidBrush(p.CardDivider))
+                    g.FillPath(trackBrush, trackPath);
+
+                double ratio = job.ProgressPct is double pVal ? Math.Clamp(pVal / 100.0, 0.03, 1.0) : 0.25;
+                var fillRect = new RectangleF(trackRect.X, trackRect.Y, (float)(trackRect.Width * ratio), trackRect.Height);
+                using (var fillPath = AppleTheme.RoundedRect(fillRect, 2.2f))
+                using (var fillBrush = new SolidBrush(p.AccentBlue))
+                    g.FillPath(fillBrush, fillPath);
             };
             scroll.Controls.Add(jobCard);
-            y = jobCard.Bottom + 12;
+            y = jobCard.Bottom + 10;
         }
 
-        if (!online)
+        // Compact Collapsible Engine Settings & Storage Drawer (at Top, collapsed by default)
+        if (online)
         {
-            if (installedRealModels.Count > 0)
-            {
-                y = AppendPerModelEngineSettingsSection(scroll, installedRealModels, w, y);
-            }
-            // Trigger one background check if the host may already be up
-            if (!_refreshingStrataNative)
-                _ = RefreshStrataNativeStateAsync(forceRefresh: false);
-            return;
+            y = AppendEngineSettingsDrawer(scroll, state, w, y);
         }
 
-        // 3. Installed Models & Model Catalog Downloads — Front-and-Center!
-        var catalog = state?.Catalog ?? [];
-        int installedCount = catalog.Count(c => c.IsReady || c.IsInstalled);
-        var modelsHdr = CreateSectionLabel($"INSTALLED & CATALOG MODELS ({installedCount} READY • {catalog.Count} TOTAL)", w);
-        modelsHdr.Location = new Point(4, y);
-        scroll.Controls.Add(modelsHdr);
-        y += 20;
-
-        if (catalog.Count == 0)
+        // ==================== 2. MIDDLE: SEPARATE INSTALL OTHER MODELS SECTION ====================
+        if (online)
         {
-            var emptyCard = new AppleCardPanel
-            {
-                Location = new Point(0, y),
-                Size = new Size(w, 60),
-                DrawRowDividers = false,
-            };
-            emptyCard.Paint += (_, e) =>
-            {
-                var g = e.Graphics;
-                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                using var sf = AppleTheme.MakeFont(8.6f, FontStyle.Regular);
-                TextRenderer.DrawText(g, "Strata is still scanning its catalog. Click Refresh in a moment.", sf,
-                    new Rectangle(16, 10, w - 32, 40), AppleTheme.Current.TextSecondary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            };
-            scroll.Controls.Add(emptyCard);
-            y = emptyCard.Bottom + 14;
-        }
-        else
-        {
-            // Order: Loaded first -> Installed/Ready -> Available to download
-            var ordered = catalog
-                .OrderByDescending(c => c.IsLoaded)
-                .ThenByDescending(c => c.IsReady)
-                .ThenByDescending(c => c.IsInstalled)
-                .ThenBy(c => c.FamilyName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            string famPreview = availableByFamily.Count > 0
+                ? string.Join(", ", availableByFamily.Select(g => g.Key).Take(4))
+                    + (availableByFamily.Count > 4 ? $" +{availableByFamily.Count - 4} more" : "")
+                : "All catalog models are already installed";
 
-            const int rowH = 58;
-            var listCard = new AppleCardPanel
-            {
-                Location = new Point(0, y),
-                Size = new Size(w, ordered.Count * rowH + 6),
-                DrawRowDividers = true,
-            };
+            string installTitle = $"Install Other Models ({availableEntries.Count} available)";
+            string installSub = availableEntries.Count > 0
+                ? $"Browse & download by family: {famPreview}"
+                : famPreview;
 
-            int rowY = 3;
-            foreach (var entry in ordered)
-            {
-                var captured = entry;
-                var rowPanel = new DoubleBufferedPanel
+            var installToggle = CreateCollapsibleSectionToggle(
+                installTitle,
+                installSub,
+                showInstallCatalog,
+                w,
+                () =>
                 {
-                    Location = new Point(0, rowY),
-                    Size = new Size(w, rowH),
-                    BackColor = Color.Transparent,
-                };
+                    _strataShowInstallCatalog = !showInstallCatalog;
+                    RebuildStrataSubTabContent(preserveScroll: true);
+                });
+            installToggle.Location = new Point(0, y);
+            scroll.Controls.Add(installToggle);
+            y = installToggle.Bottom + 10;
 
-                int btnRight = w - 12;
-
-                if (captured.IsLoaded && !string.IsNullOrEmpty(captured.LoadedInstanceId))
+            if (showInstallCatalog)
+            {
+                if (catalog.Count == 0)
                 {
-                    var btnChat = new AppleButton
+                    var scanningCard = new AppleCardPanel
                     {
-                        Text = "Open Chat",
-                        Variant = AppleButtonVariant.Primary,
-                        CornerRadius = 7.5f,
-                        FontSizePt = 7.9f,
-                        Size = new Size(84, 28),
-                        Location = new Point(btnRight - 84, 15),
+                        Location = new Point(0, y),
+                        Size = new Size(w, 56),
+                        DrawRowDividers = false,
                     };
-                    btnChat.Click += (_, _) => _mainTabs.SelectedIndex = 8;
-                    rowPanel.Controls.Add(btnChat);
-                    btnRight = btnChat.Left - 6;
-
-                    var btnUnload = new AppleButton
+                    scanningCard.Paint += (_, e) =>
                     {
-                        Text = "Unload",
-                        Variant = AppleButtonVariant.Danger,
-                        CornerRadius = 7.5f,
-                        FontSizePt = 7.9f,
-                        Size = new Size(70, 28),
-                        Location = new Point(btnRight - 70, 15),
-                        Enabled = !_isBusy,
+                        var g = e.Graphics;
+                        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                        using var sf = AppleTheme.MakeFont(8.4f, FontStyle.Regular);
+                        TextRenderer.DrawText(g, "Strata is still scanning its catalog. Click Refresh in a moment.", sf,
+                            new Rectangle(16, 8, w - 32, 40), AppleTheme.Current.TextSecondary,
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                     };
-                    btnUnload.Click += async (_, _) =>
-                    {
-                        var res = await _strataHost.UnloadInstanceAsync(captured.LoadedInstanceId!);
-                        _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-                        await RefreshStrataNativeStateAsync(forceRefresh: true);
-                    };
-                    rowPanel.Controls.Add(btnUnload);
-                    btnRight = btnUnload.Left - 6;
-
-                    var matchingCfg = FindStrataModelConfigForCatalogId(captured.ModelId);
-                    if (matchingCfg is not null)
-                    {
-                        var btnSettings = new AppleButton
-                        {
-                            Text = "⚙ Settings",
-                            Variant = AppleButtonVariant.Subtle,
-                            CornerRadius = 7.5f,
-                            FontSizePt = 7.8f,
-                            Size = new Size(80, 28),
-                            Location = new Point(btnRight - 80, 15),
-                            Enabled = !_isBusy,
-                        };
-                        btnSettings.Click += (_, _) => OpenModelSettingsForConfig(matchingCfg);
-                        rowPanel.Controls.Add(btnSettings);
-                        btnRight = btnSettings.Left - 8;
-                    }
+                    scroll.Controls.Add(scanningCard);
+                    y = scanningCard.Bottom + 14;
                 }
-                else if (captured.IsReady)
+                else if (availableEntries.Count == 0)
                 {
-                    var btnLoad = new AppleButton
+                    var allDoneCard = new AppleCardPanel
                     {
-                        Text = "▶ Start Model",
-                        Variant = AppleButtonVariant.Primary,
-                        CornerRadius = 7.5f,
-                        FontSizePt = 7.9f,
-                        Size = new Size(102, 28),
-                        Location = new Point(btnRight - 102, 15),
-                        Enabled = !_isBusy,
+                        Location = new Point(0, y),
+                        Size = new Size(w, 52),
+                        DrawRowDividers = false,
                     };
-                    btnLoad.Click += async (_, _) =>
+                    allDoneCard.Paint += (_, e) =>
                     {
-                        await LoadStrataModelAndSyncChatAsync(captured.ModelId, captured.Label);
-                        await RefreshStrataNativeStateAsync(forceRefresh: true);
+                        var g = e.Graphics;
+                        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                        using var sf = AppleTheme.MakeFont(8.4f, FontStyle.Regular);
+                        TextRenderer.DrawText(g, "All available Strata catalog models are already installed below.", sf,
+                            new Rectangle(16, 6, w - 32, 40), AppleTheme.Current.TextSecondary,
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                     };
-                    rowPanel.Controls.Add(btnLoad);
-                    btnRight = btnLoad.Left - 6;
-
-                    var matchingCfg = FindStrataModelConfigForCatalogId(captured.ModelId);
-                    if (matchingCfg is not null)
-                    {
-                        var btnSettings = new AppleButton
-                        {
-                            Text = "⚙ Settings",
-                            Variant = AppleButtonVariant.Subtle,
-                            CornerRadius = 7.5f,
-                            FontSizePt = 7.8f,
-                            Size = new Size(80, 28),
-                            Location = new Point(btnRight - 80, 15),
-                            Enabled = !_isBusy,
-                        };
-                        btnSettings.Click += (_, _) => OpenModelSettingsForConfig(matchingCfg);
-                        rowPanel.Controls.Add(btnSettings);
-                        btnRight = btnSettings.Left - 6;
-                    }
-
-                    var btnRemove = new AppleButton
-                    {
-                        Text = "Remove",
-                        Variant = AppleButtonVariant.Subtle,
-                        CornerRadius = 7.5f,
-                        FontSizePt = 7.8f,
-                        Size = new Size(68, 28),
-                        Location = new Point(btnRight - 68, 15),
-                        Enabled = !_isBusy,
-                    };
-                    btnRemove.Click += async (_, _) =>
-                    {
-                        if (MessageBox.Show(this, $"Delete downloaded files for {captured.Label}?", "Remove Strata Model",
-                            MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-                        var res = await _strataHost.RemoveModelAsync(captured.ModelId);
-                        _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Orange : AppleBadgeTone.Red);
-                        await RefreshStrataNativeStateAsync(forceRefresh: true);
-                    };
-                    rowPanel.Controls.Add(btnRemove);
-                    btnRight = btnRemove.Left - 8;
+                    scroll.Controls.Add(allDoneCard);
+                    y = allDoneCard.Bottom + 14;
                 }
                 else
                 {
-                    var btnDownload = new AppleButton
+                    const int famHdrH = 28;
+                    const int catRowH = 54;
+                    int totalCatalogH = 6 + availableByFamily.Count * famHdrH + availableEntries.Count * catRowH;
+
+                    var catalogCard = new AppleCardPanel
                     {
-                        Text = "↓ Download",
-                        Variant = AppleButtonVariant.Secondary,
-                        CornerRadius = 7.5f,
-                        FontSizePt = 7.9f,
-                        Size = new Size(98, 28),
-                        Location = new Point(btnRight - 98, 15),
-                        Enabled = !_isBusy && NetworkGuard.IsOnline,
+                        Location = new Point(0, y),
+                        Size = new Size(w, totalCatalogH),
+                        DrawRowDividers = true,
+                        DividerLeftInset = 16,
                     };
-                    btnDownload.Click += async (_, _) =>
+
+                    int cy = 3;
+                    foreach (var famGroup in availableByFamily)
                     {
-                        var res = await _strataHost.StartDownloadModelAsync(captured.FamilyId, captured.ModelId);
-                        _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-                        await RefreshStrataNativeStateAsync(forceRefresh: true);
-                    };
-                    rowPanel.Controls.Add(btnDownload);
-                    btnRight = btnDownload.Left - 8;
+                        string famTitle = famGroup.Key;
+                        int famCount = famGroup.Count();
+
+                        var famBand = new DoubleBufferedPanel
+                        {
+                            Location = new Point(1, cy),
+                            Size = new Size(w - 2, famHdrH),
+                            BackColor = Color.Transparent,
+                        };
+                        famBand.Paint += (_, e) =>
+                        {
+                            var g = e.Graphics;
+                            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                            var p = AppleTheme.Current;
+                            using var bg = new SolidBrush(Color.FromArgb(p.IsDark ? 36 : 22, p.TextTertiary));
+                            g.FillRectangle(bg, 0, 0, famBand.Width, famBand.Height);
+                            using var hf = AppleTheme.MakeFont(7.6f, FontStyle.Bold);
+                            TextRenderer.DrawText(g, $"{famTitle.ToUpperInvariant()}  •  {famCount} MODEL{(famCount == 1 ? "" : "S")}",
+                                hf, new Rectangle(15, 0, famBand.Width - 30, famBand.Height), p.TextSecondary,
+                                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        };
+                        catalogCard.Controls.Add(famBand);
+                        cy += famHdrH;
+
+                        foreach (var entry in famGroup)
+                        {
+                            var captured = entry;
+                            var rowPanel = new DoubleBufferedPanel
+                            {
+                                Location = new Point(0, cy),
+                                Size = new Size(w, catRowH),
+                                BackColor = Color.Transparent,
+                            };
+
+                            int btnRight = w - 12;
+
+                            var btnDownload = new AppleButton
+                            {
+                                Text = captured.IsInstalled ? "↓ Resume" : "↓ Download",
+                                Variant = AppleButtonVariant.Secondary,
+                                CornerRadius = 7.5f,
+                                FontSizePt = 7.9f,
+                                Size = new Size(98, 28),
+                                Location = new Point(btnRight - 98, (catRowH - 28) / 2),
+                                Enabled = !_isBusy && NetworkGuard.IsOnline,
+                            };
+                            btnDownload.Click += async (_, _) =>
+                            {
+                                var res = await _strataHost.StartDownloadModelAsync(captured.FamilyId, captured.ModelId);
+                                _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+                                await RefreshStrataNativeStateAsync(forceRefresh: true);
+                            };
+                            rowPanel.Controls.Add(btnDownload);
+                            btnRight = btnDownload.Left - 8;
+
+                            if (captured.IsInstalled && !captured.IsReady)
+                            {
+                                var partialBadge = new AppleBadge
+                                {
+                                    Text = "Partial",
+                                    Tone = AppleBadgeTone.Orange,
+                                };
+                                partialBadge.Location = new Point(btnRight - partialBadge.Width, (catRowH - partialBadge.Height) / 2);
+                                rowPanel.Controls.Add(partialBadge);
+                                btnRight = partialBadge.Left - 6;
+                            }
+
+                            if (captured.SupportsVision)
+                            {
+                                var visionBadge = new AppleBadge
+                                {
+                                    Text = "Vision",
+                                    Tone = AppleBadgeTone.Blue,
+                                };
+                                visionBadge.Location = new Point(btnRight - visionBadge.Width, (catRowH - visionBadge.Height) / 2);
+                                rowPanel.Controls.Add(visionBadge);
+                                btnRight = visionBadge.Left - 6;
+                            }
+
+                            string sizeBadgeTxt = captured.DownloadGb is double dlGb
+                                ? $"~{dlGb:0.1} GB"
+                                : (captured.DiskGb is double dGb ? $"{dGb:0.1} GB" : "");
+                            if (!string.IsNullOrEmpty(sizeBadgeTxt))
+                            {
+                                var sizeBadge = new AppleBadge
+                                {
+                                    Text = sizeBadgeTxt,
+                                    Tone = AppleBadgeTone.Neutral,
+                                };
+                                sizeBadge.Location = new Point(btnRight - sizeBadge.Width, (catRowH - sizeBadge.Height) / 2);
+                                rowPanel.Controls.Add(sizeBadge);
+                                btnRight = sizeBadge.Left - 8;
+                            }
+
+                            int textMaxW = Math.Max(140, btnRight - 16);
+                            rowPanel.Paint += (_, e) =>
+                            {
+                                var g = e.Graphics;
+                                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                                var p = AppleTheme.Current;
+                                using var tf = AppleTheme.MakeFont(8.7f, FontStyle.Bold);
+                                using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
+                                string meta = !string.IsNullOrWhiteSpace(captured.Summary)
+                                    ? captured.Summary
+                                    : $"{captured.FamilyName}{(string.IsNullOrEmpty(sizeBadgeTxt) ? "" : "  •  " + sizeBadgeTxt + " download")}";
+                                TextRenderer.DrawText(g, captured.Label, tf, new Rectangle(16, 7, textMaxW, 20), p.TextPrimary,
+                                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                                TextRenderer.DrawText(g, meta, sf, new Rectangle(16, 28, textMaxW, 18), p.TextSecondary,
+                                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                            };
+
+                            catalogCard.Controls.Add(rowPanel);
+                            cy += catRowH;
+                        }
+                    }
+
+                    scroll.Controls.Add(catalogCard);
+                    y = catalogCard.Bottom + 14;
                 }
+            }
+        }
 
-                var statusBadge = new AppleBadge
+        // ==================== 3. BOTTOM: INSTALLED MODELS (WITH INLINE PER-MODEL SETTINGS) ====================
+        int installedCount = online ? installedEntries.Count : installedRealModels.Count;
+        var installedHdr = CreateSectionLabel($"INSTALLED MODELS ({installedCount})", w);
+        installedHdr.Location = new Point(4, y);
+        scroll.Controls.Add(installedHdr);
+        y += 22;
+
+        if (online)
+        {
+            if (installedEntries.Count == 0)
+            {
+                var emptyCard = new AppleCardPanel
                 {
-                    Text = captured.IsLoaded
-                        ? (string.Equals(captured.LoadedStatus, "loading", StringComparison.OrdinalIgnoreCase) ? "Loading…" : "Active")
-                        : (captured.IsReady ? "Ready" : (captured.IsInstalled ? "Partial" : "Download")),
-                    Tone = captured.IsLoaded
-                        ? AppleBadgeTone.Green
-                        : (captured.IsReady ? AppleBadgeTone.Blue : AppleBadgeTone.Neutral),
-                    ShowDot = captured.IsLoaded,
+                    Location = new Point(0, y),
+                    Size = new Size(w, 58),
+                    DrawRowDividers = false,
                 };
-                statusBadge.Location = new Point(btnRight - statusBadge.Width, 17);
-                rowPanel.Controls.Add(statusBadge);
-                int textMaxW = Math.Max(140, statusBadge.Left - 24);
-
-                rowPanel.Paint += (_, e) =>
+                emptyCard.Paint += (_, e) =>
                 {
                     var g = e.Graphics;
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    var p = AppleTheme.Current;
-                    using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
-                    using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
-                    string sizeTxt = captured.DiskGb is double dgb ? $"{dgb:0.1} GB"
-                        : (captured.DownloadGb is double dl ? $"~{dl:0.1} GB download" : "");
-                    string visTxt = captured.SupportsVision ? "  •  Vision" : "";
-                    string extra = !string.IsNullOrWhiteSpace(captured.Summary) ? $"  •  {captured.Summary}" : "";
-                    string meta = $"{captured.FamilyName}{(string.IsNullOrEmpty(sizeTxt) ? "" : "  •  " + sizeTxt)}{visTxt}{extra}";
-
-                    TextRenderer.DrawText(g, captured.Label, tf, new Rectangle(16, 9, textMaxW, 20), p.TextPrimary,
-                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, meta, sf, new Rectangle(16, 30, textMaxW, 18), p.TextSecondary,
-                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    using var sf = AppleTheme.MakeFont(8.5f, FontStyle.Regular);
+                    TextRenderer.DrawText(g, "No models installed yet. Expand 'Install Other Models' above to download a local model.", sf,
+                        new Rectangle(16, 9, w - 32, 40), AppleTheme.Current.TextSecondary,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 };
-
-                listCard.Controls.Add(rowPanel);
-                rowY += rowH;
+                scroll.Controls.Add(emptyCard);
+                y = emptyCard.Bottom + 14;
+            }
+            else
+            {
+                y = AppendOnlineInstalledModelsCard(scroll, installedEntries, w, y);
+            }
+        }
+        else
+        {
+            if (installedRealModels.Count > 0)
+            {
+                y = AppendOfflineInstalledModelsCard(scroll, installedRealModels, w, y);
+            }
+            else
+            {
+                var offlineCard = new AppleCardPanel
+                {
+                    Location = new Point(0, y),
+                    Size = new Size(w, 56),
+                    DrawRowDividers = false,
+                };
+                offlineCard.Paint += (_, e) =>
+                {
+                    var g = e.Graphics;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    using var sf = AppleTheme.MakeFont(8.4f, FontStyle.Regular);
+                    TextRenderer.DrawText(g, "Start the Strata Engine above to browse and manage local models.", sf,
+                        new Rectangle(16, 8, w - 32, 40), AppleTheme.Current.TextSecondary,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                };
+                scroll.Controls.Add(offlineCard);
+                y = offlineCard.Bottom + 14;
             }
 
-            scroll.Controls.Add(listCard);
-            y = listCard.Bottom + 14;
+            // Trigger one background check if the host may already be up
+            if (!_refreshingStrataNative)
+                _ = RefreshStrataNativeStateAsync(forceRefresh: false);
         }
 
-        // 3.5 Collapsible Drawer: Per-Model Engine Settings (Context Length, KV, VRAM, Thinking)
-        if (installedRealModels.Count > 0)
-        {
-            y = AppendPerModelEngineSettingsSection(scroll, installedRealModels, w, y);
-        }
+        // Bottom breathing room inside scroll container
+        scroll.Controls.Add(new Panel { Location = new Point(0, y), Size = new Size(1, 10), BackColor = Color.Transparent });
+    }
 
-        // 4. Collapsible Drawer: Engine Settings & Storage (Collapsed by default)
+    private int AppendEngineSettingsDrawer(ScrollableContentPanel scroll, StrataNativeStateSnapshot? state, int w, int y)
+    {
         string srcLabel = string.IsNullOrWhiteSpace(state?.DownloadSource) ? "Auto" : state!.DownloadSource!;
         string ramLabel = state?.RamReserveGib is double ramGb ? $"{ramGb:0.#} GiB" : "Auto";
         string engineSub = $"Auto-load: {(state?.AutoLoadEnabled == true ? "ON" : "OFF")}  •  Cache Spread: {(state?.PromptCacheSpreadEnabled == true ? "ON" : "OFF")}  •  Mirror: {srcLabel}  •  RAM Reserve: {ramLabel}";
@@ -477,205 +567,553 @@ public sealed partial class MainForm
         scroll.Controls.Add(engineToggle);
         y = engineToggle.Bottom + 10;
 
-        if (_strataShowEngineSettings)
+        if (!_strataShowEngineSettings)
+            return y;
+
+        var settingsCard = new AppleCardPanel
         {
-            var settingsCard = new AppleCardPanel
-            {
-                Location = new Point(0, y),
-                Size = new Size(w, 256),
-                DrawRowDividers = true,
-                DividerLeftInset = 16,
-            };
+            Location = new Point(0, y),
+            Size = new Size(w, 256),
+            DrawRowDividers = true,
+            DividerLeftInset = 16,
+        };
 
-            // Row 1: Auto-load last used model
-            var cbAutoLoad = new AppleCheckBox
-            {
-                Location = new Point(4, 4),
-                Size = new Size(w - 8, 48),
-                Title = "Auto-load last used model on Strata startup",
-                Subtitle = "Automatically reloads your previous model into VRAM when LIME Harness starts",
-                BadgeText = state?.AutoLoadEnabled == true ? "ON" : "OFF",
-                BadgeTone = state?.AutoLoadEnabled == true ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
-                Enabled = !_isBusy,
-            };
-            cbAutoLoad.SetCheckedSilent(state?.AutoLoadEnabled == true);
-            cbAutoLoad.CheckedChanged += async (_, _) =>
-            {
-                if (_suppressEvents) return;
-                var res = await _strataHost.SaveAutoLoadAsync(cbAutoLoad.Checked);
-                if (state is not null && res.Success) state.AutoLoadEnabled = cbAutoLoad.Checked;
-                _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-            };
-            settingsCard.Controls.Add(cbAutoLoad);
+        // Row 1: Auto-load last used model
+        var cbAutoLoad = new AppleCheckBox
+        {
+            Location = new Point(4, 4),
+            Size = new Size(w - 8, 48),
+            Title = "Auto-load last used model on Strata startup",
+            Subtitle = "Automatically reloads your previous model into VRAM when LIME Harness starts",
+            BadgeText = state?.AutoLoadEnabled == true ? "ON" : "OFF",
+            BadgeTone = state?.AutoLoadEnabled == true ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+            Enabled = !_isBusy,
+        };
+        cbAutoLoad.SetCheckedSilent(state?.AutoLoadEnabled == true);
+        cbAutoLoad.CheckedChanged += async (_, _) =>
+        {
+            if (_suppressEvents) return;
+            var res = await _strataHost.SaveAutoLoadAsync(cbAutoLoad.Checked);
+            if (state is not null && res.Success) state.AutoLoadEnabled = cbAutoLoad.Checked;
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        };
+        settingsCard.Controls.Add(cbAutoLoad);
 
-            // Row 2: Prompt Cache Spread
-            var cbSpread = new AppleCheckBox
-            {
-                Location = new Point(4, 52),
-                Size = new Size(w - 8, 48),
-                Title = "Prompt Cache Spread",
-                Subtitle = "Distributes prompt KV cache efficiently across long multi-turn agent sessions",
-                BadgeText = state?.PromptCacheSpreadEnabled == true ? "ON" : "OFF",
-                BadgeTone = state?.PromptCacheSpreadEnabled == true ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
-                Enabled = !_isBusy,
-            };
-            cbSpread.SetCheckedSilent(state?.PromptCacheSpreadEnabled == true);
-            cbSpread.CheckedChanged += async (_, _) =>
-            {
-                if (_suppressEvents) return;
-                var res = await _strataHost.SavePromptCacheSpreadAsync(cbSpread.Checked);
-                if (state is not null && res.Success) state.PromptCacheSpreadEnabled = cbSpread.Checked;
-                _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-            };
-            settingsCard.Controls.Add(cbSpread);
+        // Row 2: Prompt Cache Spread
+        var cbSpread = new AppleCheckBox
+        {
+            Location = new Point(4, 52),
+            Size = new Size(w - 8, 48),
+            Title = "Prompt Cache Spread",
+            Subtitle = "Distributes prompt KV cache efficiently across long multi-turn agent sessions",
+            BadgeText = state?.PromptCacheSpreadEnabled == true ? "ON" : "OFF",
+            BadgeTone = state?.PromptCacheSpreadEnabled == true ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+            Enabled = !_isBusy,
+        };
+        cbSpread.SetCheckedSilent(state?.PromptCacheSpreadEnabled == true);
+        cbSpread.CheckedChanged += async (_, _) =>
+        {
+            if (_suppressEvents) return;
+            var res = await _strataHost.SavePromptCacheSpreadAsync(cbSpread.Checked);
+            if (state is not null && res.Success) state.PromptCacheSpreadEnabled = cbSpread.Checked;
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        };
+        settingsCard.Controls.Add(cbSpread);
 
-            // Row 3: Model Download Source
-            var sourceRow = new Panel
+        // Row 3: Model Download Source
+        var sourceRow = new Panel
+        {
+            Location = new Point(0, 100),
+            Size = new Size(w, 48),
+            BackColor = Color.Transparent,
+        };
+        var pillSource = new AppleOptionPill
+        {
+            LabelPrefix = "Mirror",
+            SelectedValue = string.IsNullOrWhiteSpace(state?.DownloadSource) ? "auto" : state!.DownloadSource!,
+            Options = [("auto", "Auto"), ("huggingface", "Hugging Face"), ("modelscope", "ModelScope")],
+            Enabled = !_isBusy,
+        };
+        pillSource.Location = new Point(w - pillSource.Width - 16, (48 - pillSource.Height) / 2);
+        pillSource.ValueSelected += async (_, val) =>
+        {
+            var res = await _strataHost.SaveDownloadSourceAsync(val);
+            if (state is not null && res.Success) state.DownloadSource = val;
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        };
+        sourceRow.Controls.Add(pillSource);
+        sourceRow.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            int maxW = Math.Max(140, pillSource.Left - 24);
+            using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
+            using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "Model Download Source", tf, new Rectangle(16, 6, maxW, 18), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, "Choose Hugging Face or ModelScope mirror for catalog downloads.", sf, new Rectangle(16, 25, maxW, 16), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        settingsCard.Controls.Add(sourceRow);
+
+        // Row 4: System RAM Reserve
+        var ramRow = new Panel
+        {
+            Location = new Point(0, 148),
+            Size = new Size(w, 48),
+            BackColor = Color.Transparent,
+        };
+        string selectedRamVal = state?.RamReserveGib is double curRam && curRam > 0
+            ? Math.Round(curRam).ToString("0", CultureInfo.InvariantCulture)
+            : "auto";
+        var pillRam = new AppleOptionPill
+        {
+            LabelPrefix = "Reserve",
+            SelectedValue = selectedRamVal,
+            Options = [("auto", "Auto"), ("2", "2 GiB"), ("4", "4 GiB"), ("6", "6 GiB"), ("8", "8 GiB"), ("12", "12 GiB"), ("16", "16 GiB")],
+            Enabled = !_isBusy,
+        };
+        pillRam.Location = new Point(w - pillRam.Width - 16, (48 - pillRam.Height) / 2);
+        pillRam.ValueSelected += async (_, val) =>
+        {
+            double? gib = val == "auto" ? null : double.Parse(val, CultureInfo.InvariantCulture);
+            var res = await _strataHost.SaveRamReserveAsync(gib);
+            if (state is not null && res.Success) state.RamReserveGib = gib;
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+        };
+        ramRow.Controls.Add(pillRam);
+        ramRow.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            int maxW = Math.Max(140, pillRam.Left - 24);
+            using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
+            using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "System RAM Reserve", tf, new Rectangle(16, 6, maxW, 18), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, "Memory kept free for Windows & apps when Strata offloads layers to RAM.", sf, new Rectangle(16, 25, maxW, 16), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        settingsCard.Controls.Add(ramRow);
+
+        // Row 5: Storage Folder & Engine Update
+        var engineRow = new Panel
+        {
+            Location = new Point(0, 196),
+            Size = new Size(w, 56),
+            BackColor = Color.Transparent,
+        };
+        var btnUpdateEngine = new AppleButton
+        {
+            Text = "⬆ Update Engine",
+            Variant = AppleButtonVariant.Secondary,
+            CornerRadius = 8f,
+            FontSizePt = 8.0f,
+            Size = new Size(122, 28),
+            Location = new Point(w - 136, 14),
+            Enabled = !_isBusy,
+        };
+        btnUpdateEngine.Click += async (_, _) =>
+        {
+            var res = await _strataHost.UpdateEngineAsync();
+            _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+            await RefreshStrataNativeStateAsync(forceRefresh: true);
+        };
+        engineRow.Controls.Add(btnUpdateEngine);
+
+        var btnOpenDir = new AppleButton
+        {
+            Text = "Open Folder",
+            Variant = AppleButtonVariant.Subtle,
+            CornerRadius = 8f,
+            FontSizePt = 8.0f,
+            Size = new Size(94, 28),
+            Location = new Point(btnUpdateEngine.Left - 100, 14),
+            Enabled = !string.IsNullOrWhiteSpace(state?.DownloadDirectory),
+        };
+        btnOpenDir.Click += (_, _) => OpenFolderSafe(state?.DownloadDirectory);
+        engineRow.Controls.Add(btnOpenDir);
+
+        engineRow.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            int maxW = Math.Max(140, btnOpenDir.Left - 24);
+            using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
+            using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
+            string freeStr = state?.DownloadFreeBytes is long fb && fb > 0
+                ? $"  •  {fb / (1024d * 1024d * 1024d):0.#} GB free"
+                : "";
+            TextRenderer.DrawText(g, "Model Storage & Inference Engine", tf, new Rectangle(16, 8, maxW, 18), p.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, $"{state?.DownloadDirectory ?? "default"}{freeStr}", sf, new Rectangle(16, 28, maxW, 18), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        settingsCard.Controls.Add(engineRow);
+
+        scroll.Controls.Add(settingsCard);
+        return settingsCard.Bottom + 12;
+    }
+
+    private int AppendOnlineInstalledModelsCard(
+        ScrollableContentPanel scroll,
+        List<StrataNativeCatalogSize> installedEntries,
+        int w,
+        int y)
+    {
+        const int rowH = 58;
+        var listCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 6),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        int itemY = 3;
+        foreach (var entry in installedEntries)
+        {
+            var captured = entry;
+            var matchingCfg = FindStrataModelConfigForCatalogId(captured.ModelId);
+            bool isExpanded = matchingCfg is not null && IsSettingsExpandedForModel(captured.ModelId, matchingCfg);
+
+            var itemGroup = new DoubleBufferedPanel
             {
-                Location = new Point(0, 100),
-                Size = new Size(w, 48),
+                Location = new Point(0, itemY),
+                Size = new Size(w, rowH),
                 BackColor = Color.Transparent,
             };
-            var pillSource = new AppleOptionPill
+
+            var rowPanel = new DoubleBufferedPanel
             {
-                LabelPrefix = "Mirror",
-                SelectedValue = string.IsNullOrWhiteSpace(state?.DownloadSource) ? "auto" : state!.DownloadSource!,
-                Options = [("auto", "Auto"), ("huggingface", "Hugging Face"), ("modelscope", "ModelScope")],
-                Enabled = !_isBusy,
+                Location = new Point(0, 0),
+                Size = new Size(w, rowH),
+                BackColor = Color.Transparent,
             };
-            pillSource.Location = new Point(w - pillSource.Width - 16, (48 - pillSource.Height) / 2);
-            pillSource.ValueSelected += async (_, val) =>
+
+            int btnRight = w - 12;
+
+            if (captured.IsLoaded && !string.IsNullOrEmpty(captured.LoadedInstanceId))
             {
-                var res = await _strataHost.SaveDownloadSourceAsync(val);
-                if (state is not null && res.Success) state.DownloadSource = val;
-                _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+                var btnChat = new AppleButton
+                {
+                    Text = "Open Chat",
+                    Variant = AppleButtonVariant.Primary,
+                    CornerRadius = 7.5f,
+                    FontSizePt = 7.9f,
+                    Size = new Size(84, 28),
+                    Location = new Point(btnRight - 84, 15),
+                };
+                btnChat.Click += (_, _) => _mainTabs.SelectedIndex = 8;
+                rowPanel.Controls.Add(btnChat);
+                btnRight = btnChat.Left - 6;
+
+                var btnUnload = new AppleButton
+                {
+                    Text = "Unload",
+                    Variant = AppleButtonVariant.Danger,
+                    CornerRadius = 7.5f,
+                    FontSizePt = 7.9f,
+                    Size = new Size(68, 28),
+                    Location = new Point(btnRight - 68, 15),
+                    Enabled = !_isBusy,
+                };
+                btnUnload.Click += async (_, _) =>
+                {
+                    var res = await _strataHost.UnloadInstanceAsync(captured.LoadedInstanceId!);
+                    _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
+                    await RefreshStrataNativeStateAsync(forceRefresh: true);
+                };
+                rowPanel.Controls.Add(btnUnload);
+                btnRight = btnUnload.Left - 6;
+
+                if (matchingCfg is not null)
+                {
+                    int sw = isExpanded ? 92 : 82;
+                    var btnSettings = new AppleButton
+                    {
+                        Text = isExpanded ? "⚙ Settings ▴" : "⚙ Settings",
+                        Variant = isExpanded ? AppleButtonVariant.Secondary : AppleButtonVariant.Subtle,
+                        CornerRadius = 7.5f,
+                        FontSizePt = 7.8f,
+                        Size = new Size(sw, 28),
+                        Location = new Point(btnRight - sw, 15),
+                        Enabled = !_isBusy,
+                    };
+                    btnSettings.Click += (_, _) => ToggleInlineModelSettings(matchingCfg, captured.ModelId);
+                    rowPanel.Controls.Add(btnSettings);
+                    btnRight = btnSettings.Left - 8;
+                }
+            }
+            else
+            {
+                var btnLoad = new AppleButton
+                {
+                    Text = "▶ Load",
+                    Variant = AppleButtonVariant.Primary,
+                    CornerRadius = 7.5f,
+                    FontSizePt = 7.9f,
+                    Size = new Size(76, 28),
+                    Location = new Point(btnRight - 76, 15),
+                    Enabled = !_isBusy,
+                };
+                btnLoad.Click += async (_, _) =>
+                {
+                    await LoadStrataModelAndSyncChatAsync(captured.ModelId, captured.Label);
+                    await RefreshStrataNativeStateAsync(forceRefresh: true);
+                };
+                rowPanel.Controls.Add(btnLoad);
+                btnRight = btnLoad.Left - 6;
+
+                if (matchingCfg is not null)
+                {
+                    int sw = isExpanded ? 92 : 82;
+                    var btnSettings = new AppleButton
+                    {
+                        Text = isExpanded ? "⚙ Settings ▴" : "⚙ Settings",
+                        Variant = isExpanded ? AppleButtonVariant.Secondary : AppleButtonVariant.Subtle,
+                        CornerRadius = 7.5f,
+                        FontSizePt = 7.8f,
+                        Size = new Size(sw, 28),
+                        Location = new Point(btnRight - sw, 15),
+                        Enabled = !_isBusy,
+                    };
+                    btnSettings.Click += (_, _) => ToggleInlineModelSettings(matchingCfg, captured.ModelId);
+                    rowPanel.Controls.Add(btnSettings);
+                    btnRight = btnSettings.Left - 6;
+                }
+
+                var btnRemove = new AppleButton
+                {
+                    Text = "Remove",
+                    Variant = AppleButtonVariant.Subtle,
+                    CornerRadius = 7.5f,
+                    FontSizePt = 7.8f,
+                    Size = new Size(68, 28),
+                    Location = new Point(btnRight - 68, 15),
+                    Enabled = !_isBusy,
+                };
+                btnRemove.Click += async (_, _) =>
+                {
+                    if (MessageBox.Show(this, $"Delete downloaded files for {captured.Label}?", "Remove Strata Model",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                    if (IsSettingsExpandedForModel(captured.ModelId, matchingCfg))
+                        _expandedSettingsModelId = null;
+                    var res = await _strataHost.RemoveModelAsync(captured.ModelId);
+                    _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Orange : AppleBadgeTone.Red);
+                    await RefreshStrataNativeStateAsync(forceRefresh: true);
+                };
+                rowPanel.Controls.Add(btnRemove);
+                btnRight = btnRemove.Left - 8;
+            }
+
+            var statusBadge = new AppleBadge
+            {
+                Text = captured.IsLoaded
+                    ? (string.Equals(captured.LoadedStatus, "loading", StringComparison.OrdinalIgnoreCase) ? "Loading…" : "Active")
+                    : "Ready",
+                Tone = captured.IsLoaded ? AppleBadgeTone.Green : AppleBadgeTone.Blue,
+                ShowDot = captured.IsLoaded,
             };
-            sourceRow.Controls.Add(pillSource);
-            sourceRow.Paint += (_, e) =>
+            statusBadge.Location = new Point(btnRight - statusBadge.Width, 17);
+            rowPanel.Controls.Add(statusBadge);
+            int textMaxW = Math.Max(120, statusBadge.Left - 24);
+
+            rowPanel.Paint += (_, e) =>
             {
                 var g = e.Graphics;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
                 var p = AppleTheme.Current;
-                int maxW = Math.Max(140, pillSource.Left - 24);
+
+                if (captured.IsLoaded)
+                {
+                    using var wash = new SolidBrush(Color.FromArgb(p.IsDark ? 24 : 15, p.Green));
+                    g.FillRectangle(wash, 1, 0, rowPanel.Width - 2, rowPanel.Height);
+                    using var accentBar = new SolidBrush(p.Green);
+                    using var barPath = AppleTheme.RoundedRect(new RectangleF(4, 10, 3.5f, rowPanel.Height - 20), 1.75f);
+                    g.FillPath(accentBar, barPath);
+                }
+
                 using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
                 using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
-                TextRenderer.DrawText(g, "Model Download Source", tf, new Rectangle(16, 6, maxW, 18), p.TextPrimary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, "Choose Hugging Face or ModelScope mirror for catalog downloads.", sf, new Rectangle(16, 25, maxW, 16), p.TextSecondary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            };
-            settingsCard.Controls.Add(sourceRow);
+                string sizeTxt = captured.DiskGb is double dgb ? $"{dgb:0.1} GB"
+                    : (captured.DownloadGb is double dl ? $"~{dl:0.1} GB" : "");
+                string visTxt = captured.SupportsVision ? "  •  Vision" : "";
+                string extra = !string.IsNullOrWhiteSpace(captured.Summary) ? $"  •  {captured.Summary}" : "";
+                string meta = $"{captured.FamilyName}{(string.IsNullOrEmpty(sizeTxt) ? "" : "  •  " + sizeTxt)}{visTxt}{extra}";
 
-            // Row 4: System RAM Reserve
-            var ramRow = new Panel
-            {
-                Location = new Point(0, 148),
-                Size = new Size(w, 48),
-                BackColor = Color.Transparent,
-            };
-            string selectedRamVal = state?.RamReserveGib is double curRam && curRam > 0
-                ? Math.Round(curRam).ToString("0", System.Globalization.CultureInfo.InvariantCulture)
-                : "auto";
-            var pillRam = new AppleOptionPill
-            {
-                LabelPrefix = "Reserve",
-                SelectedValue = selectedRamVal,
-                Options = [("auto", "Auto"), ("2", "2 GiB"), ("4", "4 GiB"), ("6", "6 GiB"), ("8", "8 GiB"), ("12", "12 GiB"), ("16", "16 GiB")],
-                Enabled = !_isBusy,
-            };
-            pillRam.Location = new Point(w - pillRam.Width - 16, (48 - pillRam.Height) / 2);
-            pillRam.ValueSelected += async (_, val) =>
-            {
-                double? gib = val == "auto" ? null : double.Parse(val, System.Globalization.CultureInfo.InvariantCulture);
-                var res = await _strataHost.SaveRamReserveAsync(gib);
-                if (state is not null && res.Success) state.RamReserveGib = gib;
-                _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-            };
-            ramRow.Controls.Add(pillRam);
-            ramRow.Paint += (_, e) =>
-            {
-                var g = e.Graphics;
-                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                var p = AppleTheme.Current;
-                int maxW = Math.Max(140, pillRam.Left - 24);
-                using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
-                using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
-                TextRenderer.DrawText(g, "System RAM Reserve", tf, new Rectangle(16, 6, maxW, 18), p.TextPrimary,
+                TextRenderer.DrawText(g, captured.Label, tf, new Rectangle(16, 9, textMaxW, 20), p.TextPrimary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, "Memory kept free for Windows & apps when Strata offloads layers to RAM.", sf, new Rectangle(16, 25, maxW, 16), p.TextSecondary,
+                TextRenderer.DrawText(g, meta, sf, new Rectangle(16, 30, textMaxW, 18), p.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
-            settingsCard.Controls.Add(ramRow);
 
-            // Row 5: Storage Folder & Engine Update
-            var engineRow = new Panel
-            {
-                Location = new Point(0, 196),
-                Size = new Size(w, 56),
-                BackColor = Color.Transparent,
-            };
-            var btnUpdateEngine = new AppleButton
-            {
-                Text = "⬆ Update Engine",
-                Variant = AppleButtonVariant.Secondary,
-                CornerRadius = 8f,
-                FontSizePt = 8.0f,
-                Size = new Size(122, 28),
-                Location = new Point(w - 136, 14),
-                Enabled = !_isBusy,
-            };
-            btnUpdateEngine.Click += async (_, _) =>
-            {
-                var res = await _strataHost.UpdateEngineAsync();
-                _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
-                await RefreshStrataNativeStateAsync(forceRefresh: true);
-            };
-            engineRow.Controls.Add(btnUpdateEngine);
+            itemGroup.Controls.Add(rowPanel);
 
-            var btnOpenDir = new AppleButton
+            int groupH = rowH;
+            if (isExpanded && matchingCfg is not null)
             {
-                Text = "Open Folder",
-                Variant = AppleButtonVariant.Subtle,
-                CornerRadius = 8f,
-                FontSizePt = 8.0f,
-                Size = new Size(94, 28),
-                Location = new Point(btnUpdateEngine.Left - 100, 14),
-                Enabled = !string.IsNullOrWhiteSpace(state?.DownloadDirectory),
-            };
-            btnOpenDir.Click += (_, _) => OpenFolderSafe(state?.DownloadDirectory);
-            engineRow.Controls.Add(btnOpenDir);
+                var subCard = BuildInlineModelSettingsSubCard(matchingCfg, w - 28);
+                subCard.Location = new Point(14, rowH + 2);
+                itemGroup.Controls.Add(subCard);
+                groupH = subCard.Bottom + 12;
+                _expandedSettingsScrollTarget = itemGroup;
+            }
 
-            engineRow.Paint += (_, e) =>
-            {
-                var g = e.Graphics;
-                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                var p = AppleTheme.Current;
-                int maxW = Math.Max(140, btnOpenDir.Left - 24);
-                using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
-                using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
-                string freeStr = state?.DownloadFreeBytes is long fb && fb > 0
-                    ? $"  •  {fb / (1024d * 1024d * 1024d):0.#} GB free"
-                    : "";
-                TextRenderer.DrawText(g, "Model Storage & Inference Engine", tf, new Rectangle(16, 8, maxW, 18), p.TextPrimary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, $"{state?.DownloadDirectory ?? "default"}{freeStr}", sf, new Rectangle(16, 28, maxW, 18), p.TextSecondary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            };
-            settingsCard.Controls.Add(engineRow);
-
-            scroll.Controls.Add(settingsCard);
+            itemGroup.Size = new Size(w, groupH);
+            listCard.Controls.Add(itemGroup);
+            itemY += groupH;
         }
+
+        listCard.Size = new Size(w, itemY + 3);
+        scroll.Controls.Add(listCard);
+        return listCard.Bottom + 14;
+    }
+
+    private int AppendOfflineInstalledModelsCard(
+        ScrollableContentPanel scroll,
+        List<StrataModelConfig> installedRealModels,
+        int w,
+        int y)
+    {
+        const int rowH = 58;
+        var listCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 6),
+            DrawRowDividers = true,
+            DividerLeftInset = 14,
+        };
+
+        int itemY = 3;
+        foreach (var cfg in installedRealModels)
+        {
+            var capturedCfg = cfg;
+            bool isExpanded = IsSettingsExpandedForModel(null, capturedCfg);
+
+            var itemGroup = new DoubleBufferedPanel
+            {
+                Location = new Point(0, itemY),
+                Size = new Size(w, rowH),
+                BackColor = Color.Transparent,
+            };
+
+            var rowPanel = new DoubleBufferedPanel
+            {
+                Location = new Point(0, 0),
+                Size = new Size(w, rowH),
+                BackColor = Color.Transparent,
+            };
+
+            int btnRight = w - 12;
+            int sw = isExpanded ? 92 : 82;
+            var btnSettings = new AppleButton
+            {
+                Text = isExpanded ? "⚙ Settings ▴" : "⚙ Settings",
+                Variant = isExpanded ? AppleButtonVariant.Secondary : AppleButtonVariant.Subtle,
+                CornerRadius = 7.5f,
+                FontSizePt = 7.8f,
+                Size = new Size(sw, 28),
+                Location = new Point(btnRight - sw, 15),
+                Enabled = !_isBusy,
+            };
+            btnSettings.Click += (_, _) => ToggleInlineModelSettings(capturedCfg, null);
+            rowPanel.Controls.Add(btnSettings);
+            btnRight = btnSettings.Left - 8;
+
+            var statusBadge = new AppleBadge
+            {
+                Text = "Installed",
+                Tone = AppleBadgeTone.Neutral,
+            };
+            statusBadge.Location = new Point(btnRight - statusBadge.Width, 17);
+            rowPanel.Controls.Add(statusBadge);
+            int textMaxW = Math.Max(120, statusBadge.Left - 24);
+
+            rowPanel.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var p = AppleTheme.Current;
+                using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
+                string title = string.IsNullOrWhiteSpace(capturedCfg.QuantTag)
+                    ? capturedCfg.DisplayName
+                    : $"{capturedCfg.DisplayName} ({capturedCfg.QuantTag})";
+                string meta = $"{capturedCfg.FamilyBadge}  •  {capturedCfg.FileName}";
+                TextRenderer.DrawText(g, title, tf, new Rectangle(16, 9, textMaxW, 20), p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, meta, sf, new Rectangle(16, 30, textMaxW, 18), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+
+            itemGroup.Controls.Add(rowPanel);
+
+            int groupH = rowH;
+            if (isExpanded)
+            {
+                var subCard = BuildInlineModelSettingsSubCard(capturedCfg, w - 28);
+                subCard.Location = new Point(14, rowH + 2);
+                itemGroup.Controls.Add(subCard);
+                groupH = subCard.Bottom + 12;
+                _expandedSettingsScrollTarget = itemGroup;
+            }
+
+            itemGroup.Size = new Size(w, groupH);
+            listCard.Controls.Add(itemGroup);
+            itemY += groupH;
+        }
+
+        listCard.Size = new Size(w, itemY + 3);
+        scroll.Controls.Add(listCard);
+        return listCard.Bottom + 14;
+    }
+
+    private bool IsSettingsExpandedForModel(string? catalogModelId, StrataModelConfig? cfg)
+    {
+        if (string.IsNullOrWhiteSpace(_expandedSettingsModelId)) return false;
+        string target = _expandedSettingsModelId.Trim();
+        if (cfg is not null && target.Equals(cfg.ModelName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrWhiteSpace(catalogModelId) && target.Equals(catalogModelId.Trim(), StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private void ToggleInlineModelSettings(StrataModelConfig cfg, string? catalogModelId)
+    {
+        if (IsSettingsExpandedForModel(catalogModelId, cfg))
+        {
+            _expandedSettingsModelId = null;
+            _scrollToExpandedSettingsPending = false;
+            RebuildStrataSubTabContent(preserveScroll: true);
+            return;
+        }
+
+        _expandedSettingsModelId = cfg.ModelName;
+        _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(cfg);
+        _strataEditingEngineSettingsModelId = cfg.ModelName;
+        _scrollToExpandedSettingsPending = true;
+        RebuildStrataSubTabContent(preserveScroll: false);
     }
 
     private void OpenModelSettingsForConfig(StrataModelConfig cfg)
     {
-        _strataSelectedSettingsModelId = cfg.ModelName;
+        _expandedSettingsModelId = cfg.ModelName;
         _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(cfg);
         _strataEditingEngineSettingsModelId = cfg.ModelName;
-        _strataShowModelSettings = true;
+        _scrollToExpandedSettingsPending = true;
+
         if (_mainTabs.SelectedIndex != 4)
+        {
+            _strataSubTabIndex = 4;
             _mainTabs.SelectedIndex = 4;
-        if (_strataSubTabIndex != 4)
+        }
+        else if (_strataSubTabIndex != 4)
         {
             _strataSubTabIndex = 4;
             RebuildActiveMainTab();
@@ -684,6 +1122,49 @@ public sealed partial class MainForm
         {
             RebuildStrataSubTabContent(preserveScroll: false);
         }
+    }
+
+    private void ScrollExpandedModelSettingsIntoView(ScrollableContentPanel scroll)
+    {
+        if (!_scrollToExpandedSettingsPending) return;
+        _scrollToExpandedSettingsPending = false;
+        var target = _expandedSettingsScrollTarget;
+        if (target is null || target.IsDisposed || scroll.IsDisposed) return;
+
+        void ApplyScroll()
+        {
+            if (scroll.IsDisposed || target.IsDisposed) return;
+            scroll.PerformLayout();
+            int contentTop = GetControlContentTopInScroll(scroll, target);
+            int desiredY = Math.Max(0, contentTop - 12);
+            scroll.AutoScrollPosition = new Point(0, desiredY);
+            scroll.PerformLayout();
+        }
+
+        if (scroll.IsHandleCreated)
+        {
+            ApplyScroll();
+            scroll.BeginInvoke(ApplyScroll);
+        }
+        else
+        {
+            scroll.HandleCreated += (_, _) =>
+            {
+                if (!scroll.IsDisposed) scroll.BeginInvoke(ApplyScroll);
+            };
+        }
+    }
+
+    private static int GetControlContentTopInScroll(ScrollableContentPanel scroll, Control target)
+    {
+        int y = 0;
+        Control? cur = target;
+        while (cur is not null && cur != scroll)
+        {
+            y += cur.Top;
+            cur = cur.Parent;
+        }
+        return y - scroll.AutoScrollPosition.Y;
     }
 
     private StrataModelConfig? FindStrataModelConfigForCatalogId(string? catalogModelId)
@@ -734,33 +1215,15 @@ public sealed partial class MainForm
         return cat?.ModelId;
     }
 
-    private StrataModelConfig ResolveModelSettingsTarget(List<StrataModelConfig> installedRealModels)
-    {
-        if (!string.IsNullOrWhiteSpace(_strataSelectedSettingsModelId))
-        {
-            var picked = installedRealModels.FirstOrDefault(m =>
-                m.ModelName.Equals(_strataSelectedSettingsModelId, StringComparison.OrdinalIgnoreCase));
-            if (picked is not null) return picked;
-        }
-
-        if (_strataNativeState?.ActiveReadyInstance is { } activeInst)
-        {
-            var activeCfg = FindStrataModelConfigForCatalogId(activeInst.Model)
-                ?? FindStrataModelConfigForCatalogId(activeInst.ApiModelId);
-            if (activeCfg is not null) return activeCfg;
-        }
-
-        if (_activeModel is { IsVirtualCatalogProfile: false } activeModel && File.Exists(activeModel.FilePath))
-            return activeModel;
-
-        return installedRealModels.FirstOrDefault(m => m.IsCurrentlyLoaded) ?? installedRealModels[0];
-    }
-
     private static string FormatStrataTokensShort(string? val)
     {
         if (string.IsNullOrWhiteSpace(val)) return "Auto";
-        if (int.TryParse(val.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) && n > 0)
-            return n % 1024 == 0 ? $"{n / 1024}K" : $"{n:N0}";
+        if (int.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n > 0)
+        {
+            if (n >= 1_048_576 && n % 1_048_576 == 0) return $"{n / 1_048_576}M";
+            if (n % 1024 == 0) return $"{n / 1024}K";
+            return $"{n:N0}";
+        }
         return val.Trim();
     }
 
@@ -792,15 +1255,44 @@ public sealed partial class MainForm
         return [.. presets, (cur, formatCustom(cur))];
     }
 
-    private int AppendPerModelEngineSettingsSection(
-        ScrollableContentPanel scroll,
-        List<StrataModelConfig> installedRealModels,
-        int w,
-        int y)
+    private static (string Value, string Display)[] BuildTokenWindowOptions(int? detectedMaxContext, string? currentValue, bool includeDetectedMaxEntry)
     {
-        var targetModel = ResolveModelSettingsTarget(installedRealModels);
-        _strataSelectedSettingsModelId = targetModel.ModelName;
+        (int Tokens, string Display)[] standard =
+        [
+            (8192, "8192 (8K)"),
+            (16384, "16384 (16K)"),
+            (32768, "32768 (32K)"),
+            (65536, "65536 (64K)"),
+            (131072, "131072 (128K)"),
+            (262144, "262144 (256K)"),
+            (524288, "524288 (512K)"),
+            (1048576, "1048576 (1M)"),
+        ];
 
+        var list = new List<(string Value, string Display)> { ("", "Auto") };
+        foreach (var (tok, disp) in standard)
+        {
+            if (detectedMaxContext is not int maxCtx || maxCtx < 8192 || tok <= maxCtx)
+                list.Add((tok.ToString(CultureInfo.InvariantCulture), disp));
+        }
+
+        if (includeDetectedMaxEntry &&
+            detectedMaxContext is int exactMax &&
+            exactMax >= 8192 &&
+            !list.Any(o => o.Value.Equals(exactMax.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)))
+        {
+            string maxVal = exactMax.ToString(CultureInfo.InvariantCulture);
+            list.Add((maxVal, $"{maxVal} ({FormatStrataTokensShort(maxVal)}, Max)"));
+        }
+
+        return WithCustomOption(
+            list.ToArray(),
+            currentValue,
+            v => $"{v} ({FormatStrataTokensShort(v)})");
+    }
+
+    private Control BuildInlineModelSettingsSubCard(StrataModelConfig targetModel, int w)
+    {
         if (_strataEditingEngineSettings is null ||
             !string.Equals(_strataEditingEngineSettingsModelId, targetModel.ModelName, StringComparison.OrdinalIgnoreCase))
         {
@@ -809,37 +1301,59 @@ public sealed partial class MainForm
         }
 
         var draft = _strataEditingEngineSettings;
-        string summary = BuildCompactModelSettingsSummary(targetModel, draft);
 
-        var toggle = CreateCollapsibleSectionToggle(
-            "Model Settings (Context Length, KV, VRAM, Thinking)",
-            summary,
-            _strataShowModelSettings,
-            w,
-            () =>
-            {
-                _strataShowModelSettings = !_strataShowModelSettings;
-                RebuildStrataSubTabContent(preserveScroll: true);
-            });
-        toggle.Location = new Point(0, y);
-        scroll.Controls.Add(toggle);
-        y = toggle.Bottom + 10;
+        const int hdrH = 32;
+        const int rowH = 44;
+        const int footerH = 54;
+        const int settingsCount = 12;
+        int totalH = hdrH + settingsCount * rowH + footerH + 8;
 
-        if (!_strataShowModelSettings)
-            return y;
-
-        const int rowH = 46;
-        const int footerH = 56;
-        int totalRows = 13; // Model picker + 12 settings rows
-        var card = new AppleCardPanel
+        var subCard = new DoubleBufferedPanel
         {
-            Location = new Point(0, y),
-            Size = new Size(w, totalRows * rowH + footerH + 6),
-            DrawRowDividers = true,
-            DividerLeftInset = 16,
+            Size = new Size(w, totalH),
+            BackColor = Color.Transparent,
         };
 
-        int ry = 3;
+        subCard.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+
+            var rect = new RectangleF(0.5f, 0.5f, subCard.Width - 1.5f, subCard.Height - 1.5f);
+            using (var path = AppleTheme.RoundedRect(rect, 10f))
+            {
+                using var fill = new SolidBrush(p.CanvasBackground);
+                g.FillPath(fill, path);
+
+                using var border = new Pen(p.CardBorder, 1f);
+                g.DrawPath(border, path);
+            }
+
+            // Subtle left accent stripe visually anchoring the settings sub-card to its model row
+            using (var barPath = AppleTheme.RoundedRect(new RectangleF(4.5f, 8f, 3f, subCard.Height - 16f), 1.5f))
+            using (var barBrush = new SolidBrush(Color.FromArgb(190, p.AccentBlue)))
+                g.FillPath(barBrush, barPath);
+
+            // Header bar inside attached sub-card
+            using var hf = AppleTheme.MakeFont(8.0f, FontStyle.Bold);
+            string hdrText = $"MODEL SETTINGS  •  {targetModel.FileName}";
+            TextRenderer.DrawText(g, hdrText, hf, new Rectangle(16, 4, subCard.Width - 32, hdrH - 4), p.AccentBlue,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            // Row dividers
+            using var divPen = new Pen(p.CardDivider, 1f);
+            int divY = hdrH + 2;
+            g.DrawLine(divPen, 16, divY, subCard.Width - 14, divY);
+            for (int i = 1; i <= settingsCount; i++)
+            {
+                int ly = hdrH + 2 + i * rowH;
+                g.DrawLine(divPen, 16, ly, subCard.Width - 14, ly);
+            }
+        };
+
+        int ry = hdrH + 3;
 
         void AddOptionRow(
             string title,
@@ -863,7 +1377,7 @@ public sealed partial class MainForm
                 Options = options,
                 Enabled = !_isBusy,
             };
-            pill.Location = new Point(w - pill.Width - 16, (rowH - pill.Height) / 2);
+            pill.Location = new Point(w - pill.Width - 14, (rowH - pill.Height) / 2);
             pill.ValueSelected += (_, val) =>
             {
                 onSelected(val);
@@ -876,61 +1390,32 @@ public sealed partial class MainForm
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 var p = AppleTheme.Current;
                 int maxW = Math.Max(140, pill.Left - 24);
-                using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
-                using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
-                TextRenderer.DrawText(g, title, tf, new Rectangle(16, 5, maxW, 18), highlightTitle ? p.AccentBlue : p.TextPrimary,
+                using var tf = AppleTheme.MakeFont(8.6f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(7.5f, FontStyle.Regular);
+                TextRenderer.DrawText(g, title, tf, new Rectangle(16, 4, maxW, 18), highlightTitle ? p.AccentBlue : p.TextPrimary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, subtitle, sf, new Rectangle(16, 24, maxW, 16), p.TextSecondary,
+                TextRenderer.DrawText(g, subtitle, sf, new Rectangle(16, 23, maxW, 16), p.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
-            card.Controls.Add(row);
+            subCard.Controls.Add(row);
             ry += rowH;
         }
 
-        // Row 1: Target Installed Model Picker
-        var modelOptions = installedRealModels
-            .Select(m => (m.ModelName, string.IsNullOrWhiteSpace(m.QuantTag) ? m.DisplayName : $"{m.DisplayName} ({m.QuantTag})"))
-            .ToArray();
-        AddOptionRow(
-            "Target Model",
-            $"Edits {targetModel.FileName} (preserves all pack, loop & control-vector flags)",
-            "Model",
-            targetModel.ModelName,
-            modelOptions,
-            val =>
-            {
-                var next = installedRealModels.FirstOrDefault(m => m.ModelName.Equals(val, StringComparison.OrdinalIgnoreCase));
-                if (next is not null)
-                {
-                    _strataSelectedSettingsModelId = next.ModelName;
-                    _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(next);
-                    _strataEditingEngineSettingsModelId = next.ModelName;
-                }
-            });
-
-        // Row 2: Context Length (prominent top setting!)
-        var ctxOptions = WithCustomOption(
-            [
-                ("", "Auto"),
-                ("8192", "8192 (8K)"),
-                ("16384", "16384 (16K)"),
-                ("32768", "32768 (32K)"),
-                ("65536", "65536 (64K)"),
-                ("131072", "131072 (128K)"),
-                ("262144", "262144 (256K)"),
-            ],
-            draft.MaxContext,
-            v => $"{v} ({FormatStrataTokensShort(v)})");
+        // Row 1: Context Length (up to 1M when supported or unknown)
+        var ctxOptions = BuildTokenWindowOptions(draft.DetectedMaxContext, draft.MaxContext, includeDetectedMaxEntry: true);
+        string ctxSub = draft.DetectedMaxContext is int detMax && detMax > 0
+            ? $"Model max: {FormatStrataTokensShort(detMax.ToString(CultureInfo.InvariantCulture))} ({detMax:N0} tok) — also syncs to embedded LIME Chat"
+            : "Maximum conversation token window (up to 1M when supported) — also syncs to LIME Chat";
         AddOptionRow(
             "Context Length (--max-context)",
-            "Maximum conversation token window — also syncs to embedded LIME Chat",
+            ctxSub,
             "Context",
             draft.MaxContext,
             ctxOptions,
             val => draft.MaxContext = val,
             highlightTitle: true);
 
-        // Row 3: KV Quantization
+        // Row 2: KV Quantization
         AddOptionRow(
             "KV Cache Quantization (--kv)",
             "Lower precision saves VRAM for longer context windows (int8 recommended)",
@@ -939,18 +1424,8 @@ public sealed partial class MainForm
             [("", "Auto"), ("int8", "int8"), ("fp16", "fp16"), ("q4", "q4")],
             val => draft.KvQuant = val);
 
-        // Row 4: Resident KV
-        var kvResOptions = WithCustomOption(
-            [
-                ("", "Auto"),
-                ("8192", "8192 (8K)"),
-                ("16384", "16384 (16K)"),
-                ("32768", "32768 (32K)"),
-                ("65536", "65536 (64K)"),
-                ("131072", "131072 (128K)"),
-            ],
-            draft.KvResident,
-            v => $"{v} ({FormatStrataTokensShort(v)})");
+        // Row 3: Resident KV (up to 256K / 512K / 1M when supported)
+        var kvResOptions = BuildTokenWindowOptions(draft.DetectedMaxContext, draft.KvResident, includeDetectedMaxEntry: false);
         AddOptionRow(
             "Resident KV Window (--kv-resident)",
             "Tokens of KV cache kept hot in GPU VRAM before paging to system RAM",
@@ -959,7 +1434,7 @@ public sealed partial class MainForm
             kvResOptions,
             val => draft.KvResident = val);
 
-        // Row 5: VRAM Reserve
+        // Row 4: VRAM Reserve
         var vramOptions = WithCustomOption(
             [
                 ("", "Auto"),
@@ -980,7 +1455,7 @@ public sealed partial class MainForm
             vramOptions,
             val => draft.VramReserveMib = val);
 
-        // Row 6: Resource Profile
+        // Row 5: Resource Profile
         AddOptionRow(
             "Resource Profile",
             "Controls how aggressively Strata allocates GPU/RAM buffers for this model",
@@ -989,7 +1464,7 @@ public sealed partial class MainForm
             [("auto", "Auto"), ("performance", "Performance"), ("balanced", "Balanced"), ("conservative", "Conservative")],
             val => draft.ResourceProfile = val);
 
-        // Row 7: Prefill Chunk
+        // Row 6: Prefill Chunk
         var prefillOptions = WithCustomOption(
             [("", "Auto"), ("1024", "1024"), ("2048", "2048"), ("4096", "4096"), ("8192", "8192")],
             draft.PrefillChunk,
@@ -1002,7 +1477,7 @@ public sealed partial class MainForm
             prefillOptions,
             val => draft.PrefillChunk = val);
 
-        // Row 8: CPU Pool Workers
+        // Row 7: CPU Pool Workers
         var workerOptions = WithCustomOption(
             [("", "Auto"), ("4", "4"), ("8", "8"), ("12", "12"), ("14", "14"), ("16", "16"), ("24", "24"), ("32", "32")],
             draft.PoolWorkers,
@@ -1015,7 +1490,7 @@ public sealed partial class MainForm
             workerOptions,
             val => draft.PoolWorkers = val);
 
-        // Row 9: Thinking Mode
+        // Row 8: Thinking Mode
         AddOptionRow(
             "Thinking Mode",
             "Enable or disable chain-of-thought reasoning traces by default",
@@ -1024,7 +1499,7 @@ public sealed partial class MainForm
             [("", "Auto"), ("on", "On"), ("off", "Off")],
             val => draft.Thinking = val);
 
-        // Row 10: Reasoning Effort
+        // Row 9: Reasoning Effort
         AddOptionRow(
             "Reasoning Effort",
             "Default depth of thinking budget for reasoning-capable models",
@@ -1033,7 +1508,7 @@ public sealed partial class MainForm
             [("", "Auto"), ("off", "Off"), ("low", "Low"), ("medium", "Medium"), ("high", "High")],
             val => draft.Effort = val);
 
-        // Row 11: Speculative Drafting
+        // Row 10: Speculative Drafting
         AddOptionRow(
             "Speculative Drafting",
             "Multi-token prediction / draft head backend for faster decode throughput",
@@ -1042,7 +1517,7 @@ public sealed partial class MainForm
             [("", "Auto"), ("off", "Off"), ("mtp", "MTP"), ("dflash2", "DFlash2")],
             val => draft.Drafting = val);
 
-        // Row 12: Speculative Tokens
+        // Row 11: Speculative Tokens
         var specOptions = WithCustomOption(
             [("", "Auto"), ("2", "2"), ("3", "3"), ("4", "4")],
             draft.SpecTokens,
@@ -1055,7 +1530,7 @@ public sealed partial class MainForm
             specOptions,
             val => draft.SpecTokens = val);
 
-        // Row 13: Vision Sidecar
+        // Row 12: Vision Sidecar
         AddOptionRow(
             "Vision Sidecar",
             draft.SupportsVisionConfig
@@ -1066,7 +1541,7 @@ public sealed partial class MainForm
             [("", "Auto"), ("cpu", "On — CPU"), ("gpu", "On — GPU"), ("off", "Off")],
             val => draft.VisionMode = val);
 
-        // Footer row: Save & Reload Model + Reset Auto
+        // Footer row: Reset Auto + Save & Reload Model
         var footer = new Panel
         {
             Location = new Point(0, ry),
@@ -1079,9 +1554,9 @@ public sealed partial class MainForm
             Text = "Save & Reload Model",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 8f,
-            FontSizePt = 8.2f,
-            Size = new Size(156, 30),
-            Location = new Point(w - 172, 13),
+            FontSizePt = 8.1f,
+            Size = new Size(154, 30),
+            Location = new Point(w - 168, 12),
             Enabled = !_isBusy,
         };
         btnSave.Click += async (_, _) => await SaveModelEngineSettingsAndReloadAsync(targetModel, draft.Clone());
@@ -1092,14 +1567,18 @@ public sealed partial class MainForm
             Text = "Reset Auto",
             Variant = AppleButtonVariant.Subtle,
             CornerRadius = 8f,
-            FontSizePt = 8.0f,
-            Size = new Size(92, 30),
-            Location = new Point(btnSave.Left - 100, 13),
+            FontSizePt = 7.9f,
+            Size = new Size(90, 30),
+            Location = new Point(btnSave.Left - 98, 12),
             Enabled = !_isBusy,
         };
         btnResetAuto.Click += (_, _) =>
         {
-            _strataEditingEngineSettings = new StrataModelEngineSettings { SupportsVisionConfig = draft.SupportsVisionConfig };
+            _strataEditingEngineSettings = new StrataModelEngineSettings
+            {
+                SupportsVisionConfig = draft.SupportsVisionConfig,
+                DetectedMaxContext = draft.DetectedMaxContext,
+            };
             RebuildStrataSubTabContent(preserveScroll: true);
         };
         footer.Controls.Add(btnResetAuto);
@@ -1109,16 +1588,15 @@ public sealed partial class MainForm
             var g = e.Graphics;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             var p = AppleTheme.Current;
-            int maxW = Math.Max(120, btnResetAuto.Left - 24);
-            using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
-            TextRenderer.DrawText(g, "Saves with .bak backup and reloads headlessly if active in Strata.", sf,
+            int maxW = Math.Max(110, btnResetAuto.Left - 24);
+            using var sf = AppleTheme.MakeFont(7.5f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "Saves with .bak backup & reloads headlessly if active.", sf,
                 new Rectangle(16, 0, maxW, footerH), p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
-        card.Controls.Add(footer);
+        subCard.Controls.Add(footer);
 
-        scroll.Controls.Add(card);
-        return card.Bottom + 14;
+        return subCard;
     }
 
     private async Task SaveModelEngineSettingsAndReloadAsync(StrataModelConfig targetModel, StrataModelEngineSettings draft)
@@ -1137,7 +1615,7 @@ public sealed partial class MainForm
 
             bool syncedCtx = false;
             if (!string.IsNullOrWhiteSpace(draft.MaxContext) &&
-                int.TryParse(draft.MaxContext.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int ctxVal) &&
+                int.TryParse(draft.MaxContext.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ctxVal) &&
                 ctxVal > 0)
             {
                 syncedCtx = AppInstallerService.SyncStrataContextWindowToDsh(
@@ -1174,7 +1652,7 @@ public sealed partial class MainForm
             {
                 string ctxNote = syncedCtx ? $" · Chat context synced ({FormatStrataTokensShort(draft.MaxContext)})" : "";
                 _statusBanner.ShowMessage(
-                    $"Saved {refreshedCfg.DisplayName} engine settings{ctxNote}. Start the model to apply.",
+                    $"Saved {refreshedCfg.DisplayName} engine settings{ctxNote}. Load the model to apply.",
                     AppleBadgeTone.Green);
             }
 

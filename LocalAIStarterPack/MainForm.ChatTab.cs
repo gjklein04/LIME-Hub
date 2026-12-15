@@ -953,32 +953,26 @@ public sealed partial class MainForm
           window.__limeHarnessEmbedInstalled = true;
 
           var STYLE_ID = 'lime-hub-harness-skin';
+          var BRAND_TEST_RE = /\bDeepSeek\s+Harness\b/i;
+          var BRAND_RE = /\bDeepSeek\s+Harness\b/gi;
+          var SKIP_TAGS = { SCRIPT: true, STYLE: true, TEXTAREA: true, INPUT: true, PRE: true, CODE: true };
           var currentDark = {{initialDark}};
+          var isMutatingBrand = false;
+          var brandTimer = null;
           var providerTimer = null;
           var lastProviderPing = 0;
           var readyPosted = false;
 
-          // DSH normally auto-places these items. A hidden sidebar must not
-          // shift the conversation into the collapsed first track.
           var SKIN_CSS = [
             '#root { width:100%; min-width:0; height:100dvh; }',
             '#root [style*="grid-template-columns"]:has(> [data-rightbar-col]) { width:100%; min-width:0; box-sizing:border-box; }',
-            '#root [class$="_sidebarCol"] { grid-area:1 / 1; }',
-            '#root [class$="_centerCol"] { grid-area:1 / 2 !important; min-width:0; width:100% !important; box-sizing:border-box; }',
-            '#root [data-rightbar-col] { grid-area:1 / 3; }',
-            // Reserve a 36px left rail and float the native drawer above chat at all widths (narrow, normal, fullscreen).
-            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) { position:relative !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_centerCol"] { grid-area:1 / 1 / 2 / 3 !important; margin-left:36px !important; width:calc(100% - 36px) !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_drawerMask"] { display:none !important; pointer-events:none !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_handle"]:first-of-type { display:none !important; pointer-events:none !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"][data-sidebar-drawer]:has(> [class$="_sidebarCol"]) > [data-shell-leading] { display:none !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"] { position:absolute !important; top:0 !important; bottom:0 !important; left:0 !important; right:auto !important; z-index:75 !important; width:min(286px,85vw) !important; max-width:none !important; min-width:0 !important; visibility:visible !important; opacity:1 !important; transform:none !important; animation:none !important; transition:none !important; background:var(--lime-surface) !important; border-right:1px solid var(--lime-border) !important; box-shadow:5px 0 20px #0004 !important; box-sizing:border-box !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"] > * { width:100% !important; max-width:100% !important; height:100% !important; opacity:1 !important; animation:none !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"]:not(:hover):not(:focus-within) { clip-path:inset(0 calc(100% - 36px) 0 0) !important; box-shadow:none !important; }',
-            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:focus-within)::after { content:"☰"; position:absolute; inset:0; padding:12px 0 0 9px; background:var(--lime-surface); color:var(--lime-accent); font-size:18px; z-index:2147483647; cursor:pointer; }',
-            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:focus-within) > * { visibility:hidden !important; pointer-events:none !important; }',
+            // Keep DSH's native small-screen / collapsed sidebar untouched; only float the expanded sidebar as an overlay while hover-peeking on >=768px so chat never reflows.
+            'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) { grid-template-columns:var(--lime-peek-columns) !important; transition:none !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) > [class$="_sidebarCol"] { position:absolute; grid-area:auto; inset:0 auto 0 0; z-index:40; width:max-content; box-shadow:6px 0 24px rgba(0, 0, 0, 0.28); }',
+            'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) > [class$="_handle"][data-side="sidebar"] { display:none; }',
             'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) { display:grid !important; width:100% !important; grid-template-columns:0 minmax(0,1fr) 0 !important; }',
-            'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) > :is([class$="_sidebarCol"],[class$="_rightbarCol"],[class$="_handle"]) { display:none !important; }',
+            'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) > :is([class$="_sidebarCol"],[class$="_rightbarCol"],[class$="_handle"],[data-shell-leading],[data-sidebar-mask]) { display:none !important; }',
+            'html[data-lime-focus] #root [class$="_centerCol"] { grid-area:1 / 2 !important; min-width:0; width:100% !important; box-sizing:border-box; }',
             'html[data-lime-focus] #root [class$="_centerCol"] :is([class$="_mainPanel"],[class$="_scrollBody"],[class$="_composerSeat"],[class*="_composerStack"],[class$="_viewArea"],[class$="_column"]) { min-width:0 !important; width:100% !important; max-width:100% !important; box-sizing:border-box; }',
             ':root[data-lime-theme="dark"] {',
             '  color-scheme: dark;',
@@ -994,6 +988,7 @@ public sealed partial class MainForm
             '  --lime-text-muted: #9AA3B2;',
             '  --lime-scroll-thumb: #2A313C;',
             '  --lime-scroll-hover: #4ADE80;',
+            '  --dsw-specific-sidebar-fill: var(--lime-surface);',
             '  --background: #0B0D10;',
             '  --bg-primary: #0B0D10;',
             '  --bg-secondary: #12151A;',
@@ -1020,6 +1015,7 @@ public sealed partial class MainForm
             '  --lime-text-muted: #5A6475;',
             '  --lime-scroll-thumb: #C8CFD9;',
             '  --lime-scroll-hover: #16A34A;',
+            '  --dsw-specific-sidebar-fill: var(--lime-surface);',
             '  --background: #F5F6F8;',
             '  --bg-primary: #F5F6F8;',
             '  --bg-secondary: #FFFFFF;',
@@ -1036,7 +1032,7 @@ public sealed partial class MainForm
             '  background-color: var(--lime-canvas) !important;',
             '  color: var(--lime-text);',
             '}',
-            'aside, [data-sidebar], [class*="sidebar" i] {',
+            'aside, [data-sidebar], #root [class$="_sidebarCol"] {',
             '  background-color: var(--lime-surface) !important;',
             '  border-color: var(--lime-border) !important;',
             '}',
@@ -1131,6 +1127,86 @@ public sealed partial class MainForm
 
           window.__limeApplyTheme = applyTheme;
 
+          function replaceBrandString(text) {
+            if (!text || !BRAND_TEST_RE.test(text)) return text;
+            BRAND_RE.lastIndex = 0;
+            return text.replace(BRAND_RE, 'LIME Harness');
+          }
+
+          function rebrandTitle() {
+            try {
+              if (!document.title) {
+                document.title = 'LIME Harness';
+                return;
+              }
+              var next = replaceBrandString(document.title);
+              if (next !== document.title) {
+                document.title = next;
+              }
+            } catch (_) {}
+          }
+
+          function shouldSkipElement(el) {
+            if (!el || el.nodeType !== 1) return false;
+            if (SKIP_TAGS[el.tagName]) return true;
+            if (el.isContentEditable) return true;
+            if (el.closest && el.closest('pre,code,textarea,input,[contenteditable="true"]')) return true;
+            return false;
+          }
+
+          function rebrandElementAttributes(el) {
+            if (!el || el.nodeType !== 1 || shouldSkipElement(el)) return;
+            var attrs = ['title', 'aria-label', 'placeholder', 'alt'];
+            for (var i = 0; i < attrs.length; i++) {
+              var attr = attrs[i];
+              var val = el.getAttribute(attr);
+              if (val) {
+                var next = replaceBrandString(val);
+                if (next !== val) el.setAttribute(attr, next);
+              }
+            }
+          }
+
+          function rebrandDom() {
+            if (isMutatingBrand) return;
+            isMutatingBrand = true;
+            try {
+              ensureStyleElement();
+              rebrandTitle();
+              var root = document.body || document.documentElement;
+              if (!root || !document.createTreeWalker) return;
+
+              var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+              var node;
+              while ((node = walker.nextNode())) {
+                var parent = node.parentElement;
+                if (!parent || shouldSkipElement(parent)) continue;
+                var val = node.nodeValue;
+                if (!val) continue;
+                var next = replaceBrandString(val);
+                if (next !== val) {
+                  node.nodeValue = next;
+                }
+              }
+
+              var labeled = root.querySelectorAll('[title],[aria-label],[placeholder],[alt]');
+              for (var j = 0; j < labeled.length; j++) {
+                rebrandElementAttributes(labeled[j]);
+              }
+            } catch (_) {
+            } finally {
+              isMutatingBrand = false;
+            }
+          }
+
+          function scheduleRebrand() {
+            if (brandTimer !== null) return;
+            brandTimer = window.setTimeout(function () {
+              brandTimer = null;
+              rebrandDom();
+            }, 200);
+          }
+
           function scheduleProviderCheck() {
             var now = Date.now();
             if (now - lastProviderPing < 1200) {
@@ -1155,14 +1231,27 @@ public sealed partial class MainForm
 
           function startObservers() {
             applyTheme(currentDark);
+            rebrandDom();
             notifyReadyOnce();
+
+            if (typeof MutationObserver === 'function' && document.documentElement) {
+              var obs = new MutationObserver(function () {
+                if (!isMutatingBrand) scheduleRebrand();
+              });
+              obs.observe(document.documentElement, {
+                childList: true,
+                subtree: true
+              });
+            }
 
             document.addEventListener('click', function () { scheduleProviderCheck(); }, true);
             document.addEventListener('change', function () { scheduleProviderCheck(); }, true);
             window.addEventListener('hashchange', function () {
+              scheduleRebrand();
               scheduleProviderCheck();
             });
             window.addEventListener('popstate', function () {
+              scheduleRebrand();
               scheduleProviderCheck();
             });
           }
