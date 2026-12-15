@@ -6,7 +6,7 @@
 
 ## Getting started on another Windows PC
 
-For Windows x64, choose the **Unified** ZIP from [Releases](https://github.com/synklein/LIME-Hub/releases). Extract the entire folder and keep `runtimes` beside `LIME Harness.exe`. This package includes .NET, Strata and DeepSeek Harness. Portable and Lite downloads have different prerequisites. See the [first-run checklist](docs/START-HERE.txt).
+For Windows x64, download **`LIME-Harness-*-Setup.exe`** from [Releases](https://github.com/synklein/LIME-Hub/releases/latest) for a 1-click install (it downloads and SHA-256 verifies the latest Unified release from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, and creates Start Menu & Desktop shortcuts). For offline or manual installs, choose **`LIME-Harness-*-Unified-win-x64.zip`**, extract the entire folder, and keep `runtimes` beside `LIME Harness.exe` — it includes .NET, Strata, and DeepSeek Harness. See the [first-run checklist](docs/START-HERE.txt).
 
 In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. **Swarm** adds a review plan and displays available DSH activity. See [Chat tools](docs/chat-studio.md).
 
@@ -219,8 +219,8 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/rocket.svg" width="20" height="20" align="absmiddle" alt="" /> Quick Start (Windows 10 / 11 x64)
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
-2. Download **`LIME-Hub-v3.1.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.3 TRELLIS.2 PBR embedded inside)* — or **`LIME-Hub-v3.1.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
-3. Extract the folder and run **`LIME Harness.exe`**.
+2. **Recommended (1-click install):** Download and run **`LIME-Harness-*-Setup.exe`** — it downloads and SHA-256 verifies the latest Unified bundle from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, creates Start Menu & Desktop shortcuts, and launches LIME Harness Setup.
+3. **Offline / manual install:** Download **`LIME-Harness-*-Unified-win-x64.zip`** *(includes LIME Harness, .NET 10, Strata, and DeepSeek Harness)*, extract the entire folder, and run **`LIME Harness.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 
 ### <img src="docs/icons/zap.svg" width="17" height="17" align="absmiddle" alt="" /> Tip for 8 GB VRAM + 32 GB RAM PCs

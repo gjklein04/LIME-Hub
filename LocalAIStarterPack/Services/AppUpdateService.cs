@@ -15,6 +15,7 @@ public sealed class LimeUpdateInfo
     public string AssetName { get; set; } = "";
     public long SizeBytes { get; set; }
     public bool IsZip { get; set; }
+    public bool IsInstaller { get; set; }
     public string Sha256 { get; set; } = "";
 }
 
@@ -120,9 +121,10 @@ public sealed class AppUpdateService
                     bool isLimeAsset = name.StartsWith("LIME-Harness", StringComparison.OrdinalIgnoreCase) ||
                                        name.StartsWith("LIME-Hub", StringComparison.OrdinalIgnoreCase) ||
                                        name.Contains("LIME", StringComparison.OrdinalIgnoreCase);
-                    if ((!isExe && !isZip) || !isLimeAsset || name.Contains("Setup", StringComparison.OrdinalIgnoreCase)) continue;
+                    if ((!isExe && !isZip) || !isLimeAsset) continue;
+                    bool isInstaller = isExe && name.Contains("Setup", StringComparison.OrdinalIgnoreCase);
 
-                    int rank = AssetRank(name, isExe);
+                    int rank = AssetRank(name, isExe, isInstaller);
                     if (rank >= bestRank) continue;
                     bestRank = rank;
                     best = new LimeUpdateInfo
@@ -133,6 +135,7 @@ public sealed class AppUpdateService
                         DownloadUrl = url,
                         SizeBytes = TryGetLong(a["size"]),
                         IsZip = isZip,
+                        IsInstaller = isInstaller,
                         Sha256 = ParseSha256(a["digest"]),
                     };
                     if (rank == 0) break;
@@ -159,10 +162,12 @@ public sealed class AppUpdateService
 
     /// <summary>
     /// Picks the safest file to install. Accepts both LIME-Harness-* and legacy LIME-Hub-* assets.
-    /// Prefers self-contained Portable exe, then Portable zip, then other full exe, Lite exe, and Unified zip last.
+    /// Prefers standalone exe/zip assets, then Unified zip, and falls back to Setup.exe web installer
+    /// when no single .zip or standalone app .exe exists (e.g. split .zip.001/.zip.002 Unified releases).
     /// </summary>
-    private static int AssetRank(string name, bool isExe)
+    private static int AssetRank(string name, bool isExe, bool isInstaller)
     {
+        if (isInstaller) return 6;
         bool portable = name.Contains("Portable", StringComparison.OrdinalIgnoreCase);
         bool lite = name.Contains("Lite", StringComparison.OrdinalIgnoreCase);
         bool unified = name.Contains("Unified", StringComparison.OrdinalIgnoreCase);
@@ -197,19 +202,28 @@ public sealed class AppUpdateService
         if (!IsTrustedAssetUrl(info.DownloadUrl))
             return new OperationResult(false, "Update blocked: the download is not hosted on the official LIME Harness GitHub release.");
 
-        string? targetExe = RunningExePath();
-        if (targetExe is null)
-            return new OperationResult(false, "Auto-update only works from a published LIME Harness.exe build. Download the new release from GitHub instead.");
+        bool isInstaller = info.IsInstaller ||
+                           (!info.IsZip && info.AssetName.Contains("Setup", StringComparison.OrdinalIgnoreCase));
 
-        string targetDir = Path.GetDirectoryName(targetExe) ?? "";
-        if (!CanWriteTo(targetDir))
+        string? targetExe = null;
+        if (!isInstaller)
         {
-            return new OperationResult(false,
-                $"Update blocked: LIME Harness cannot write to '{targetDir}'. Move LIME Harness to a folder you own, or download the release from GitHub.");
+            targetExe = RunningExePath();
+            if (targetExe is null)
+                return new OperationResult(false, "Auto-update only works from a published LIME Harness.exe build. Download the new release from GitHub instead.");
+
+            string targetDir = Path.GetDirectoryName(targetExe) ?? "";
+            if (!CanWriteTo(targetDir))
+            {
+                return new OperationResult(false,
+                    $"Update blocked: LIME Harness cannot write to '{targetDir}'. Move LIME Harness to a folder you own, or download the release from GitHub.");
+            }
         }
 
         Directory.CreateDirectory(UpdatesDir);
-        string downloadPath = Path.Combine(UpdatesDir, info.IsZip ? "LimeHubUpdate.zip" : "LimeHubUpdate.exe");
+        string downloadPath = Path.Combine(
+            UpdatesDir,
+            isInstaller ? "LIME-Harness-Setup.exe" : info.IsZip ? "LimeHubUpdate.zip" : "LimeHubUpdate.exe");
         string extractDir = Path.Combine(UpdatesDir, "extract");
 
         try
@@ -237,10 +251,22 @@ public sealed class AppUpdateService
                 }
             }
 
+            if (isInstaller)
+            {
+                onProgress?.Invoke(96f, $"Launching LIME Harness v{info.Version} installer…");
+                Process.Start(new ProcessStartInfo(downloadPath)
+                {
+                    UseShellExecute = true,
+                });
+                onLog?.Invoke($"[Update] Launched installer {Path.GetFileName(downloadPath)} for v{info.Version}.");
+                onProgress?.Invoke(100f, $"LIME Harness v{info.Version} installer launched. Closing current app…");
+                return new OperationResult(true, $"LIME Harness v{info.Version} installer launched. Follow the setup window to finish updating.");
+            }
+
             string newExe;
             if (info.IsZip)
             {
-                onProgress?.Invoke(92f, "Extracting portable LIME Harness build…");
+                onProgress?.Invoke(92f, "Extracting LIME Harness update archive…");
                 if (Directory.Exists(extractDir))
                 {
                     try { Directory.Delete(extractDir, recursive: true); } catch { /* Ignore */ }
@@ -253,7 +279,7 @@ public sealed class AppUpdateService
                          ?? Directory.GetFiles(extractDir, "*.exe", SearchOption.AllDirectories).FirstOrDefault()
                          ?? "";
                 if (string.IsNullOrWhiteSpace(newExe))
-                    return new OperationResult(false, "The portable update archive did not contain LIME Harness.exe or LIME Hub.exe.");
+                    return new OperationResult(false, "The update archive did not contain LIME Harness.exe or LIME Hub.exe.");
             }
             else
             {
@@ -261,7 +287,7 @@ public sealed class AppUpdateService
             }
 
             onProgress?.Invoke(96f, "Closing LIME Harness to install the update…");
-            string script = WriteUpdaterScript(newExe, targetExe, downloadPath, info.IsZip ? extractDir : null);
+            string script = WriteUpdaterScript(newExe, targetExe!, downloadPath, info.IsZip ? extractDir : null);
             Process.Start(new ProcessStartInfo
             {
                 FileName = "cmd.exe",
