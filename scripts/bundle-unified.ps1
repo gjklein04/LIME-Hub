@@ -141,14 +141,26 @@ try {
         $FullZip = Join-Path $RepoRoot $ZipPath
         if (Test-Path -LiteralPath $FullZip) { throw "Choose a new -ZipPath to preserve the previous archive." }
         if ($SevenZip) {
-            & $SevenZip a -tzip -mx=3 $FullZip (Join-Path $FullOut "*") | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "7-Zip packaging failed." }
+            Push-Location -LiteralPath $FullOut
+            try {
+                & $SevenZip a -tzip -mx=3 $FullZip "*" "-x!LIME Hub.pdb" "-x!Microsoft.Web.WebView2*.xml" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "7-Zip packaging failed." }
+            }
+            finally { Pop-Location }
             & $SevenZip t $FullZip | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Archive integrity check failed." }
         }
         else {
             Compress-Archive -Path (Join-Path $FullOut "*") -DestinationPath $FullZip -Force
         }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($FullZip)
+        try {
+            foreach ($entry in @("LIME Hub.exe", "START-HERE.txt")) {
+                if (-not $archive.GetEntry($entry)) { throw "Missing at ZIP root: $entry" }
+            }
+        }
+        finally { $archive.Dispose() }
         $hash = (Get-FileHash -LiteralPath $FullZip -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $([IO.Path]::GetFileName($FullZip))" | Set-Content -LiteralPath "$FullZip.sha256" -Encoding Ascii
         Write-Host "Done! Unified bundle ready at: $FullZip" -ForegroundColor Cyan
