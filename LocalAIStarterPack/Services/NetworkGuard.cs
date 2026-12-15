@@ -1,7 +1,7 @@
 namespace LocalAIStarterPack.Services;
 
 /// <summary>
-/// Global switch for Offline Mode. When offline mode is ON, LIME Hub must not make any
+/// Global switch for Offline Mode. When offline mode is ON, LIME Harness must not make any
 /// internet request. Every networked feature checks this guard before it opens a connection.
 /// </summary>
 public static class NetworkGuard

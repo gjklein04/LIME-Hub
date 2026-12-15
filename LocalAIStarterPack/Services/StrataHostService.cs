@@ -77,7 +77,7 @@ public sealed class StrataNativeStateSnapshot
 }
 
 /// <summary>
-/// Supervises Strata's Node App Host headlessly inside LIME Hub (without opening Strata Desktop's Tauri window)
+/// Supervises Strata's Node App Host headlessly inside LIME Harness (without opening Strata Desktop's Tauri window)
 /// and provides a typed loopback HTTP client for all /api/native/* model download, load, unload, and settings APIs.
 /// </summary>
 public sealed class StrataHostService : IDisposable
@@ -140,24 +140,7 @@ public sealed class StrataHostService : IDisposable
 
             if (string.IsNullOrEmpty(rt.HostEntryPath) || string.IsNullOrEmpty(rt.NodeExePath))
             {
-                // Fallback: if only strata-desktop.exe exists without exposed host/server/index.mjs,
-                // start it silently so the user is never blocked.
-                if (!string.IsNullOrEmpty(rt.DesktopExePath) && File.Exists(rt.DesktopExePath))
-                {
-                    onLog?.Invoke($"[Strata Host] Launching fallback Strata runtime: {rt.DesktopExePath}");
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = rt.DesktopExePath,
-                        WorkingDirectory = Path.GetDirectoryName(rt.DesktopExePath) ?? "",
-                        UseShellExecute = true,
-                        WindowStyle = ProcessWindowStyle.Minimized,
-                    });
-                    bool up = await WaitUntilReachableAsync(TimeSpan.FromSeconds(25), ct);
-                    return up
-                        ? new OperationResult(true, "Started Strata host on http://127.0.0.1:47831.")
-                        : new OperationResult(false, "Strata started, but http://127.0.0.1:47831 did not respond in time.");
-                }
-                return new OperationResult(false, "Strata host/server/index.mjs or node.exe was not found in the runtime folder.");
+                return new OperationResult(false, "Strata headless runtime (host/server/index.mjs + node.exe) was not found. Reinstall Strata from Setup or use the Unified build.");
             }
 
             StopOwnedProcessUnlocked();
@@ -233,7 +216,7 @@ public sealed class StrataHostService : IDisposable
             }
 
             onLog?.Invoke("[Strata Host] Headless Strata engine host ready at http://127.0.0.1:47831.");
-            return new OperationResult(true, "Strata headless host is running inside LIME Hub.");
+            return new OperationResult(true, "Strata headless host is running inside LIME Harness.");
         }
         catch (Exception ex)
         {

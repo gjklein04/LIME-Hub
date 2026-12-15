@@ -18,7 +18,7 @@ public sealed record ResolvedComfyUiRuntime(
     string? DesktopExePath);
 
 /// <summary>
-/// Supervises ComfyUI headlessly inside LIME Hub (`python.exe main.py --listen 127.0.0.1 --port 8000`)
+/// Supervises ComfyUI headlessly inside LIME Harness (`python.exe main.py --listen 127.0.0.1 --port 8000`)
 /// so image &amp; 3D generation workflows stay available in the background with zero separate Electron window.
 /// </summary>
 public sealed class ComfyUiHostService : IDisposable

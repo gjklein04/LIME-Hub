@@ -618,18 +618,17 @@ public sealed partial class MainForm
             [$"Install '{entry.Name}' ({entry.InstallSpec})"],
             affectsStrata: false,
             affectsDsh: true,
-            confirmButtonText: "Install & Restart"))
+            confirmButtonText: "Install & Refresh"))
             return;
 
         SetBusy(true, $"Installing '{entry.Name}' from DSH Plugin Hub into '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
-            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
+            bool wasRunning = _dshHost.IsRunning || _chatStarting;
             var res = await _dshService.InstallHubPluginAsync(entry, _dshSnap, AppendLog);
             if (res.Success && wasRunning)
             {
-                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-                _dshNeedsRestart = false;
+                await RefreshEmbeddedChatAfterApplyAsync();
             }
             else if (res.Success) _dshNeedsRestart = true;
             RefreshAllState(showToast: false, allowAutoSelect: false);
@@ -812,18 +811,17 @@ public sealed partial class MainForm
             [$"Install & enable {item.DisplayName}"],
             affectsStrata: false,
             affectsDsh: true,
-            confirmButtonText: "Install & Restart"))
+            confirmButtonText: "Install & Refresh"))
             return;
 
         SetBusy(true, $"Installing {item.DisplayName} into '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
-            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
+            bool wasRunning = _dshHost.IsRunning || _chatStarting;
             var res = await _dshService.InstallStarterPluginAsync(item, _dshSnap, _prefs.PluginInstallSource, AppendLog);
             if (res.Success && wasRunning)
             {
-                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-                _dshNeedsRestart = false;
+                await RefreshEmbeddedChatAfterApplyAsync();
             }
             else if (res.Success) _dshNeedsRestart = true;
             RefreshAllState(showToast: false, allowAutoSelect: false);
@@ -849,12 +847,11 @@ public sealed partial class MainForm
         SetBusy(true, $"Removing {item.DisplayName} from '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
-            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
+            bool wasRunning = _dshHost.IsRunning || _chatStarting;
             var res = await _dshService.RemovePluginAsync(item, _dshSnap, AppendLog);
             if (res.Success && wasRunning)
             {
-                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-                _dshNeedsRestart = false;
+                await RefreshEmbeddedChatAfterApplyAsync();
             }
             else if (res.Success) _dshNeedsRestart = true;
             RefreshAllState(showToast: false, allowAutoSelect: false);
@@ -897,10 +894,10 @@ public sealed partial class MainForm
             [$"Install {queue.Count} DeepSeek Harness plugin{(queue.Count == 1 ? "" : "s")}"],
             affectsStrata: false,
             affectsDsh: true,
-            confirmButtonText: "Install & Restart"))
+            confirmButtonText: "Install & Refresh"))
             return;
 
-        bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
+        bool wasRunning = _dshHost.IsRunning || _chatStarting;
         SetBusy(true, $"Installing {queue.Count} DeepSeek Harness plugin{(queue.Count == 1 ? "" : "s")}…", progressPct: 2f);
         int ok = 0;
         int failed = 0;
@@ -920,8 +917,7 @@ public sealed partial class MainForm
 
             if (ok > 0 && wasRunning)
             {
-                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-                _dshNeedsRestart = false;
+                await RefreshEmbeddedChatAfterApplyAsync();
             }
             else
             {
@@ -933,7 +929,7 @@ public sealed partial class MainForm
             if (failed == 0)
             {
                 _statusBanner.ShowMessage(
-                    $"Successfully installed & enabled {ok} DeepSeek Harness plugin{(ok == 1 ? "" : "s")}! Restart DeepSeek Harness to load.",
+                    $"Successfully installed & enabled {ok} DeepSeek Harness plugin{(ok == 1 ? "" : "s")}! Changes load in embedded chat.",
                     AppleBadgeTone.Green);
             }
             else
@@ -975,20 +971,19 @@ public sealed partial class MainForm
             [$"Inject '{Path.GetFileName(specOrPath)}'"],
             affectsStrata: false,
             affectsDsh: true,
-            confirmButtonText: "Inject & Restart"))
+            confirmButtonText: "Inject & Refresh"))
             return;
 
         SetBusy(true, $"Injecting {Path.GetFileName(specOrPath)} into '{_dshSnap.ActiveProfile}'…", indeterminate: true);
         try
         {
-            bool wasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
+            bool wasRunning = _dshHost.IsRunning || _chatStarting;
             var res = await _dshService.InjectCustomPluginAsync(specOrPath, _dshSnap, AppendLog);
             if (res.Success)
             {
                 if (wasRunning)
                 {
-                    await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-                    _dshNeedsRestart = false;
+                    await RefreshEmbeddedChatAfterApplyAsync();
                 }
                 else _dshNeedsRestart = true;
                 if (_customPluginInput is { IsDisposed: false })
@@ -1037,7 +1032,7 @@ public sealed partial class MainForm
                 tags,
                 isInstalled ? "Reinstall plugin" : "Install plugin",
                 primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
-                primaryNote: "Installs into DeepSeek Harness, then restarts DSH.");
+                primaryNote: "Installs into DeepSeek Harness, then refreshes embedded chat.");
             panel.PrimaryClicked += (_, _) =>
             {
                 CollapseInlineDetail();
@@ -1101,7 +1096,7 @@ public sealed partial class MainForm
         using var dlg = new LimeThemeCustomizerDialog();
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var res = LimeThemeCustomizerService.ApplyCustomization(_dshSnap.ProfileDir, dlg.SelectedAccent, dlg.CustomWordmark, dlg.CustomLogoPath);
-        if (res.Success) _dshNeedsRestart = true;
+        if (res.Success) QueueChatRefresh();
         UpdateBottomBar();
         _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
     }
@@ -1149,10 +1144,10 @@ public sealed partial class MainForm
             [
                 $"Updates {item.DisplayName} ({item.PackageName}) to its latest release.",
                 "Non-English files are automatically cleaned after updating.",
-                "DeepSeek Harness Desktop will close cleanly if running.",
+                "Embedded chat will refresh if running.",
             ],
             affectsStrata: false,
-            affectsDsh: AppInstallerService.IsProcessRunning("DeepSeek Harness"),
+            affectsDsh: _dshHost.IsRunning,
             confirmButtonText: "Update Plugin");
         if (!confirmed) return;
 
@@ -1160,7 +1155,7 @@ public sealed partial class MainForm
         try
         {
             var res = await _dshService.UpdatePluginAsync(item, _dshSnap, AppendLog);
-            if (res.Success) _dshNeedsRestart = true;
+            if (res.Success) await RefreshEmbeddedChatAfterApplyAsync();
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -1187,10 +1182,10 @@ public sealed partial class MainForm
             [
                 $"Updates {targets.Count} installed plugin(s) in profile '{_dshSnap.ActiveProfile}' to their latest releases.",
                 "Preserves each plugin's enabled/disabled state and keeps English-only files.",
-                "DeepSeek Harness Desktop will close cleanly if running.",
+                "Embedded chat will refresh if running.",
             ],
             affectsStrata: false,
-            affectsDsh: AppInstallerService.IsProcessRunning("DeepSeek Harness"),
+            affectsDsh: _dshHost.IsRunning,
             confirmButtonText: $"Update All ({targets.Count})");
         if (!confirmed) return;
 
@@ -1207,7 +1202,7 @@ public sealed partial class MainForm
                 if (res.Success) ok++; else fail++;
             }
 
-            if (ok > 0) _dshNeedsRestart = true;
+            if (ok > 0) await RefreshEmbeddedChatAfterApplyAsync();
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(
                 fail == 0
@@ -1221,7 +1216,7 @@ public sealed partial class MainForm
         }
     }
 
-    private async Task LaunchOrRestartDshDesktopAsync()
+    private async Task ReloadLimeChatAsync()
     {
         if (_isBusy) return;
         SetBusy(true, _dshHost.IsRunning ? "Reloading embedded DeepSeek Harness & plugins…" : "Starting embedded DeepSeek Harness…", indeterminate: true);

@@ -341,7 +341,7 @@ public sealed class DshMcpService
             if (File.Exists(patchPath))
                 File.Copy(patchPath, patchPath + ".bak", overwrite: true);
 
-            // Parse existing managed LIME Hub MCP servers + strip any duplicate outside our block
+            // Parse existing managed LIME Harness MCP servers + strip any duplicate outside our block
             var managed = ParseManagedLimeBlock(yaml);
             yaml = RemoveManagedLimeBlock(yaml);
             yaml = RemoveMcpEntryOutsideFastsh(yaml, config.Id, config.ServerName);

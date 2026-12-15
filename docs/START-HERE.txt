@@ -1,7 +1,7 @@
-LIME Hub 4.2.0 | Windows x64
+LIME Harness 4.2.1 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
-   Keep the runtimes directory next to LIME Hub.exe. Launch LIME Hub.exe.
+   Keep the runtimes directory next to LIME Harness.exe. Launch LIME Harness.exe.
    The Unified build includes .NET, Strata and DeepSeek Harness. If embedded
    chat reports a missing Microsoft Edge WebView2 Runtime, install it from
    https://developer.microsoft.com/microsoft-edge/webview2/ and relaunch.

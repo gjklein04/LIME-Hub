@@ -193,6 +193,38 @@ public sealed class StrataEnvironmentSnapshot
     public string? LoadedModelConfigPath { get; set; }
 }
 
+public sealed class StrataModelEngineSettings
+{
+    /// <summary>Context length in tokens ("8192", "16384", "32768", "65536", "131072", "262144", or "" for Auto).</summary>
+    public string MaxContext { get; set; } = "";
+    /// <summary>KV cache quantization ("int8", "fp16", "q4", or "" for Auto).</summary>
+    public string KvQuant { get; set; } = "";
+    /// <summary>GPU-resident KV token window ("8192", "16384", "32768", "65536", "131072", or "" for Auto).</summary>
+    public string KvResident { get; set; } = "";
+    /// <summary>VRAM reserve in MiB ("256", "512", "768", "1024", "2048", "4096", or "" for Auto).</summary>
+    public string VramReserveMib { get; set; } = "";
+    /// <summary>Resource profile ("auto", "performance", "balanced", "conservative").</summary>
+    public string ResourceProfile { get; set; } = "auto";
+    /// <summary>Prefill chunk size ("1024", "2048", "4096", "8192", or "" for Auto).</summary>
+    public string PrefillChunk { get; set; } = "";
+    /// <summary>CPU pool worker threads ("4", "8", "12", "14", "16", "24", "32", or "" for Auto).</summary>
+    public string PoolWorkers { get; set; } = "";
+    /// <summary>Thinking mode ("on", "off", or "" for Auto).</summary>
+    public string Thinking { get; set; } = "";
+    /// <summary>Reasoning effort ("off", "low", "medium", "high", or "" for Auto).</summary>
+    public string Effort { get; set; } = "";
+    /// <summary>Speculative drafting backend ("off", "mtp", "dflash2", or "" for Auto).</summary>
+    public string Drafting { get; set; } = "";
+    /// <summary>Speculative draft tokens ("2", "3", "4", or "" for Auto).</summary>
+    public string SpecTokens { get; set; } = "";
+    /// <summary>Vision sidecar mode ("cpu", "gpu", "off", or "" for Auto).</summary>
+    public string VisionMode { get; set; } = "";
+    /// <summary>Whether the model JSON exposes vision configuration or flags.</summary>
+    public bool SupportsVisionConfig { get; set; }
+
+    public StrataModelEngineSettings Clone() => (StrataModelEngineSettings)MemberwiseClone();
+}
+
 public sealed record OperationResult(bool Success, string Message);
 
 public sealed class StrataService
@@ -2342,6 +2374,313 @@ public sealed class StrataService
         }
     }
 
+    public StrataModelEngineSettings ReadModelEngineSettings(StrataModelConfig model)
+    {
+        var s = new StrataModelEngineSettings();
+        if (model.IsVirtualCatalogProfile || string.IsNullOrWhiteSpace(model.FilePath) || !File.Exists(model.FilePath))
+            return s;
+
+        try
+        {
+            var text = File.ReadAllText(model.FilePath, Encoding.UTF8);
+            var root = JsonNode.Parse(text)?.AsObject();
+            if (root is null) return s;
+
+            var args = ReadStringList(root["args"]);
+            var userArgs = ReadStringList(root["user_args"]);
+
+            static string NormalizeAuto(string? v)
+            {
+                string t = (v ?? "").Trim();
+                return t.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "" : t;
+            }
+
+            s.MaxContext = NormalizeAuto(GetFlagValue(args, "--max-context"));
+            s.KvQuant = NormalizeAuto(GetFlagValue(userArgs, "--kv") ?? GetFlagValue(args, "--kv")).ToLowerInvariant();
+            s.KvResident = NormalizeAuto(GetFlagValue(userArgs, "--kv-resident") ?? GetFlagValue(args, "--kv-resident"));
+
+            var vramFlag = NormalizeAuto(GetFlagValue(userArgs, "--vram-reserve-mib") ?? GetFlagValue(args, "--vram-reserve-mib"));
+            if (!string.IsNullOrEmpty(vramFlag))
+            {
+                s.VramReserveMib = vramFlag;
+            }
+            else if (root["vram_reserve_mib"] is JsonValue vVal)
+            {
+                try
+                {
+                    int mib = vVal.GetValue<int>();
+                    if (mib > 0) s.VramReserveMib = mib.ToString(CultureInfo.InvariantCulture);
+                }
+                catch { /* Ignore non-int */ }
+            }
+
+            string resProf = (root["ui_resource_profile"]?.GetValue<string>() ?? "auto").Trim().ToLowerInvariant();
+            s.ResourceProfile = resProf is "performance" or "balanced" or "conservative" ? resProf : "auto";
+
+            s.PrefillChunk = NormalizeAuto(GetFlagValue(args, "--prefill"));
+            s.PoolWorkers = NormalizeAuto(GetFlagValue(userArgs, "--pool-workers") ?? GetFlagValue(args, "--pool-workers"));
+
+            string thinking = (root["thinking"]?.GetValue<string>() ?? "").Trim().ToLowerInvariant();
+            s.Thinking = thinking is "on" or "off" ? thinking : "";
+
+            string effort = (root["effort"]?.GetValue<string>() ?? "").Trim().ToLowerInvariant();
+            s.Effort = effort is "off" or "low" or "medium" or "high" ? effort : "";
+
+            string drafting = (root["drafting"]?.GetValue<string>() ?? "").Trim().ToLowerInvariant();
+            s.Drafting = drafting is "off" or "mtp" or "dflash2" ? drafting : "";
+
+            s.SpecTokens = NormalizeAuto(GetFlagValue(args, "--spec"));
+
+            bool hasVisionObj = root["vision"] is JsonObject;
+            bool hasVisionArg = HasAnyFlag(args, "--vision");
+            bool hasStoredVisionPath = !string.IsNullOrWhiteSpace(root["ui_vision_path"]?.GetValue<string>());
+            s.SupportsVisionConfig = hasVisionObj || hasVisionArg || hasStoredVisionPath || root.ContainsKey("ui_vision_enabled");
+
+            bool? uiVisionEnabled = null;
+            if (root["ui_vision_enabled"] is JsonValue veVal)
+            {
+                try { uiVisionEnabled = veVal.GetValue<bool>(); } catch { /* Ignore */ }
+            }
+
+            if (uiVisionEnabled == false)
+            {
+                s.VisionMode = "off";
+            }
+            else if (root["vision"] is JsonObject vObj)
+            {
+                if (hasVisionArg || uiVisionEnabled == true)
+                {
+                    bool gpu = false;
+                    if (vObj["gpu"] is JsonValue gVal)
+                    {
+                        try { gpu = gVal.GetValue<bool>(); } catch { /* Ignore */ }
+                    }
+                    s.VisionMode = gpu ? "gpu" : "cpu";
+                }
+            }
+            else if (hasVisionArg)
+            {
+                string reader = (GetFlagValue(args, "--vision-reader") ?? "").Trim().ToLowerInvariant();
+                s.VisionMode = reader is "gpu" or "cpu" ? reader : (uiVisionEnabled == true ? "cpu" : "");
+            }
+        }
+        catch { /* Return defaults on malformed JSON */ }
+
+        return s;
+    }
+
+    public OperationResult SaveModelEngineSettings(StrataModelConfig model, StrataModelEngineSettings settings)
+    {
+        if (model.IsVirtualCatalogProfile || string.IsNullOrWhiteSpace(model.FilePath) || !File.Exists(model.FilePath))
+            return new OperationResult(false, "Select an installed Strata model on disk to save engine settings.");
+
+        try
+        {
+            var text = File.ReadAllText(model.FilePath, Encoding.UTF8);
+            var root = JsonNode.Parse(text)?.AsObject();
+            if (root is null)
+                return new OperationResult(false, $"{model.FileName} is not a valid JSON object.");
+
+            var args = ReadStringList(root["args"]);
+            bool hadUserArgs = root.ContainsKey("user_args");
+            var userArgs = ReadStringList(root["user_args"]);
+            bool hasArgsWritten = root.ContainsKey("args_written");
+
+            void SetOrStripFlag(string flag, string? value, bool syncUserArgs)
+            {
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { flag };
+                args = StripFlags(args, set);
+                if (syncUserArgs)
+                    userArgs = StripFlags(userArgs, set);
+                else if (HasAnyFlag(userArgs, flag))
+                    userArgs = StripFlags(userArgs, set);
+
+                string clean = (value ?? "").Trim();
+                if (!string.IsNullOrEmpty(clean) && !clean.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    args.Add(flag);
+                    args.Add(clean);
+                    if (syncUserArgs)
+                    {
+                        userArgs.Add(flag);
+                        userArgs.Add(clean);
+                    }
+                }
+            }
+
+            // 1. Max Context (--max-context + ui_context_chosen)
+            if (!string.IsNullOrWhiteSpace(settings.MaxContext) &&
+                int.TryParse(settings.MaxContext.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ctxVal) &&
+                ctxVal > 0)
+            {
+                SetOrStripFlag("--max-context", ctxVal.ToString(CultureInfo.InvariantCulture), syncUserArgs: false);
+                root["ui_context_chosen"] = true;
+            }
+            else
+            {
+                SetOrStripFlag("--max-context", null, syncUserArgs: false);
+                root.Remove("ui_context_chosen");
+            }
+
+            // 2. KV Quant (--kv in args & user_args)
+            string kvq = (settings.KvQuant ?? "").Trim().ToLowerInvariant();
+            SetOrStripFlag("--kv", kvq is "int8" or "fp16" or "q4" ? kvq : null, syncUserArgs: true);
+
+            // 3. Resident KV (--kv-resident in args & user_args)
+            string kvr = (settings.KvResident ?? "").Trim();
+            SetOrStripFlag("--kv-resident",
+                int.TryParse(kvr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int kvrInt) && kvrInt > 0
+                    ? kvrInt.ToString(CultureInfo.InvariantCulture) : null,
+                syncUserArgs: true);
+
+            // 4. VRAM Reserve (--vram-reserve-mib in args & user_args + top-level vram_reserve_mib & ui_reserve_applied)
+            string vram = (settings.VramReserveMib ?? "").Trim();
+            if (int.TryParse(vram, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mibVal) && mibVal > 0)
+            {
+                SetOrStripFlag("--vram-reserve-mib", mibVal.ToString(CultureInfo.InvariantCulture), syncUserArgs: true);
+                root["vram_reserve_mib"] = mibVal;
+                root["ui_reserve_applied"] = mibVal;
+            }
+            else
+            {
+                SetOrStripFlag("--vram-reserve-mib", null, syncUserArgs: true);
+                root.Remove("vram_reserve_mib");
+                root.Remove("ui_reserve_applied");
+            }
+
+            // 5. Resource Profile (ui_resource_profile)
+            string rp = (settings.ResourceProfile ?? "auto").Trim().ToLowerInvariant();
+            root["ui_resource_profile"] = rp is "performance" or "balanced" or "conservative" ? rp : "auto";
+
+            // 6. Prefill Chunk (--prefill in args)
+            string prefill = (settings.PrefillChunk ?? "").Trim();
+            SetOrStripFlag("--prefill",
+                int.TryParse(prefill, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pfInt) && pfInt > 0
+                    ? pfInt.ToString(CultureInfo.InvariantCulture) : null,
+                syncUserArgs: false);
+
+            // 7. CPU Pool Workers (--pool-workers in args & user_args)
+            string workers = (settings.PoolWorkers ?? "").Trim();
+            SetOrStripFlag("--pool-workers",
+                int.TryParse(workers, NumberStyles.Integer, CultureInfo.InvariantCulture, out int wInt) && wInt > 0
+                    ? wInt.ToString(CultureInfo.InvariantCulture) : null,
+                syncUserArgs: true);
+
+            // 8. Thinking (thinking + ui_thinking_written)
+            string thinking = (settings.Thinking ?? "").Trim().ToLowerInvariant();
+            if (thinking is "on" or "off")
+            {
+                root["thinking"] = thinking;
+                root["ui_thinking_written"] = thinking;
+            }
+            else
+            {
+                root.Remove("thinking");
+                root.Remove("ui_thinking_written");
+            }
+
+            // 9. Reasoning Effort (effort)
+            string effort = (settings.Effort ?? "").Trim().ToLowerInvariant();
+            if (effort is "off" or "low" or "medium" or "high")
+                root["effort"] = effort;
+            else
+                root.Remove("effort");
+
+            // 10. Drafting (drafting)
+            string drafting = (settings.Drafting ?? "").Trim().ToLowerInvariant();
+            if (drafting is "off" or "mtp" or "dflash2")
+                root["drafting"] = drafting;
+            else
+                root["drafting"] = "auto";
+
+            // 11. Spec Tokens (--spec in args)
+            string spec = (settings.SpecTokens ?? "").Trim();
+            SetOrStripFlag("--spec",
+                int.TryParse(spec, NumberStyles.Integer, CultureInfo.InvariantCulture, out int specInt) && specInt > 0
+                    ? specInt.ToString(CultureInfo.InvariantCulture) : null,
+                syncUserArgs: false);
+
+            // 12. Vision (ui_vision_enabled, --vision, vision.gpu, plus Inkling --vision <path> & --vision-reader preservation)
+            string? existingVisionPath = null;
+            for (int i = 0; i < args.Count; i++)
+            {
+                if (args[i].Equals("--vision", StringComparison.OrdinalIgnoreCase) &&
+                    i + 1 < args.Count &&
+                    !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    existingVisionPath = args[i + 1];
+                    break;
+                }
+            }
+            string? savedVisionPath = existingVisionPath ?? root["ui_vision_path"]?.GetValue<string>();
+            string visionMode = (settings.VisionMode ?? "").Trim().ToLowerInvariant();
+
+            if (visionMode == "off")
+            {
+                if (!string.IsNullOrWhiteSpace(existingVisionPath))
+                    root["ui_vision_path"] = existingVisionPath;
+                root["ui_vision_enabled"] = false;
+                root["ui_vision_chosen"] = true;
+                var vSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--vision", "--vision-reader" };
+                args = StripFlags(args, vSet);
+                userArgs = StripFlags(userArgs, vSet);
+                if (root["vision"] is JsonObject vOff)
+                    vOff["gpu"] = false;
+            }
+            else if (visionMode is "cpu" or "gpu")
+            {
+                root["ui_vision_enabled"] = true;
+                root["ui_vision_chosen"] = true;
+                if (root["vision"] is JsonObject vOn)
+                {
+                    vOn["gpu"] = visionMode == "gpu";
+                    if (!HasAnyFlag(args, "--vision"))
+                        args.Add("--vision");
+                }
+                else
+                {
+                    if (!HasAnyFlag(args, "--vision"))
+                    {
+                        args.Add("--vision");
+                        if (!string.IsNullOrWhiteSpace(savedVisionPath))
+                            args.Add(savedVisionPath);
+                    }
+                    if (HasAnyFlag(args, "--vision-reader") || !string.IsNullOrWhiteSpace(savedVisionPath) || model.Family == StrataModelFamily.Inkling2Mini)
+                    {
+                        SetOrStripFlag("--vision-reader", visionMode, syncUserArgs: false);
+                    }
+                }
+            }
+            else
+            {
+                // Auto: clear explicit user choice while keeping model's native vision assets intact
+                root.Remove("ui_vision_chosen");
+                if (root["ui_vision_enabled"] is JsonValue ve && ve.TryGetValue<bool>(out bool enabled) && !enabled)
+                    root.Remove("ui_vision_enabled");
+            }
+
+            root["args"] = ToJsonArray(args);
+            if (userArgs.Count > 0 || hadUserArgs)
+                root["user_args"] = ToJsonArray(userArgs);
+            if (hasArgsWritten)
+                root["args_written"] = ToJsonArray(args);
+
+            var newJson = root.ToJsonString(WriteOptions) + Environment.NewLine;
+            _ = JsonNode.Parse(newJson) ?? throw new InvalidOperationException("Validation failed on generated JSON.");
+
+            File.Copy(model.FilePath, model.FilePath + ".bak", overwrite: true);
+            var tmpPath = model.FilePath + ".engine-tmp";
+            File.WriteAllText(tmpPath, newJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tmpPath, model.FilePath, overwrite: true);
+
+            return new OperationResult(true, $"Saved engine settings to {model.FileName}.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Failed to save engine settings for {model.FileName}: {ex.Message}");
+        }
+    }
+
     public OperationResult RestoreBackup(StrataModelConfig model)
     {
         var bakPath = model.FilePath + ".bak";
@@ -2364,102 +2703,6 @@ public sealed class StrataService
         {
             return new OperationResult(false, $"Could not restore backup: {ex.Message}");
         }
-    }
-
-    public async Task<OperationResult> RestartStrataDesktopAsync(StrataEnvironmentSnapshot snap)
-    {
-        var exePath = snap.StrataDesktopExePath;
-        if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
-            return new OperationResult(false, "strata-desktop.exe was not found automatically.");
-
-        return await Task.Run(async () =>
-        {
-            try
-            {
-                var running = Process.GetProcessesByName("strata-desktop");
-                bool wasRunning = running.Length > 0;
-
-                if (wasRunning)
-                {
-                    foreach (var proc in running)
-                    {
-                        try
-                        {
-                            if (!proc.HasExited)
-                                proc.CloseMainWindow();
-                        }
-                        catch { /* Ignore */ }
-                    }
-
-                    var deadline = DateTime.UtcNow.AddSeconds(5);
-                    while (DateTime.UtcNow < deadline && running.Any(p => !SafeHasExited(p)))
-                        await Task.Delay(150);
-
-                    foreach (var proc in running)
-                    {
-                        try
-                        {
-                            if (!proc.HasExited)
-                                proc.Kill(entireProcessTree: true);
-                        }
-                        catch { /* Ignore */ }
-                        finally { proc.Dispose(); }
-                    }
-
-                    await CleanupOrphanedRuntimeAsync(snap.ControlDir);
-                    await Task.Delay(600);
-                }
-                else
-                {
-                    foreach (var p in running) p.Dispose();
-                }
-
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = exePath,
-                    WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
-                    UseShellExecute = true,
-                });
-
-                return new OperationResult(true, wasRunning ? "Strata Desktop restarted cleanly." : "Launched Strata Desktop.");
-            }
-            catch (Exception ex)
-            {
-                return new OperationResult(false, $"Could not restart Strata Desktop: {ex.Message}");
-            }
-        });
-    }
-
-    private static async Task CleanupOrphanedRuntimeAsync(string? controlDir)
-    {
-        if (string.IsNullOrWhiteSpace(controlDir)) return;
-        var py = Path.Combine(controlDir, "python", "python.exe");
-        var cli = Path.Combine(controlDir, "strata.py");
-        if (!File.Exists(py) || !File.Exists(cli)) return;
-
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo
-            {
-                FileName = py,
-                Arguments = $"\"{cli}\" runtime cleanup",
-                WorkingDirectory = controlDir,
-                CreateNoWindow = true,
-                UseShellExecute = false,
-            });
-            if (p is not null)
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-                await p.WaitForExitAsync(cts.Token);
-            }
-        }
-        catch { /* Best-effort */ }
-    }
-
-    private static bool SafeHasExited(Process p)
-    {
-        try { return p.HasExited; }
-        catch { return true; }
     }
 
     private static JsonArray ToJsonArray(IEnumerable<string> values)

@@ -293,7 +293,7 @@ public sealed partial class MainForm
             .ToList();
 
         const int rowH = 44;
-        int estH = 28 + 64 + (speedFeatures.Count * rowH + 12) + 120;
+        int estH = 28 + 64 + (speedFeatures.Count * rowH + 12) + 190;
         int w = InnerWidthFor(host, estH);
         int y = 0;
 
@@ -501,6 +501,48 @@ public sealed partial class MainForm
         fitCard.Controls.Add(fitBar);
         host.Controls.Add(fitCard);
         y = fitCard.Bottom + 10;
+
+        // Synced Per-Model Engine Settings Card (Context Length, KV, VRAM Reserve, Thinking, Vision)
+        if (!model.IsVirtualCatalogProfile && File.Exists(model.FilePath))
+        {
+            var eng = _strataService.ReadModelEngineSettings(model);
+            string engSub = BuildCompactModelSettingsSummary(model, eng);
+            var engCard = new AppleCardPanel
+            {
+                Location = new Point(0, y),
+                Size = new Size(w, 60),
+                DrawRowDividers = false,
+            };
+            var btnEditEng = new AppleButton
+            {
+                Text = "⚙ Edit Settings",
+                Variant = AppleButtonVariant.Secondary,
+                CornerRadius = 8f,
+                FontSizePt = 8.0f,
+                Size = new Size(116, 30),
+                Location = new Point(w - 130, 15),
+                Enabled = !_isBusy,
+            };
+            btnEditEng.Click += (_, _) => OpenModelSettingsForConfig(model);
+            engCard.Controls.Add(btnEditEng);
+            engCard.Paint += (_, pe) =>
+            {
+                var g = pe.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var pal = AppleTheme.Current;
+                int maxW = Math.Max(140, btnEditEng.Left - 24);
+                using var tf = AppleTheme.MakeFont(9.0f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(7.7f, FontStyle.Regular);
+                TextRenderer.DrawText(g, "Model Engine Settings (Context Length, KV, VRAM, Thinking)", tf,
+                    new Rectangle(14, 9, maxW, 20), pal.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, engSub, sf,
+                    new Rectangle(14, 30, maxW, 18), pal.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            host.Controls.Add(engCard);
+            y = engCard.Bottom + 10;
+        }
 
         // Built-In Speed Benchmark History Card (shown once user runs Speed Test)
         if (_benchmarkHistory.Count > 0)
@@ -1168,12 +1210,12 @@ public sealed partial class MainForm
 
         if (isVirtual && _strataSubTabIndex != 4)
         {
-            _btnBottomPrimary.Text = strataRunning ? "Open Strata App" : "Launch Strata";
-            _btnBottomPrimary.Enabled = !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath);
+            _btnBottomPrimary.Text = "Manage Models";
+            _btnBottomPrimary.Enabled = true;
         }
         else if (unsaved)
         {
-            _btnBottomPrimary.Text = _prefs.AutoRestart ? "Apply & Restart" : "Apply Changes";
+            _btnBottomPrimary.Text = _prefs.AutoRestart ? "Apply & Refresh" : "Apply Changes";
             _btnBottomPrimary.Enabled = model is not null;
         }
         else if (_strataNeedsRestart && strataRunning)
@@ -1395,9 +1437,9 @@ public sealed partial class MainForm
             }
 
             string summary = !string.IsNullOrWhiteSpace(changeSummary) ? $"{changeSummary} saved." : result.Message;
-            if (_prefs.AutoRestart && !string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath))
+            if (_prefs.AutoRestart && _strataHost.IsOwnedByLimeHub)
             {
-                var restart = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                var restart = await RestartOwnedStrataAsync();
                 _strataNeedsRestart = false;
                 RefreshAllState(showToast: false, allowAutoSelect: false);
                 _statusBanner.ShowMessage(restart.Success ? $"{summary} {restart.Message}" : $"{summary} ({restart.Message})",
@@ -1405,9 +1447,9 @@ public sealed partial class MainForm
             }
             else
             {
-                _strataNeedsRestart = _strataSnap.IsDesktopRunning;
+                _strataNeedsRestart = _strataHost.IsOwnedByLimeHub;
                 RefreshAllState(showToast: false, allowAutoSelect: false);
-                _statusBanner.ShowMessage(_strataSnap.IsDesktopRunning ? $"{summary} Click Restart to Apply." : summary, AppleBadgeTone.Green);
+                _statusBanner.ShowMessage(_strataHost.IsOwnedByLimeHub ? $"{summary} Click Restart to Apply." : summary, AppleBadgeTone.Green);
             }
         }
         finally
@@ -1420,20 +1462,9 @@ public sealed partial class MainForm
     {
         if (_activeModel is { IsVirtualCatalogProfile: true })
         {
-            if (!string.IsNullOrEmpty(_strataSnap.StrataDesktopExePath) && File.Exists(_strataSnap.StrataDesktopExePath))
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = _strataSnap.StrataDesktopExePath,
-                        WorkingDirectory = Path.GetDirectoryName(_strataSnap.StrataDesktopExePath) ?? "",
-                        UseShellExecute = true,
-                    });
-                    _statusBanner.ShowMessage("Opened Strata Desktop to install or switch models.", AppleBadgeTone.Blue);
-                }
-                catch (Exception ex) { _statusBanner.ShowMessage($"Could not open Strata Desktop: {ex.Message}", AppleBadgeTone.Red); }
-            }
+            _strataSubTabIndex = 4; // Downloads & Run (embedded Strata Models manager)
+            RebuildActiveMainTab();
+            _statusBanner.ShowMessage("Opened embedded Strata Models manager — download or load models directly inside LIME Harness.", AppleBadgeTone.Blue);
             return;
         }
 
@@ -1480,9 +1511,9 @@ public sealed partial class MainForm
             AppendLog($"[Strata Tweaks] {res.Message}");
             if (!res.Success) { _statusBanner.ShowMessage(res.Message, AppleBadgeTone.Red); return; }
 
-            _strataNeedsRestart = _strataSnap.IsDesktopRunning;
+            _strataNeedsRestart = _strataHost.IsOwnedByLimeHub;
             RefreshAllState(showToast: false, allowAutoSelect: false);
-            _statusBanner.ShowMessage(_strataSnap.IsDesktopRunning ? $"{res.Message} Click Restart to Apply." : res.Message, AppleBadgeTone.Green);
+            _statusBanner.ShowMessage(_strataHost.IsOwnedByLimeHub ? $"{res.Message} Click Restart to Apply." : res.Message, AppleBadgeTone.Green);
         }
         finally
         {
@@ -1630,7 +1661,7 @@ public sealed partial class MainForm
             }
         }
 
-        bool nowRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || AppInstallerService.IsProcessRunning("strata-desktop");
+        bool nowRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline;
         var nowLoadedInfo = _strataService.DetectLoadedModel();
         bool loadedChanged = !string.Equals(_strataSnap.LoadedModel?.ModelId, nowLoadedInfo?.ModelId, StringComparison.OrdinalIgnoreCase) ||
                              !string.Equals(_strataSnap.LoadedModel?.State, nowLoadedInfo?.State, StringComparison.OrdinalIgnoreCase);

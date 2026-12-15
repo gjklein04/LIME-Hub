@@ -4,9 +4,9 @@ using System.Runtime.InteropServices;
 namespace LocalAIStarterPack.Services;
 
 /// <summary>
-/// Owns a Windows Kill-on-Close Job Object so every headless child process spawned by LIME Hub
+/// Owns a Windows Kill-on-Close Job Object so every headless child process spawned by LIME Harness
 /// (Strata App Host, C++ inference engines, and DeepSeek Harness web host) terminates automatically
-/// whenever LIME Hub exits or crashes — preventing orphaned GPU/RAM processes.
+/// whenever LIME Harness exits or crashes — preventing orphaned GPU/RAM processes.
 /// </summary>
 public sealed class ProcessJobGuard : IDisposable
 {

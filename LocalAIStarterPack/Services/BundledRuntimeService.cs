@@ -28,11 +28,11 @@ public sealed record ResolvedDshRuntime(
 
 /// <summary>
 /// Resolves Strata and DeepSeek Harness headless runtimes in unified priority order:
-/// 1. Bundled alongside LIME Hub.exe (<AppDir>\runtimes\strata and <AppDir>\runtimes\dsh)
+/// 1. Bundled alongside LIME Harness.exe (<AppDir>\runtimes\strata and <AppDir>\runtimes\dsh)
 /// 2. Managed private runtimes under %LOCALAPPDATA%\LimeHub\runtimes\
 /// 3. Existing Windows installs under %LOCALAPPDATA%\Programs\Strata and %LOCALAPPDATA%\Programs\DeepSeek Harness
 ///
-/// This guarantees that unified portable builds run 100% self-contained from LIME Hub,
+/// This guarantees that unified portable builds run 100% self-contained from LIME Harness,
 /// while developer builds and upgrades seamlessly pick up existing installations and ~/.dsh plugins.
 /// </summary>
 public static class BundledRuntimeService
@@ -49,8 +49,8 @@ public static class BundledRuntimeService
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var candidates = new (string Label, bool Bundled, string Root)[]
         {
-            ("Bundled in LIME Hub", true, Path.Combine(AppRuntimesRoot, "strata")),
-            ("LIME Hub Managed Runtime", true, Path.Combine(ManagedRuntimesRoot, "strata")),
+            ("Bundled in LIME Harness", true, Path.Combine(AppRuntimesRoot, "strata")),
+            ("LIME Harness Managed Runtime", true, Path.Combine(ManagedRuntimesRoot, "strata")),
             ("Strata Desktop Install", false, Path.Combine(localAppData, "Programs", "Strata")),
         };
 
@@ -124,8 +124,8 @@ public static class BundledRuntimeService
 
         var candidates = new (string Label, bool Bundled, string Root)[]
         {
-            ("Bundled in LIME Hub", true, Path.Combine(AppRuntimesRoot, "dsh")),
-            ("LIME Hub Managed Runtime", true, Path.Combine(ManagedRuntimesRoot, "dsh")),
+            ("Bundled in LIME Harness", true, Path.Combine(AppRuntimesRoot, "dsh")),
+            ("LIME Harness Managed Runtime", true, Path.Combine(ManagedRuntimesRoot, "dsh")),
             ("DeepSeek Harness Install", false, Path.Combine(localAppData, "Programs", "DeepSeek Harness")),
         };
 

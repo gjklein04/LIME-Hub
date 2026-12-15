@@ -2035,7 +2035,7 @@ public sealed class DevWatermarkControl : Control
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var p = AppleTheme.Current;
 
-        string label = $"LIME Hub {AppVersionText}  •  {RepoDisplayText} ↗";
+        string label = $"LIME Harness {AppVersionText}  •  {RepoDisplayText} ↗";
 
         using var font = AppleTheme.MakeFont(7.8f, _hovered ? FontStyle.Underline : FontStyle.Regular);
         TextRenderer.DrawText(

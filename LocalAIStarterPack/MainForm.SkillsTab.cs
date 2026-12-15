@@ -191,6 +191,7 @@ public sealed partial class MainForm
     {
         if (_isBusy) return;
         var res = _skillsService.SetSkillEnabled(skill, enabled, AppendLog);
+        if (res.Success) QueueChatRefresh();
         _installedSkills = _skillsService.ScanInstalledSkills();
         RebuildActiveMainTab();
         UpdateBottomBar();
@@ -201,6 +202,7 @@ public sealed partial class MainForm
     {
         if (_isBusy || _installedSkills.Count == 0) return;
         int changed = _skillsService.SetAllSkillsEnabled(_installedSkills, enabled, AppendLog);
+        if (changed > 0) QueueChatRefresh();
         _installedSkills = _skillsService.ScanInstalledSkills();
         RebuildActiveMainTab();
         UpdateBottomBar();
@@ -411,6 +413,7 @@ public sealed partial class MainForm
         try
         {
             var res = await _skillsService.InstallFromSkillsShAsync(item, AppendLog);
+            if (res.Success) QueueChatRefresh();
             _installedSkills = _skillsService.ScanInstalledSkills();
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
@@ -506,6 +509,7 @@ public sealed partial class MainForm
             dlg.SkillInstructions,
             dlg.SaveToDshDir,
             AppendLog);
+        if (res.Success) QueueChatRefresh();
 
         RefreshAllState(showToast: false, allowAutoSelect: false);
         _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
@@ -522,6 +526,7 @@ public sealed partial class MainForm
         if (ans != DialogResult.Yes) return;
 
         var res = _skillsService.DeleteInstalledSkill(skill, AppendLog);
+        if (res.Success) QueueChatRefresh();
         RefreshAllState(showToast: false, allowAutoSelect: false);
         _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
     }

@@ -171,7 +171,7 @@ public sealed partial class MainForm : Form
         else if (clampedMain == 4) _strataSubTabIndex = Math.Clamp(initialSubTab, 0, 4);
         else if (clampedMain == 6) _guideSubTabIndex = Math.Clamp(initialSubTab, 0, 3);
 
-        Text = "LIME Hub — Local AI Model Environment";
+        Text = "LIME Harness — Local AI Model Environment";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = true;
@@ -282,7 +282,7 @@ public sealed partial class MainForm : Form
             Location = new Point(0, 6),
         };
         _btnUpdate.Click += async (_, _) => await RunLimeUpdateAsync();
-        _toolTip.SetToolTip(_btnUpdate, "Download and auto-update to the latest LIME Hub GitHub release");
+        _toolTip.SetToolTip(_btnUpdate, "Download and auto-update to the latest LIME Harness GitHub release");
         _titleBar.Controls.Add(_btnUpdate);
         Controls.Add(_titleBar);
 
@@ -320,19 +320,19 @@ public sealed partial class MainForm : Form
 
         // System Tray Icon (activated when Minimize to Tray is enabled)
         var trayMenu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
-        trayMenu.Items.Add("Open LIME Hub", null, (_, _) => RestoreFromTray());
+        trayMenu.Items.Add("Open LIME Harness", null, (_, _) => RestoreFromTray());
         trayMenu.Items.Add("Launch Local AI Stack (Strata + Chat + ComfyUI)", null, async (_, _) => await LaunchLocalAiStackAsync());
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Restart Strata Engine", null, async (_, _) => await ExecuteRestartOnlyAsync());
-        trayMenu.Items.Add("Restart DeepSeek Harness", null, async (_, _) => await LaunchOrRestartDshDesktopAsync());
+        trayMenu.Items.Add("Restart DeepSeek Harness", null, async (_, _) => await ReloadLimeChatAsync());
         trayMenu.Items.Add("Restart Headless ComfyUI", null, async (_, _) => await RestartHeadlessComfyUiWithUiAsync());
         trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add("Exit LIME Hub", null, (_, _) => { if (_trayIcon is not null) _trayIcon.Visible = false; Close(); });
+        trayMenu.Items.Add("Exit LIME Harness", null, (_, _) => { if (_trayIcon is not null) _trayIcon.Visible = false; Close(); });
 
         _trayIcon = new NotifyIcon
         {
             Icon = Icon,
-            Text = "LIME Hub — Local AI Model Environment",
+            Text = "LIME Harness — Local AI Model Environment",
             ContextMenuStrip = trayMenu,
             Visible = _prefs.MinimizeToTray,
         };
@@ -479,7 +479,7 @@ public sealed partial class MainForm : Form
             }
         };
 
-        AppendLog("LIME Hub v2.0 (Local AI Model Environment) initialized.");
+        AppendLog("LIME Harness initialized.");
         LayoutChrome();
         ApplyTheme();
         RefreshAllState(showToast: false, allowAutoSelect: true);
@@ -668,6 +668,18 @@ public sealed partial class MainForm : Form
         base.WndProc(ref m);
     }
 
+    private CommandPaletteDialog? _quickCommands;
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.K))
+        {
+            OpenCommandPalette();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.Control && e.KeyCode == Keys.K)
@@ -700,10 +712,11 @@ public sealed partial class MainForm : Form
 
     private void OpenCommandPalette()
     {
+        if (_quickCommands is { IsDisposed: false }) { _quickCommands.Activate(); return; }
         if (_isBusy) return;
         var entries = new List<CommandPaletteEntry>
         {
-            new("Open Embedded Chat (DeepSeek Harness)", "Chat with your loaded Strata model & all DSH plugins inside LIME Hub", "Navigate", VectorIconKind.MessageSquare, () => _mainTabs.SelectedIndex = 8),
+            new("Open Embedded Chat (DeepSeek Harness)", "Chat with your loaded Strata model & all DSH plugins inside LIME Harness", "Navigate", VectorIconKind.MessageSquare, () => _mainTabs.SelectedIndex = 8),
             new("Download or Start Strata Models", "Browse Strata catalog, download models, load/unload & global settings", "Navigate", VectorIconKind.Download, () => { _strataSubTabIndex = 4; _mainTabs.SelectedIndex = 4; }),
             new("Go to Setup", "Installers, Launch Stack, Doctor & Profile Share", "Navigate", VectorIconKind.Sparkles, () => _mainTabs.SelectedIndex = 0),
             new("Go to Plugins & Hub", "Manage Starter Pack, Update All & 7,900+ Hub plugins", "Navigate", VectorIconKind.Blocks, () => _mainTabs.SelectedIndex = 1),
@@ -716,20 +729,20 @@ public sealed partial class MainForm : Form
 
             new("Run 10s Local Speed Test", "Benchmark live Strata TTFT & decode tok/s on 127.0.0.1:47831", "Action", VectorIconKind.Zap, async () => { _mainTabs.SelectedIndex = 4; await RunStrataSpeedTestAsync(); }),
             new("Run Stack Doctor (Health Check)", "Check Strata API, bridge YAML, MCP runtimes & plugin compat", "Action", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 0; await RunDoctorCheckAsync(); }),
-            new("Launch Local AI Stack (Strata + Chat + ComfyUI)", "Starts headless Strata, embedded AI Chat & background ComfyUI right inside LIME Hub", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
+            new("Launch Local AI Stack (Strata + Chat + ComfyUI)", "Starts headless Strata, embedded AI Chat & background ComfyUI right inside LIME Harness", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
             new("Stage Lossless Fast Preset", "All lossless Strata speedups ON, zero routing approximation", "Preset", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyLosslessFastToActiveModelAsync(); }),
             new("Stage Auto-Optimize for Small Cards", "Tight 6–8 GB VRAM Strata preset for small GPUs", "Preset", VectorIconKind.Rocket, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); }),
             new("Stage Best for My PC Preset", $"Hardware-tuned Strata preset for {_hardware.PrimaryGpu.Name}", "Preset", VectorIconKind.Sparkles, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); }),
             new("Customize LIME Style UI Theme", "Change accent color, wordmark or logo on dsh-claude-style", "Theme", VectorIconKind.Blocks, () => OpenLimeThemeCustomizer()),
             new("Export Shareable Setup (.limeprofile.zip)", "Export plugins, scrubbed MCPs, Strata presets & skills for friends", "Share", VectorIconKind.Download, () => ExportProfileBundleWithUi()),
-            new("Toggle Dark / Light Theme", "Switch LIME Hub appearance", "UI", AppleTheme.Current.IsDark ? VectorIconKind.Sun : VectorIconKind.Moon, () =>
+            new("Toggle Dark / Light Theme", "Switch LIME Harness appearance", "UI", AppleTheme.Current.IsDark ? VectorIconKind.Sun : VectorIconKind.Moon, () =>
             {
                 AppleTheme.Toggle();
                 _prefs.PreferDarkTheme = AppleTheme.Current.IsDark;
                 UserPrefsService.Save(_prefs);
             }),
             new("Restart Headless Strata Engine", "Cleanly restart embedded Strata host", "Action", VectorIconKind.Refresh, async () => await ExecuteRestartOnlyAsync()),
-            new("Reload Embedded DeepSeek Harness", "Cleanly restart embedded DSH host & reload Chat tab", "Action", VectorIconKind.Refresh, async () => await LaunchOrRestartDshDesktopAsync()),
+            new("Reload Embedded DeepSeek Harness", "Cleanly restart embedded DSH host & reload Chat tab", "Action", VectorIconKind.Refresh, async () => await ReloadLimeChatAsync()),
             new("Restart Headless ComfyUI", "Cleanly restart background headless ComfyUI on 127.0.0.1:8000", "Action", VectorIconKind.Refresh, async () => await RestartHeadlessComfyUiWithUiAsync()),
         };
 
@@ -740,8 +753,23 @@ public sealed partial class MainForm : Form
             entries.Add(new($"MCP: {cap.Config.DisplayName}", cap.Config.SummaryLine(), "MCP", VectorIconKind.Server, () => { _mainTabs.SelectedIndex = 3; _mcpSubTabIndex = 0; RebuildActiveMainTab(); }));
         }
 
-        using var dlg = new CommandPaletteDialog(entries);
-        dlg.ShowDialog(this);
+        var dlg = _quickCommands = new CommandPaletteDialog(entries);
+        dlg.StartPosition = FormStartPosition.Manual;
+        var wa = Screen.FromControl(this).WorkingArea;
+        int x = Math.Clamp(Left + (Width - dlg.Width) / 2, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - dlg.Width - 8));
+        int y = Math.Clamp(Top + (Height - dlg.Height) / 2, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - dlg.Height - 8));
+        dlg.Location = new Point(x, y);
+        bool closing = false;
+        dlg.FormClosing += (_, _) => closing = true;
+        dlg.Deactivate += (_, _) =>
+        {
+            if (closing || dlg.IsDisposed || !dlg.Visible) return;
+            closing = true;
+            dlg.Close();
+        };
+        dlg.FormClosed += (_, _) => _quickCommands = null;
+        dlg.Show(this);
+        dlg.Activate();
     }
 
     private async Task PollLiveTelemetryAsync()
@@ -755,7 +783,7 @@ public sealed partial class MainForm : Form
             _liveTelemetry = snap;
 
             _appsSnap.StrataRunning = _strataHost.IsOwnedByLimeHub || snap.StrataApiOnline || _strataSnap.IsDesktopRunning;
-            _appsSnap.DshRunning = _dshHost.IsRunning || AppInstallerService.IsProcessRunning("DeepSeek Harness");
+            _appsSnap.DshRunning = _dshHost.IsRunning;
             _dshSnap.IsDshRunning = _appsSnap.DshRunning;
             _appsSnap.ComfyUiRunning = _comfyHost.IsRunning || snap.ComfyUiOnline || AppInstallerService.IsProcessRunning("ComfyUI");
 
@@ -1155,7 +1183,7 @@ public sealed partial class MainForm : Form
             summary,
             affectsStrata: realStrataDiskChange,
             affectsDsh: dshDiskChange,
-            confirmButtonText: "Apply & Restart"))
+            confirmButtonText: "Apply & Refresh"))
         {
             return;
         }
@@ -1255,10 +1283,10 @@ public sealed partial class MainForm : Form
             }
 
             // 4. Cleanly restart affected apps if currently running
-            if (realStrataDiskChange && AppInstallerService.IsProcessRunning("strata-desktop"))
+            if (realStrataDiskChange && _strataHost.IsOwnedByLimeHub)
             {
-                _statusBanner.ShowMessage("Restarting Strata Desktop to apply changes…", AppleBadgeTone.Blue);
-                var sr = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                _statusBanner.ShowMessage("Refreshing the local Strata engine to apply changes…", AppleBadgeTone.Blue);
+                var sr = await RestartOwnedStrataAsync();
                 AppendLog($"[Strata] {sr.Message}");
                 _strataNeedsRestart = !sr.Success;
                 if (sr.Success) results.Add("Strata restarted");
@@ -1268,13 +1296,13 @@ public sealed partial class MainForm : Form
                 _strataNeedsRestart = false;
             }
 
-            if (dshDiskChange && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+            if (dshDiskChange && (_dshHost.IsRunning || _chatStarting))
             {
-                _statusBanner.ShowMessage("Restarting DeepSeek Harness to load changes…", AppleBadgeTone.Blue);
-                var dr = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                _statusBanner.ShowMessage("Reloading embedded chat to load changes…", AppleBadgeTone.Blue);
+                var dr = await RefreshEmbeddedChatAfterApplyAsync();
                 AppendLog($"[DSH] {dr.Message}");
                 _dshNeedsRestart = !dr.Success;
-                if (dr.Success) results.Add("DSH restarted");
+                if (dr.Success) results.Add(dr.Message); else errors.Add(dr.Message);
             }
             else if (dshDiskChange)
             {
@@ -1463,14 +1491,15 @@ public sealed partial class MainForm : Form
             _prefs.PreferredDshProfile = profile;
             UserPrefsService.Save(_prefs);
 
-            if (changes.Count > 0 && AppInstallerService.IsProcessRunning("strata-desktop"))
+            if (changes.Count > 0 && _strataHost.IsOwnedByLimeHub)
             {
-                var restart = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                var restart = await RestartOwnedStrataAsync();
                 AppendLog($"[Strata] {restart.Message}");
                 _strataNeedsRestart = !restart.Success;
             }
 
             RefreshAllState(showToast: false, allowAutoSelect: false);
+            await RefreshEmbeddedChatAfterApplyAsync();
             _statusBanner.ShowMessage($"Switched to app profile '{profile}'.", AppleBadgeTone.Green);
         }
         finally
@@ -1516,9 +1545,9 @@ public sealed partial class MainForm : Form
         }
     }
 
-    // ==================== LIME HUB SELF-UPDATE ====================
+    // ==================== LIME HARNESS SELF-UPDATE ====================
     /// <summary>
-    /// Asks the GitHub releases API for the newest LIME Hub build and refreshes the
+    /// Asks the GitHub releases API for the newest LIME Harness build and refreshes the
     /// title-bar update button. Returns the release plus the check error, if any.
     /// </summary>
     private async Task<(LimeUpdateInfo? Info, string? Error)> FetchLimeReleaseAsync()
@@ -1555,7 +1584,7 @@ public sealed partial class MainForm : Form
         if (_limeUpdate is { } ready)
         {
             string when = _limeUpdateCheckedAt is { } t0 ? $" • checked {t0:HH:mm}" : "";
-            return $"GitHub: LIME Hub v{ready.Version} is ready to download{when}.";
+            return $"GitHub: LIME Harness v{ready.Version} is ready to download{when}.";
         }
         if (_limeUpdateError is not null)
             return $"GitHub check issue: {LimeUpdateErrorText(_limeUpdateError)}";
@@ -1570,7 +1599,7 @@ public sealed partial class MainForm : Form
     /// </summary>
     private async Task CheckForLimeUpdateAsync(bool silent, bool autoApplyIfFound = false)
     {
-        if (!NetworkGuard.AllowNetwork("LIME Hub update check", out string offlineReason))
+        if (!NetworkGuard.AllowNetwork("LIME Harness update check", out string offlineReason))
         {
             _limeUpdateCheckedAt = DateTime.Now;
             _limeUpdateError = offlineReason;
@@ -1580,7 +1609,7 @@ public sealed partial class MainForm : Form
 
         bool showBusy = !silent && !_isBusy;
         if (showBusy)
-            SetBusy(true, "Checking GitHub for LIME Hub releases…", indeterminate: true);
+            SetBusy(true, "Checking GitHub for LIME Harness releases…", indeterminate: true);
 
         var (info, error) = await FetchLimeReleaseAsync();
 
@@ -1597,14 +1626,14 @@ public sealed partial class MainForm : Form
         {
             if (!silent)
                 _statusBanner.ShowMessage(
-                    error is not null ? LimeUpdateErrorText(error) : $"LIME Hub v{AppUpdateService.CurrentVersion} is up to date.",
+                    error is not null ? LimeUpdateErrorText(error) : $"LIME Harness v{AppUpdateService.CurrentVersion} is up to date.",
                     error is not null ? AppleBadgeTone.Red : AppleBadgeTone.Blue);
             return;
         }
 
         if (!silent)
             _statusBanner.ShowMessage(
-                $"New LIME Hub release v{info.Version} found — click '⬆ v{info.Version}' in the title bar to download and auto-update.",
+                $"New LIME Harness release v{info.Version} found — click '⬆ v{info.Version}' in the title bar to download and auto-update.",
                 AppleBadgeTone.Green);
     }
 
@@ -1615,13 +1644,13 @@ public sealed partial class MainForm : Form
     private async Task RunLimeUpdateAsync()
     {
         if (_isBusy || _updatingSelf) return;
-        if (!NetworkGuard.AllowNetwork("LIME Hub auto-update", out string offlineReason))
+        if (!NetworkGuard.AllowNetwork("LIME Harness auto-update", out string offlineReason))
         {
             _statusBanner.ShowMessage(offlineReason, AppleBadgeTone.Orange);
             return;
         }
 
-        SetBusy(true, "Checking GitHub for LIME Hub releases…", indeterminate: true);
+        SetBusy(true, "Checking GitHub for LIME Harness releases…", indeterminate: true);
         var (info, error) = await FetchLimeReleaseAsync();
 
         if (info is null)
@@ -1629,7 +1658,7 @@ public sealed partial class MainForm : Form
             SetBusy(false);
             if (_mainTabs.SelectedIndex == 0) RebuildActiveMainTab();
             _statusBanner.ShowMessage(
-                error is not null ? LimeUpdateErrorText(error) : $"LIME Hub v{AppUpdateService.CurrentVersion} is up to date.",
+                error is not null ? LimeUpdateErrorText(error) : $"LIME Harness v{AppUpdateService.CurrentVersion} is up to date.",
                 error is not null ? AppleBadgeTone.Red : AppleBadgeTone.Blue);
             return;
         }
@@ -1640,7 +1669,7 @@ public sealed partial class MainForm : Form
     private async Task DownloadAndApplyLimeUpdateAsync(LimeUpdateInfo info)
     {
         if (_updatingSelf) return;
-        if (!NetworkGuard.AllowNetwork("LIME Hub auto-update", out string offlineReason))
+        if (!NetworkGuard.AllowNetwork("LIME Harness auto-update", out string offlineReason))
         {
             SetBusy(false);
             _statusBanner.ShowMessage(offlineReason, AppleBadgeTone.Orange);
@@ -1648,7 +1677,7 @@ public sealed partial class MainForm : Form
         }
 
         // The update button is the confirmation — no extra popup window.
-        SetBusy(true, $"Downloading LIME Hub v{info.Version} ({info.AssetName})…", progressPct: 1f);
+        SetBusy(true, $"Downloading LIME Harness v{info.Version} ({info.AssetName})…", progressPct: 1f);
         _updatingSelf = true;
         try
         {
@@ -1691,16 +1720,16 @@ public sealed partial class MainForm : Form
         {
             var bullets = new List<string>
             {
-                "Pauses all outbound internet requests from LIME Hub (no online Plugin/Skills/MCP Hub browsing or GitHub update checks).",
+                "Pauses all outbound internet requests from LIME Harness (no online Plugin/Skills/MCP Hub browsing or GitHub update checks).",
                 "Disables internet/Wi-Fi plugins in DeepSeek Harness (Plugin Hub, Phone Access / Pocket, Free Web Search).",
-                "Does not modify DeepSeek account login or authentication — only disables LIME Hub online features and network plugins.",
+                "Does not modify DeepSeek account login or authentication — only disables LIME Harness online features and network plugins.",
                 "If DeepSeek Harness is currently running, it will be restarted so disabled network plugins take effect.",
             };
             bool confirmed = ConfirmApplyAndRestart(
                 "Enable Offline Mode?",
                 bullets,
                 affectsStrata: false,
-                affectsDsh: AppInstallerService.IsProcessRunning("DeepSeek Harness"),
+                affectsDsh: _dshHost.IsRunning,
                 confirmButtonText: "Enable Offline Mode");
             if (!confirmed)
             {
@@ -1758,11 +1787,10 @@ public sealed partial class MainForm : Form
 
         RefreshAllState(showToast: false, allowAutoSelect: false);
 
-        if (disabled.Count > 0 && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+        if (disabled.Count > 0 && _dshHost.IsRunning)
         {
-            var restart = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+            var restart = await RefreshEmbeddedChatAfterApplyAsync();
             AppendLog($"[Offline] {restart.Message}");
-            _dshNeedsRestart = false;
         }
 
         return disabled.Count > 0
@@ -1992,7 +2020,7 @@ public sealed partial class MainForm : Form
     {
         _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware");
         if (_btnUpdate.Visible)
-            _toolTip.SetToolTip(_btnUpdate, "Download and auto-update to the latest LIME Hub GitHub release");
+            _toolTip.SetToolTip(_btnUpdate, "Download and auto-update to the latest LIME Harness GitHub release");
     }
 
     private bool IsEverythingGreen()
@@ -2292,14 +2320,14 @@ public sealed partial class MainForm : Form
                     await RunUltimateAutoSetupAsync();
                 break;
             case 1:
-                await LaunchOrRestartDshDesktopAsync();
+                await ReloadLimeChatAsync();
                 break;
             case 2:
                 OpenSkillEditorDialog(existing: null);
                 break;
             case 3:
                 if (_dshNeedsRestart && _dshSnap.IsDshInstalled)
-                    await LaunchOrRestartDshDesktopAsync();
+                    await ReloadLimeChatAsync();
                 else
                     OpenMcpEditorDialog(existing: null);
                 break;
@@ -2370,7 +2398,7 @@ public sealed partial class MainForm : Form
                 _statusBanner.ShowMessage("Guide • Strata, DeepSeek Harness, 100% Offline ComfyUI → Blender 3D Pipeline & Best Local Models", AppleBadgeTone.Green);
                 break;
             default:
-                _statusBanner.ShowMessage($"LIME Hub v{AppUpdateService.CurrentVersion} • synklein/LIME-Hub", AppleBadgeTone.Green);
+                _statusBanner.ShowMessage($"LIME Harness v{AppUpdateService.CurrentVersion} • synklein/LIME-Hub", AppleBadgeTone.Green);
                 break;
         }
     }
@@ -2537,7 +2565,7 @@ public sealed partial class MainForm : Form
         PollLiveStrataState();
 
         bool strataRunningNow = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || _strataSnap.IsDesktopRunning;
-        bool dshRunningNow = _dshHost.IsRunning || AppInstallerService.IsProcessRunning("DeepSeek Harness");
+        bool dshRunningNow = _dshHost.IsRunning;
         bool comfyRunningNow = _comfyHost.IsRunning || _liveTelemetry.ComfyUiOnline || AppInstallerService.IsProcessRunning("ComfyUI");
 
         bool changed = false;

@@ -22,7 +22,7 @@ public sealed class UserPreferences
     public bool OfflineMode { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool AutoStartStackOnLaunch { get; set; } = true;
-    public bool AutoStartComfyUi { get; set; } = true;
+    public bool AutoStartComfyUi { get; set; } = false;
     public Dictionary<string, AppProfileSettings> AppProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, McpServerConfig> SavedMcpServers { get; set; } = new(StringComparer.OrdinalIgnoreCase);

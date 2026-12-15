@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
-    Builds the unified all-in-one LIME Hub Windows x64 bundle containing:
-      - LIME Hub.exe (self-contained .NET 10 WinForms + WebView2)
+    Builds the unified all-in-one LIME Harness Windows x64 bundle containing:
+      - LIME Harness.exe (self-contained .NET 10 WinForms + WebView2)
       - runtimes\strata\  (headless Strata Node host, control, and runtime resources)
       - runtimes\dsh\     (headless DeepSeek Harness CLI & primary runtime; preserves all ~/.dsh plugins!)
       - THIRD_PARTY_NOTICES.md
@@ -13,8 +13,8 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$OutputDir = "dist\LIME-Hub-Unified-win-x64",
-    [string]$ZipPath = "dist\LIME-Hub-v4.2.0-Unified-win-x64.zip",
+    [string]$OutputDir = "dist\LIME-Harness-Unified-win-x64",
+    [string]$ZipPath = "dist\LIME-Harness-v4.2.1-Unified-win-x64.zip",
     [switch]$PreferLocalInstalls,
     [switch]$SkipZip
 )
@@ -38,7 +38,7 @@ try {
     if (Test-Path -LiteralPath $FullOut) { throw "Choose a new -OutputDir to avoid mixing old files into the bundle." }
     New-Item -ItemType Directory -Force -Path $FullOut, $StageTmp | Out-Null
 
-    Write-Host "[1/4] Publishing LIME Hub (.NET 10 self-contained win-x64)..." -ForegroundColor Green
+    Write-Host "[1/4] Publishing LIME Harness (.NET 10 self-contained win-x64)..." -ForegroundColor Green
     dotnet publish "LocalAIStarterPack\LocalAIStarterPack.csproj" `
         -c Release `
         -r win-x64 `
@@ -132,7 +132,7 @@ try {
     }
 
     Copy-Item -LiteralPath "docs\chat-studio.md","docs\START-HERE.txt" -Destination $FullOut
-    foreach ($file in @("LIME Hub.exe","runtimes\strata\node\node.exe","runtimes\strata\host\server\index.mjs",
+    foreach ($file in @("LIME Harness.exe","runtimes\strata\node\node.exe","runtimes\strata\host\server\index.mjs",
         "runtimes\dsh\DeepSeek Harness.exe","runtimes\dsh\resources\app.asar","runtimes\dsh\resources\runtime\cli\bin\dsh.cmd")) {
         if (-not (Test-Path -LiteralPath (Join-Path $FullOut $file) -PathType Leaf)) { throw "Incomplete bundle, missing $file" }
     }
@@ -140,10 +140,12 @@ try {
         Write-Host "[4/4] Packaging unified portable archive: $ZipPath" -ForegroundColor Green
         $FullZip = Join-Path $RepoRoot $ZipPath
         if (Test-Path -LiteralPath $FullZip) { throw "Choose a new -ZipPath to preserve the previous archive." }
+        $ZipParent = Split-Path -Parent $FullZip
+        if ($ZipParent) { New-Item -ItemType Directory -Force -Path $ZipParent | Out-Null }
         if ($SevenZip) {
             Push-Location -LiteralPath $FullOut
             try {
-                & $SevenZip a -tzip -mx=3 $FullZip "*" "-x!LIME Hub.pdb" "-x!Microsoft.Web.WebView2*.xml" | Out-Null
+                & $SevenZip a -tzip -mx=3 $FullZip "*" "-x!LIME Harness.pdb" "-x!Microsoft.Web.WebView2*.xml" | Out-Null
                 if ($LASTEXITCODE -ne 0) { throw "7-Zip packaging failed." }
             }
             finally { Pop-Location }
@@ -156,7 +158,7 @@ try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [IO.Compression.ZipFile]::OpenRead($FullZip)
         try {
-            foreach ($entry in @("LIME Hub.exe", "START-HERE.txt")) {
+            foreach ($entry in @("LIME Harness.exe", "START-HERE.txt")) {
                 if (-not $archive.GetEntry($entry)) { throw "Missing at ZIP root: $entry" }
             }
         }
@@ -170,8 +172,8 @@ try {
     }
 }
 finally {
-    if (Test-Path (Join-Path $RepoRoot "dist\_stage_tmp")) {
-        Remove-Item -Recurse -Force (Join-Path $RepoRoot "dist\_stage_tmp") -ErrorAction SilentlyContinue
+    if ($StageTmp -and (Test-Path -LiteralPath $StageTmp)) {
+        Remove-Item -LiteralPath $StageTmp -Recurse -Force -ErrorAction SilentlyContinue
     }
     Pop-Location
 }

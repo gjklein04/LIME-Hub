@@ -134,11 +134,11 @@ public sealed partial class MainForm
 
         _chatSwitchModelBtn = new AppleButton
         {
-            Text = "Switch Model ▾",
+            Text = "Models    ▾",
             Variant = AppleButtonVariant.Secondary,
-            CornerRadius = 8f,
-            FontSizePt = 8.1f,
-            Size = new Size(118, 28),
+            CornerRadius = 14f,
+            FontSizePt = 9.2f,
+            Size = new Size(106, 30),
         };
         _chatSwitchModelBtn.Click += (_, _) => ShowChatModelPickerMenu(_chatSwitchModelBtn);
         _chatTopBar.Controls.Add(_chatSwitchModelBtn);
@@ -569,12 +569,14 @@ public sealed partial class MainForm
                         changes within the original request. Verify and summarize the outcome,
                         evidence and remaining uncertainties.
                         """, saveToDshDir: true);
-                    help = result.Success ? "Reload Chat to discover the new skill.\n" + help : result.Message;
+                    if (result.Success) QueueChatRefresh();
+                    help = result.Success ? "Chat will refresh to discover the new skill.\n" + help : result.Message;
                 }
                 MessageBox.Show(this, help, "LIME Swarm");
             };
             menu.Items.Add(install);
 
+            menu.Items.Add("Check for Harness updates", null, async (_, _) => await CheckOrUpdateDshFromChatAsync());
             var manageModels = new ToolStripMenuItem("⚙ Manage Models");
             manageModels.Click += (_, _) =>
             {
@@ -785,6 +787,12 @@ public sealed partial class MainForm
                 using var script = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("ChatTools.js")!);
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script.ReadToEnd());
 
+                _chatWebView.KeyDown += (_, ke) =>
+                {
+                    if (ke.KeyData != (Keys.Control | Keys.K)) return;
+                    ke.Handled = ke.SuppressKeyPress = true;
+                    BeginInvoke(OpenCommandPalette);
+                };
                 _chatWebView.CoreWebView2.WebMessageReceived += ChatWebView_WebMessageReceived;
                 _chatWebView.CoreWebView2.NavigationCompleted += ChatWebView_NavigationCompleted;
                 _chatWebView.CoreWebView2.NewWindowRequested += (_, args) =>
@@ -850,6 +858,8 @@ public sealed partial class MainForm
             if (!doc.RootElement.TryGetProperty("type", out var typeProp)) return;
 
             string? msgType = typeProp.GetString();
+            if (msgType == "lime-quick-commands") { BeginInvoke(OpenCommandPalette); return; }
+            if (msgType == "lime-folder") { BeginInvoke(PickChatFolder); return; }
             if (msgType == "lime-media-setup" && doc.RootElement.TryGetProperty("mode", out var workflow))
             {
                 _ = SetupMediaAsync(workflow.GetString() ?? "");
@@ -956,15 +966,17 @@ public sealed partial class MainForm
             '#root [class$="_sidebarCol"] { grid-area:1 / 1; }',
             '#root [class$="_centerCol"] { grid-area:1 / 2 !important; min-width:0; width:100% !important; box-sizing:border-box; }',
             '#root [data-rightbar-col] { grid-area:1 / 3; }',
-            // Keep the native collapsed rail. When DSH expands it (including on
-            // wide screens), float the drawer over chat instead of resizing chat.
-            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_centerCol"] { grid-area:1 / 1 / 2 / 3 !important; margin-left:48px !important; width:calc(100% - 48px) !important; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"] { z-index:12; position:relative; min-width:48px; max-width:85vw; width:100%; box-sizing:border-box; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"]:not(:hover) { width:48px !important; overflow:hidden !important; background:var(--lime-surface) !important; }',
-            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:has(> [class*="_collapsed"])) > * { opacity:0; pointer-events:none; }',
-            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:has(> [class*="_collapsed"]))::after { content:"☰"; position:absolute; top:14px; left:15px; color:var(--lime-accent); font-size:18px; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"]:hover { width:min(286px,85vw) !important; background:var(--lime-surface) !important; box-shadow:5px 0 20px #0003; }',
-            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_handle"]:first-of-type { pointer-events:none; }',
+            // Reserve a 36px left rail and float the native drawer above chat at all widths (narrow, normal, fullscreen).
+            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) { position:relative !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_centerCol"] { grid-area:1 / 1 / 2 / 3 !important; margin-left:36px !important; width:calc(100% - 36px) !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_drawerMask"] { display:none !important; pointer-events:none !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_handle"]:first-of-type { display:none !important; pointer-events:none !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"][data-sidebar-drawer]:has(> [class$="_sidebarCol"]) > [data-shell-leading] { display:none !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"] { position:absolute !important; top:0 !important; bottom:0 !important; left:0 !important; right:auto !important; z-index:75 !important; width:min(286px,85vw) !important; max-width:none !important; min-width:0 !important; visibility:visible !important; opacity:1 !important; transform:none !important; animation:none !important; transition:none !important; background:var(--lime-surface) !important; border-right:1px solid var(--lime-border) !important; box-shadow:5px 0 20px #0004 !important; box-sizing:border-box !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"] > * { width:100% !important; max-width:100% !important; height:100% !important; opacity:1 !important; animation:none !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"]:not(:hover):not(:focus-within) { clip-path:inset(0 calc(100% - 36px) 0 0) !important; box-shadow:none !important; }',
+            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:focus-within)::after { content:"☰"; position:absolute; inset:0; padding:12px 0 0 9px; background:var(--lime-surface); color:var(--lime-accent); font-size:18px; z-index:2147483647; cursor:pointer; }',
+            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:focus-within) > * { visibility:hidden !important; pointer-events:none !important; }',
             'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) { display:grid !important; width:100% !important; grid-template-columns:0 minmax(0,1fr) 0 !important; }',
             'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) > :is([class$="_sidebarCol"],[class$="_rightbarCol"],[class$="_handle"]) { display:none !important; }',
             'html[data-lime-focus] #root [class$="_centerCol"] :is([class$="_mainPanel"],[class$="_scrollBody"],[class$="_composerSeat"],[class*="_composerStack"],[class$="_viewArea"],[class$="_column"]) { min-width:0 !important; width:100% !important; max-width:100% !important; box-sizing:border-box; }',
@@ -1138,7 +1150,7 @@ public sealed partial class MainForm
           function notifyReadyOnce() {
             if (readyPosted) return;
             readyPosted = true;
-            postToHost({ type: 'lime-ready', title: document.title || 'LIME Hub' });
+            postToHost({ type: 'lime-ready', title: document.title || 'LIME Harness' });
           }
 
           function startObservers() {
@@ -1163,6 +1175,41 @@ public sealed partial class MainForm
           }
         })();
         """;
+    }
+
+    private int _chatRefreshGeneration;
+
+    private async void QueueChatRefresh()
+    {
+        int generation = ++_chatRefreshGeneration;
+        do
+        {
+            await Task.Delay(650);
+            if (IsDisposed || Disposing || generation != _chatRefreshGeneration) return;
+        } while (_chatStarting || _isBusy);
+        await RefreshEmbeddedChatAfterApplyAsync();
+    }
+
+    private Task<OperationResult> RestartOwnedStrataAsync() =>
+        _strataHost.IsOwnedByLimeHub ? _strataHost.RestartAsync(AppendLog) :
+            Task.FromResult(new OperationResult(true, "Saved for the next local engine start."));
+
+    private async Task<OperationResult> RefreshEmbeddedChatAfterApplyAsync()
+    {
+        ++_chatRefreshGeneration;
+        if (_chatStarting)
+        {
+            QueueChatRefresh();
+            return new(true, "Chat refresh queued.");
+        }
+        if (!_dshHost.IsRunning && !_chatWebViewInitialized)
+            return new(true, "Changes will load when you open Chat.");
+        _dshNeedsRestart = true;
+        try { await RestartEmbeddedDshAndReloadChatAsync(); }
+        catch (Exception ex) { AppendLog($"[Chat] {ex.Message}"); }
+        return _dshNeedsRestart
+            ? new(false, "Changes saved. Embedded chat could not reload. Use Reload Chat to retry.")
+            : new(true, "Embedded chat refreshed.");
     }
 
     private async Task RestartEmbeddedDshAndReloadChatAsync()
@@ -1194,7 +1241,7 @@ public sealed partial class MainForm
                 _dshNeedsRestart = false;
                 if (_chatSplashPanel is not null) _chatSplashPanel.Visible = false;
                 if (_chatWebView is not null) _chatWebView.Visible = true;
-                ShowChatDefaultBanner();
+                if (_mainTabs.SelectedIndex == 8) ShowChatDefaultBanner();
             }
         }
         finally
@@ -1205,104 +1252,159 @@ public sealed partial class MainForm
         }
     }
 
+    private sealed record LocalModelRow(string Id, string Label, string Provider, bool Loaded, bool Selected);
+
     private void ShowChatModelPickerMenu(Control anchor)
     {
+        int width = Math.Min(400, Screen.FromControl(anchor).WorkingArea.Width - 36);
+        Point offset = ReferenceEquals(anchor, _chatModelBadge)
+            ? new Point(0, anchor.Height + 6)
+            : new Point(Math.Min(0, anchor.Width - width), anchor.Height + 6);
+
         ApplePopupHelper.ToggleMenu(anchor, () =>
         {
+            var p = AppleTheme.Current;
             var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
-            var (activeProvider, activeModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
-            bool isDeepSeekActive = !string.IsNullOrWhiteSpace(activeProvider) &&
-                                    activeProvider.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase);
-
-            // Section 1: Local Models (Strata — No Login Needed)
-            menu.Items.Add(new ToolStripMenuItem("● Local Models (Strata — No Login Needed)") { Enabled = false });
-
-            var readyModels = _strataNativeState?.Catalog.Where(c => c.IsReady).ToList() ?? [];
-
-            if (readyModels.Count > 0)
+            var (provider, model) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+            var active = _strataNativeState?.ActiveReadyInstance;
+            var rows = new List<LocalModelRow>();
+            foreach (var m in _strataNativeState?.Catalog.Where(x => x.IsInstalled && x.IsReady) ?? [])
             {
-                foreach (var entry in readyModels)
-                {
-                    var captured = entry;
-                    string prefix = entry.IsLoaded ? (activeProvider == "strata" ? "✓ " : "● ") : "   ";
-                    string suffix = entry.IsLoaded
-                        ? (activeProvider == "strata" ? " (Active)" : " (In VRAM — Switch to Local)")
-                        : "";
-                    var item = new ToolStripMenuItem($"{prefix}{entry.Label}{suffix}");
-                    item.Click += async (_, _) => await LoadStrataModelAndSyncChatAsync(captured.ModelId, captured.Label);
-                    menu.Items.Add(item);
-                }
+                bool loaded = m.IsLoaded && string.Equals(m.LoadedStatus, "ready", StringComparison.OrdinalIgnoreCase);
+                rows.Add(new(m.ModelId, m.Label, "Strata", loaded,
+                    loaded && string.Equals(provider, "strata", StringComparison.OrdinalIgnoreCase) &&
+                    (active?.Id == m.LoadedInstanceId || string.Equals(model, m.ModelId, StringComparison.OrdinalIgnoreCase))));
             }
-            else if (_strataSnap.Models.Count > 0)
+            if (rows.Count == 0)
+                foreach (var m in _strataSnap.Models.Where(x => !x.IsVirtualCatalogProfile && File.Exists(x.FilePath)))
+                    rows.Add(new(m.ModelName, m.DisplayName + " " + m.QuantTag, "Strata", m.IsCurrentlyLoaded,
+                        m.IsCurrentlyLoaded && string.Equals(provider, "strata", StringComparison.OrdinalIgnoreCase)));
+
+            var panel = new Panel { Size = new Size(width, 320), BackColor = p.CardBackground };
+            var headerLabel = new Label
             {
-                foreach (var m in _strataSnap.Models)
-                {
-                    var captured = m;
-                    string prefix = m.IsCurrentlyLoaded ? (activeProvider == "strata" ? "✓ " : "● ") : "   ";
-                    string suffix = m.IsCurrentlyLoaded
-                        ? (activeProvider == "strata" ? " (Active)" : " (In VRAM — Switch to Local)")
-                        : "";
-                    var item = new ToolStripMenuItem($"{prefix}{m.DisplayName} ({m.QuantTag}){suffix}");
-                    item.Click += async (_, _) => await LoadStrataModelAndSyncChatAsync(captured.ModelName, captured.DisplayName);
-                    menu.Items.Add(item);
-                }
-            }
-            else
-            {
-                var empty = new ToolStripMenuItem("   No installed local models yet — download one below") { Enabled = false };
-                menu.Items.Add(empty);
-            }
-
-            var unsloth = new ToolStripMenuItem("Unsloth");
-            foreach (var id in DshHostService.ReadUnslothModels(_prefs.PreferredDshProfile).Distinct())
-            {
-                var item = new ToolStripMenuItem(id == "lime-active-model" ? "Use loaded Unsloth model" : id)
-                {
-                    Checked = activeProvider == "unsloth" && activeModel == id
-                };
-                item.Click += async (_, _) => await SwitchChatProviderAsync("unsloth", id, $"Unsloth · {id}");
-                unsloth.DropDownItems.Add(item);
-            }
-            if (unsloth.HasDropDownItems) menu.Items.Add(unsloth);
-
-            // Section 2: DeepSeek Cloud (Optional) & DSH Engine Updates
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem("☁ DeepSeek Cloud (Optional)") { Enabled = false });
-
-            bool isDeepSeekChat = isDeepSeekActive &&
-                                  string.Equals(activeModel, "deepseek-chat", StringComparison.OrdinalIgnoreCase);
-            var dsChatItem = new ToolStripMenuItem(
-                (isDeepSeekChat ? "✓ " : "   ") + "Switch Chat to DeepSeek Cloud (deepseek-chat)");
-            dsChatItem.Click += async (_, _) =>
-                await SwitchChatProviderAsync("deepseek", "deepseek-chat", "DeepSeek Cloud (deepseek-chat)");
-            menu.Items.Add(dsChatItem);
-
-            bool isDeepSeekReasoner = isDeepSeekActive &&
-                                      string.Equals(activeModel, "deepseek-reasoner", StringComparison.OrdinalIgnoreCase);
-            var dsReasonerItem = new ToolStripMenuItem(
-                (isDeepSeekReasoner ? "✓ " : "   ") + "Switch Chat to DeepSeek Reasoner (deepseek-reasoner)");
-            dsReasonerItem.Click += async (_, _) =>
-                await SwitchChatProviderAsync("deepseek", "deepseek-reasoner", "DeepSeek Reasoner (deepseek-reasoner)");
-            menu.Items.Add(dsReasonerItem);
-
-            string updateLabel = IsDshUpdateAvailable()
-                ? $"⬆ Check for DeepSeek Harness Updates (v{_appsSnap.DshLatest!.Version} available)"
-                : "⬆ Check for DeepSeek Harness Updates";
-            var checkDshUpdateItem = new ToolStripMenuItem(updateLabel);
-            checkDshUpdateItem.Click += async (_, _) => await CheckOrUpdateDshFromChatAsync();
-            menu.Items.Add(checkDshUpdateItem);
-
-            menu.Items.Add(new ToolStripSeparator());
-            var openModels = new ToolStripMenuItem("⬇ Download or Manage Local Models…");
-            openModels.Click += (_, _) =>
-            {
-                _strataSubTabIndex = 4;
-                _mainTabs.SelectedIndex = 4;
+                Text = "INSTALLED LOCAL MODELS",
+                Bounds = new Rectangle(14, 10, width - 28, 16),
+                Font = AppleTheme.MakeFont(7.2f, FontStyle.Bold),
+                ForeColor = p.TextTertiary,
+                BackColor = Color.Transparent,
             };
-            menu.Items.Add(openModels);
+            var searchHost = new AppleRoundedInputPanel
+            {
+                Bounds = new Rectangle(12, 30, width - 24, 32),
+                CornerRadius = 9f,
+                FillColor = p.CanvasBackground,
+            };
+            var search = new TextBox
+            {
+                PlaceholderText = "Search installed models…",
+                Bounds = new Rectangle(10, 6, searchHost.Width - 20, 20),
+                Font = AppleTheme.MakeFont(8.8f),
+            };
+            searchHost.AttachTextBox(search);
 
+            const int listTop = 68;
+            var list = new ListBox
+            {
+                Bounds = new Rectangle(6, listTop, width - 12, 240),
+                BorderStyle = BorderStyle.None,
+                BackColor = p.CardBackground,
+                ForeColor = p.TextPrimary,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                IntegralHeight = false,
+                ItemHeight = 48,
+                DisplayMember = nameof(LocalModelRow.Label),
+            };
+            var empty = new Label
+            {
+                Bounds = list.Bounds,
+                ForeColor = p.TextSecondary,
+                Font = AppleTheme.MakeFont(8.4f),
+                TextAlign = ContentAlignment.MiddleCenter,
+            };
+            panel.Controls.AddRange([headerLabel, searchHost, list, empty]);
+            menu.Items.Add(new ToolStripControlHost(panel) { Padding = Padding.Empty, Margin = Padding.Empty, AutoSize = false, Size = panel.Size });
+            void Filter()
+            {
+                var prior = list.SelectedItem;
+                list.BeginUpdate();
+                list.Items.Clear();
+                foreach (var entry in rows.Where(x => (x.Label + " " + x.Provider).Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(x => x.Selected).ThenByDescending(x => x.Loaded).ThenBy(x => x.Label))
+                    list.Items.Add(entry);
+                if (list.Items.Count > 0) list.SelectedIndex = prior != null && list.Items.Contains(prior) ? list.Items.IndexOf(prior) : 0;
+                list.EndUpdate();
+                empty.Text = rows.Count == 0 ? "No installed local models. Open Models to download one." : "No matching installed models";
+                empty.Visible = list.Items.Count == 0;
+                list.Visible = list.Items.Count != 0;
+                if (list.Items.Count == 0) empty.BringToFront();
+                panel.Height = listTop + 8 + 48 * Math.Clamp(list.Items.Count, 1, 5);
+                list.Height = empty.Height = panel.Height - listTop - 8;
+                menu.Items[0].Height = panel.Height;
+                menu.PerformLayout();
+                menu.Invalidate();
+            }
+            list.DrawItem += (_, e) =>
+            {
+                if (e.Index < 0 || list.Items[e.Index] is not LocalModelRow item) return;
+                var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var b = e.Bounds;
+                using (var bg = new SolidBrush(p.CardBackground))
+                    g.FillRectangle(bg, b);
+                if (e.State.HasFlag(DrawItemState.Selected))
+                {
+                    var pill = new RectangleF(b.X + 4, b.Y + 2, b.Width - 8, b.Height - 4);
+                    using var path = AppleTheme.RoundedRect(pill, 9f);
+                    using var fill = new SolidBrush(AppleTheme.WithAlpha(p.AccentBlue, p.IsDark ? 42 : 24));
+                    g.FillPath(fill, path);
+                }
+                var dotColor = item.Selected ? p.Green : (item.Loaded ? p.AccentBlue : p.TextTertiary);
+                using (var dotBrush = new SolidBrush(dotColor))
+                    g.FillEllipse(dotBrush, b.X + 14, b.Y + 19, 8, 8);
+                var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+                using var titleFont = AppleTheme.MakeFont(9.0f, FontStyle.Bold);
+                using var subFont = AppleTheme.MakeFont(7.8f, FontStyle.Regular);
+                TextRenderer.DrawText(g, item.Label, titleFont, new Rectangle(b.X + 30, b.Y + 5, b.Width - 62, 20), p.TextPrimary, flags);
+                TextRenderer.DrawText(g, item.Provider + (item.Selected ? "  ·  Active" : item.Loaded ? "  ·  Loaded" : "  ·  Installed"),
+                    subFont, new Rectangle(b.X + 30, b.Y + 25, b.Width - 52, 18), item.Selected ? p.AccentBlue : p.TextSecondary, flags);
+                if (item.Selected)
+                {
+                    using var checkFont = AppleTheme.MakeFont(10.0f, FontStyle.Bold);
+                    TextRenderer.DrawText(g, "✓", checkFont, new Rectangle(b.Right - 30, b.Y, 24, b.Height), p.AccentBlue,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
+            };
+            async Task SelectModel()
+            {
+                if (list.SelectedItem is not LocalModelRow selected) return;
+                menu.Close();
+                if (selected.Selected) return;
+                if (selected.Provider == "Strata") await LoadStrataModelAndSyncChatAsync(selected.Id, selected.Label);
+                else await SwitchChatProviderAsync("unsloth", selected.Id, "Unsloth · " + selected.Label);
+            }
+            search.TextChanged += (_, _) => Filter();
+            list.MouseClick += async (_, e) => { if (e.Button == MouseButtons.Left && list.IndexFromPoint(e.Location) >= 0) await SelectModel(); };
+            search.KeyDown += (_, e) => { if (e.KeyCode == Keys.Down && list.Items.Count > 0) { e.SuppressKeyPress = true; list.Focus(); } };
+            foreach (Control input in new Control[] { search, list })
+                input.KeyDown += async (_, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await SelectModel(); }
+                    if (e.KeyCode == Keys.Escape) menu.Close();
+                };
+            Filter();
+            menu.Opened += async (_, _) =>
+            {
+                search.Focus();
+                var available = await DshHostService.GetInstalledUnslothModelsAsync(_prefs.PreferredDshProfile);
+                if (menu.IsDisposed || !menu.Visible || available.Length == 0) return;
+                rows.AddRange(available.Select(id => new LocalModelRow(id, id, "Unsloth", false,
+                    string.Equals(provider, "unsloth", StringComparison.OrdinalIgnoreCase) && string.Equals(model, id, StringComparison.OrdinalIgnoreCase))));
+                Filter();
+            };
             return menu;
-        });
+        }, offset);
     }
 
     private async Task SwitchChatProviderAsync(string provider, string modelId, string displayLabel)
@@ -1318,9 +1420,7 @@ public sealed partial class MainForm
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(
                 res.Success
-                    ? provider == "unsloth"
-                        ? $"Selected {displayLabel}. Make sure Unsloth is running."
-                        : $"Switched Chat to {displayLabel} — sign in or set your API key in Chat Settings if not already signed in."
+                    ? $"Selected {displayLabel}. Make sure Unsloth is running."
                     : res.Message,
                 res.Success ? AppleBadgeTone.Blue : AppleBadgeTone.Red);
         }

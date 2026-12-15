@@ -10,6 +10,10 @@ public sealed partial class MainForm
     private StrataNativeStateSnapshot? _strataNativeState;
     private bool _refreshingStrataNative;
     private bool _strataShowEngineSettings;
+    private bool _strataShowModelSettings;
+    private string? _strataSelectedSettingsModelId;
+    private StrataModelEngineSettings? _strataEditingEngineSettings;
+    private string? _strataEditingEngineSettingsModelId;
 
     private async Task RefreshStrataNativeStateAsync(bool forceRefresh = false)
     {
@@ -37,7 +41,7 @@ public sealed partial class MainForm
     /// <summary>
     /// Clean Strata Models Manager (Installed, Active & Catalog Downloads front-and-center)
     /// with Engine Settings & Storage neatly tucked inside a 1-click collapsible drawer.
-    /// Driven directly over loopback HTTP (/api/native/*) against LIME Hub's headless Strata App Host.
+    /// Driven directly over loopback HTTP (/api/native/*) against LIME Harness's headless Strata App Host.
     /// </summary>
     private void BuildStrataDownloadsAndRunSubTab(ScrollableContentPanel scroll)
     {
@@ -46,7 +50,9 @@ public sealed partial class MainForm
         var rt = BundledRuntimeService.ResolveStrataRuntime();
 
         int catalogCount = state?.Catalog.Count ?? 0;
+        var installedRealModels = _strataSnap.Models.Where(m => !m.IsVirtualCatalogProfile && File.Exists(m.FilePath)).ToList();
         int estH = 74 + (state?.ActiveJob is not null ? 76 : 0) + 28 + Math.Max(1, catalogCount) * 58 + 70
+            + (installedRealModels.Count > 0 ? 58 + (_strataShowModelSettings ? 710 : 0) : 0)
             + (_strataShowEngineSettings ? 280 : 0);
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
@@ -111,7 +117,7 @@ public sealed partial class MainForm
             };
             btnStartHost.Click += async (_, _) =>
             {
-                SetBusy(true, "Starting headless Strata host inside LIME Hub…", indeterminate: true);
+                SetBusy(true, "Starting headless Strata host inside LIME Harness…", indeterminate: true);
                 try
                 {
                     var res = await _strataHost.EnsureStartedAsync(AppendLog);
@@ -203,6 +209,10 @@ public sealed partial class MainForm
 
         if (!online)
         {
+            if (installedRealModels.Count > 0)
+            {
+                y = AppendPerModelEngineSettingsSection(scroll, installedRealModels, w, y);
+            }
             // Trigger one background check if the host may already be up
             if (!_refreshingStrataNative)
                 _ = RefreshStrataNativeStateAsync(forceRefresh: false);
@@ -300,7 +310,25 @@ public sealed partial class MainForm
                         await RefreshStrataNativeStateAsync(forceRefresh: true);
                     };
                     rowPanel.Controls.Add(btnUnload);
-                    btnRight = btnUnload.Left - 8;
+                    btnRight = btnUnload.Left - 6;
+
+                    var matchingCfg = FindStrataModelConfigForCatalogId(captured.ModelId);
+                    if (matchingCfg is not null)
+                    {
+                        var btnSettings = new AppleButton
+                        {
+                            Text = "⚙ Settings",
+                            Variant = AppleButtonVariant.Subtle,
+                            CornerRadius = 7.5f,
+                            FontSizePt = 7.8f,
+                            Size = new Size(80, 28),
+                            Location = new Point(btnRight - 80, 15),
+                            Enabled = !_isBusy,
+                        };
+                        btnSettings.Click += (_, _) => OpenModelSettingsForConfig(matchingCfg);
+                        rowPanel.Controls.Add(btnSettings);
+                        btnRight = btnSettings.Left - 8;
+                    }
                 }
                 else if (captured.IsReady)
                 {
@@ -321,6 +349,24 @@ public sealed partial class MainForm
                     };
                     rowPanel.Controls.Add(btnLoad);
                     btnRight = btnLoad.Left - 6;
+
+                    var matchingCfg = FindStrataModelConfigForCatalogId(captured.ModelId);
+                    if (matchingCfg is not null)
+                    {
+                        var btnSettings = new AppleButton
+                        {
+                            Text = "⚙ Settings",
+                            Variant = AppleButtonVariant.Subtle,
+                            CornerRadius = 7.5f,
+                            FontSizePt = 7.8f,
+                            Size = new Size(80, 28),
+                            Location = new Point(btnRight - 80, 15),
+                            Enabled = !_isBusy,
+                        };
+                        btnSettings.Click += (_, _) => OpenModelSettingsForConfig(matchingCfg);
+                        rowPanel.Controls.Add(btnSettings);
+                        btnRight = btnSettings.Left - 6;
+                    }
 
                     var btnRemove = new AppleButton
                     {
@@ -406,6 +452,12 @@ public sealed partial class MainForm
             y = listCard.Bottom + 14;
         }
 
+        // 3.5 Collapsible Drawer: Per-Model Engine Settings (Context Length, KV, VRAM, Thinking)
+        if (installedRealModels.Count > 0)
+        {
+            y = AppendPerModelEngineSettingsSection(scroll, installedRealModels, w, y);
+        }
+
         // 4. Collapsible Drawer: Engine Settings & Storage (Collapsed by default)
         string srcLabel = string.IsNullOrWhiteSpace(state?.DownloadSource) ? "Auto" : state!.DownloadSource!;
         string ramLabel = state?.RamReserveGib is double ramGb ? $"{ramGb:0.#} GiB" : "Auto";
@@ -441,7 +493,7 @@ public sealed partial class MainForm
                 Location = new Point(4, 4),
                 Size = new Size(w - 8, 48),
                 Title = "Auto-load last used model on Strata startup",
-                Subtitle = "Automatically reloads your previous model into VRAM when LIME Hub starts",
+                Subtitle = "Automatically reloads your previous model into VRAM when LIME Harness starts",
                 BadgeText = state?.AutoLoadEnabled == true ? "ON" : "OFF",
                 BadgeTone = state?.AutoLoadEnabled == true ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
                 Enabled = !_isBusy,
@@ -612,6 +664,527 @@ public sealed partial class MainForm
             settingsCard.Controls.Add(engineRow);
 
             scroll.Controls.Add(settingsCard);
+        }
+    }
+
+    private void OpenModelSettingsForConfig(StrataModelConfig cfg)
+    {
+        _strataSelectedSettingsModelId = cfg.ModelName;
+        _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(cfg);
+        _strataEditingEngineSettingsModelId = cfg.ModelName;
+        _strataShowModelSettings = true;
+        if (_mainTabs.SelectedIndex != 4)
+            _mainTabs.SelectedIndex = 4;
+        if (_strataSubTabIndex != 4)
+        {
+            _strataSubTabIndex = 4;
+            RebuildActiveMainTab();
+        }
+        else
+        {
+            RebuildStrataSubTabContent(preserveScroll: false);
+        }
+    }
+
+    private StrataModelConfig? FindStrataModelConfigForCatalogId(string? catalogModelId)
+    {
+        if (string.IsNullOrWhiteSpace(catalogModelId)) return null;
+        string needle = catalogModelId.Trim();
+        var reals = _strataSnap.Models.Where(m => !m.IsVirtualCatalogProfile && File.Exists(m.FilePath)).ToList();
+        if (reals.Count == 0) return null;
+
+        static string ConfigStem(StrataModelConfig m)
+        {
+            string stem = Path.GetFileNameWithoutExtension(m.FileName);
+            return stem.StartsWith("strata-", StringComparison.OrdinalIgnoreCase) ? stem[7..] : stem;
+        }
+
+        static string Norm(string s) => s.Replace("-", "").Replace("_", "").Replace(".", "").ToLowerInvariant();
+
+        return reals.FirstOrDefault(m => m.ModelName.Equals(needle, StringComparison.OrdinalIgnoreCase))
+            ?? reals.FirstOrDefault(m => ConfigStem(m).Equals(needle, StringComparison.OrdinalIgnoreCase))
+            ?? reals.FirstOrDefault(m => m.ModelName.EndsWith("-" + needle, StringComparison.OrdinalIgnoreCase)
+                                      || m.ModelName.EndsWith("_" + needle, StringComparison.OrdinalIgnoreCase))
+            ?? reals.FirstOrDefault(m => Norm(m.ModelName) == Norm(needle) || Norm(ConfigStem(m)) == Norm(needle));
+    }
+
+    private string? FindLoadedCatalogModelIdForConfig(StrataModelConfig cfg)
+    {
+        if (_strataNativeState is null) return null;
+        string stem = Path.GetFileNameWithoutExtension(cfg.FileName);
+        if (stem.StartsWith("strata-", StringComparison.OrdinalIgnoreCase)) stem = stem[7..];
+
+        bool Matches(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) return false;
+            string c = candidate.Trim();
+            return c.Equals(cfg.ModelName, StringComparison.OrdinalIgnoreCase)
+                || c.Equals(stem, StringComparison.OrdinalIgnoreCase)
+                || cfg.ModelName.EndsWith("-" + c, StringComparison.OrdinalIgnoreCase)
+                || cfg.ModelName.EndsWith("_" + c, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var inst = _strataNativeState.Instances.FirstOrDefault(i =>
+            !i.Status.Equals("error", StringComparison.OrdinalIgnoreCase) &&
+            (Matches(i.Model) || Matches(i.ApiModelId)));
+        if (inst is not null && !string.IsNullOrWhiteSpace(inst.Model))
+            return inst.Model;
+
+        var cat = _strataNativeState.Catalog.FirstOrDefault(c => c.IsLoaded && Matches(c.ModelId));
+        return cat?.ModelId;
+    }
+
+    private StrataModelConfig ResolveModelSettingsTarget(List<StrataModelConfig> installedRealModels)
+    {
+        if (!string.IsNullOrWhiteSpace(_strataSelectedSettingsModelId))
+        {
+            var picked = installedRealModels.FirstOrDefault(m =>
+                m.ModelName.Equals(_strataSelectedSettingsModelId, StringComparison.OrdinalIgnoreCase));
+            if (picked is not null) return picked;
+        }
+
+        if (_strataNativeState?.ActiveReadyInstance is { } activeInst)
+        {
+            var activeCfg = FindStrataModelConfigForCatalogId(activeInst.Model)
+                ?? FindStrataModelConfigForCatalogId(activeInst.ApiModelId);
+            if (activeCfg is not null) return activeCfg;
+        }
+
+        if (_activeModel is { IsVirtualCatalogProfile: false } activeModel && File.Exists(activeModel.FilePath))
+            return activeModel;
+
+        return installedRealModels.FirstOrDefault(m => m.IsCurrentlyLoaded) ?? installedRealModels[0];
+    }
+
+    private static string FormatStrataTokensShort(string? val)
+    {
+        if (string.IsNullOrWhiteSpace(val)) return "Auto";
+        if (int.TryParse(val.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) && n > 0)
+            return n % 1024 == 0 ? $"{n / 1024}K" : $"{n:N0}";
+        return val.Trim();
+    }
+
+    private static string BuildCompactModelSettingsSummary(StrataModelConfig model, StrataModelEngineSettings s)
+    {
+        var parts = new List<string>
+        {
+            $"{model.DisplayName}",
+            $"Context: {FormatStrataTokensShort(s.MaxContext)}",
+            $"KV: {(string.IsNullOrWhiteSpace(s.KvQuant) ? "Auto" : s.KvQuant)}" +
+                (string.IsNullOrWhiteSpace(s.KvResident) ? "" : $" ({FormatStrataTokensShort(s.KvResident)} res)"),
+            $"VRAM Reserve: {(string.IsNullOrWhiteSpace(s.VramReserveMib) ? "Auto" : s.VramReserveMib + " MiB")}",
+        };
+        if (!string.IsNullOrWhiteSpace(s.Thinking))
+            parts.Add($"Thinking: {s.Thinking}");
+        else if (!string.IsNullOrWhiteSpace(s.Effort))
+            parts.Add($"Effort: {s.Effort}");
+        return string.Join("  •  ", parts);
+    }
+
+    private static (string Value, string Display)[] WithCustomOption(
+        (string Value, string Display)[] presets,
+        string? currentValue,
+        Func<string, string> formatCustom)
+    {
+        string cur = (currentValue ?? "").Trim();
+        if (string.IsNullOrEmpty(cur) || presets.Any(o => o.Value.Equals(cur, StringComparison.OrdinalIgnoreCase)))
+            return presets;
+        return [.. presets, (cur, formatCustom(cur))];
+    }
+
+    private int AppendPerModelEngineSettingsSection(
+        ScrollableContentPanel scroll,
+        List<StrataModelConfig> installedRealModels,
+        int w,
+        int y)
+    {
+        var targetModel = ResolveModelSettingsTarget(installedRealModels);
+        _strataSelectedSettingsModelId = targetModel.ModelName;
+
+        if (_strataEditingEngineSettings is null ||
+            !string.Equals(_strataEditingEngineSettingsModelId, targetModel.ModelName, StringComparison.OrdinalIgnoreCase))
+        {
+            _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(targetModel);
+            _strataEditingEngineSettingsModelId = targetModel.ModelName;
+        }
+
+        var draft = _strataEditingEngineSettings;
+        string summary = BuildCompactModelSettingsSummary(targetModel, draft);
+
+        var toggle = CreateCollapsibleSectionToggle(
+            "Model Settings (Context Length, KV, VRAM, Thinking)",
+            summary,
+            _strataShowModelSettings,
+            w,
+            () =>
+            {
+                _strataShowModelSettings = !_strataShowModelSettings;
+                RebuildStrataSubTabContent(preserveScroll: true);
+            });
+        toggle.Location = new Point(0, y);
+        scroll.Controls.Add(toggle);
+        y = toggle.Bottom + 10;
+
+        if (!_strataShowModelSettings)
+            return y;
+
+        const int rowH = 46;
+        const int footerH = 56;
+        int totalRows = 13; // Model picker + 12 settings rows
+        var card = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, totalRows * rowH + footerH + 6),
+            DrawRowDividers = true,
+            DividerLeftInset = 16,
+        };
+
+        int ry = 3;
+
+        void AddOptionRow(
+            string title,
+            string subtitle,
+            string labelPrefix,
+            string selectedValue,
+            (string Value, string Display)[] options,
+            Action<string> onSelected,
+            bool highlightTitle = false)
+        {
+            var row = new Panel
+            {
+                Location = new Point(0, ry),
+                Size = new Size(w, rowH),
+                BackColor = Color.Transparent,
+            };
+            var pill = new AppleOptionPill
+            {
+                LabelPrefix = labelPrefix,
+                SelectedValue = selectedValue,
+                Options = options,
+                Enabled = !_isBusy,
+            };
+            pill.Location = new Point(w - pill.Width - 16, (rowH - pill.Height) / 2);
+            pill.ValueSelected += (_, val) =>
+            {
+                onSelected(val);
+                RebuildStrataSubTabContent(preserveScroll: true);
+            };
+            row.Controls.Add(pill);
+            row.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                var p = AppleTheme.Current;
+                int maxW = Math.Max(140, pill.Left - 24);
+                using var tf = AppleTheme.MakeFont(8.8f, FontStyle.Bold);
+                using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
+                TextRenderer.DrawText(g, title, tf, new Rectangle(16, 5, maxW, 18), highlightTitle ? p.AccentBlue : p.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, subtitle, sf, new Rectangle(16, 24, maxW, 16), p.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            card.Controls.Add(row);
+            ry += rowH;
+        }
+
+        // Row 1: Target Installed Model Picker
+        var modelOptions = installedRealModels
+            .Select(m => (m.ModelName, string.IsNullOrWhiteSpace(m.QuantTag) ? m.DisplayName : $"{m.DisplayName} ({m.QuantTag})"))
+            .ToArray();
+        AddOptionRow(
+            "Target Model",
+            $"Edits {targetModel.FileName} (preserves all pack, loop & control-vector flags)",
+            "Model",
+            targetModel.ModelName,
+            modelOptions,
+            val =>
+            {
+                var next = installedRealModels.FirstOrDefault(m => m.ModelName.Equals(val, StringComparison.OrdinalIgnoreCase));
+                if (next is not null)
+                {
+                    _strataSelectedSettingsModelId = next.ModelName;
+                    _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(next);
+                    _strataEditingEngineSettingsModelId = next.ModelName;
+                }
+            });
+
+        // Row 2: Context Length (prominent top setting!)
+        var ctxOptions = WithCustomOption(
+            [
+                ("", "Auto"),
+                ("8192", "8192 (8K)"),
+                ("16384", "16384 (16K)"),
+                ("32768", "32768 (32K)"),
+                ("65536", "65536 (64K)"),
+                ("131072", "131072 (128K)"),
+                ("262144", "262144 (256K)"),
+            ],
+            draft.MaxContext,
+            v => $"{v} ({FormatStrataTokensShort(v)})");
+        AddOptionRow(
+            "Context Length (--max-context)",
+            "Maximum conversation token window — also syncs to embedded LIME Chat",
+            "Context",
+            draft.MaxContext,
+            ctxOptions,
+            val => draft.MaxContext = val,
+            highlightTitle: true);
+
+        // Row 3: KV Quantization
+        AddOptionRow(
+            "KV Cache Quantization (--kv)",
+            "Lower precision saves VRAM for longer context windows (int8 recommended)",
+            "KV",
+            draft.KvQuant,
+            [("", "Auto"), ("int8", "int8"), ("fp16", "fp16"), ("q4", "q4")],
+            val => draft.KvQuant = val);
+
+        // Row 4: Resident KV
+        var kvResOptions = WithCustomOption(
+            [
+                ("", "Auto"),
+                ("8192", "8192 (8K)"),
+                ("16384", "16384 (16K)"),
+                ("32768", "32768 (32K)"),
+                ("65536", "65536 (64K)"),
+                ("131072", "131072 (128K)"),
+            ],
+            draft.KvResident,
+            v => $"{v} ({FormatStrataTokensShort(v)})");
+        AddOptionRow(
+            "Resident KV Window (--kv-resident)",
+            "Tokens of KV cache kept hot in GPU VRAM before paging to system RAM",
+            "Resident",
+            draft.KvResident,
+            kvResOptions,
+            val => draft.KvResident = val);
+
+        // Row 5: VRAM Reserve
+        var vramOptions = WithCustomOption(
+            [
+                ("", "Auto"),
+                ("256", "256 MiB"),
+                ("512", "512 MiB"),
+                ("768", "768 MiB"),
+                ("1024", "1024 MiB"),
+                ("2048", "2048 MiB"),
+                ("4096", "4096 MiB"),
+            ],
+            draft.VramReserveMib,
+            v => $"{v} MiB");
+        AddOptionRow(
+            "VRAM Reserve (--vram-reserve-mib)",
+            "GPU memory headroom kept free for display, WebView2 & other apps",
+            "Reserve",
+            draft.VramReserveMib,
+            vramOptions,
+            val => draft.VramReserveMib = val);
+
+        // Row 6: Resource Profile
+        AddOptionRow(
+            "Resource Profile",
+            "Controls how aggressively Strata allocates GPU/RAM buffers for this model",
+            "Profile",
+            string.IsNullOrWhiteSpace(draft.ResourceProfile) ? "auto" : draft.ResourceProfile,
+            [("auto", "Auto"), ("performance", "Performance"), ("balanced", "Balanced"), ("conservative", "Conservative")],
+            val => draft.ResourceProfile = val);
+
+        // Row 7: Prefill Chunk
+        var prefillOptions = WithCustomOption(
+            [("", "Auto"), ("1024", "1024"), ("2048", "2048"), ("4096", "4096"), ("8192", "8192")],
+            draft.PrefillChunk,
+            v => v);
+        AddOptionRow(
+            "Prefill Chunk (--prefill)",
+            "Prompt ingestion batch size — larger chunks speed up long prompts",
+            "Prefill",
+            draft.PrefillChunk,
+            prefillOptions,
+            val => draft.PrefillChunk = val);
+
+        // Row 8: CPU Pool Workers
+        var workerOptions = WithCustomOption(
+            [("", "Auto"), ("4", "4"), ("8", "8"), ("12", "12"), ("14", "14"), ("16", "16"), ("24", "24"), ("32", "32")],
+            draft.PoolWorkers,
+            v => v);
+        AddOptionRow(
+            "CPU Pool Workers (--pool-workers)",
+            "Worker threads for RAM-offloaded MoE experts & CPU compute",
+            "Workers",
+            draft.PoolWorkers,
+            workerOptions,
+            val => draft.PoolWorkers = val);
+
+        // Row 9: Thinking Mode
+        AddOptionRow(
+            "Thinking Mode",
+            "Enable or disable chain-of-thought reasoning traces by default",
+            "Thinking",
+            draft.Thinking,
+            [("", "Auto"), ("on", "On"), ("off", "Off")],
+            val => draft.Thinking = val);
+
+        // Row 10: Reasoning Effort
+        AddOptionRow(
+            "Reasoning Effort",
+            "Default depth of thinking budget for reasoning-capable models",
+            "Effort",
+            draft.Effort,
+            [("", "Auto"), ("off", "Off"), ("low", "Low"), ("medium", "Medium"), ("high", "High")],
+            val => draft.Effort = val);
+
+        // Row 11: Speculative Drafting
+        AddOptionRow(
+            "Speculative Drafting",
+            "Multi-token prediction / draft head backend for faster decode throughput",
+            "Drafting",
+            draft.Drafting,
+            [("", "Auto"), ("off", "Off"), ("mtp", "MTP"), ("dflash2", "DFlash2")],
+            val => draft.Drafting = val);
+
+        // Row 12: Speculative Tokens
+        var specOptions = WithCustomOption(
+            [("", "Auto"), ("2", "2"), ("3", "3"), ("4", "4")],
+            draft.SpecTokens,
+            v => v);
+        AddOptionRow(
+            "Speculative Tokens (--spec)",
+            "Number of lookahead tokens verified per forward pass when drafting",
+            "Spec",
+            draft.SpecTokens,
+            specOptions,
+            val => draft.SpecTokens = val);
+
+        // Row 13: Vision Sidecar
+        AddOptionRow(
+            "Vision Sidecar",
+            draft.SupportsVisionConfig
+                ? "Image understanding sidecar placement (CPU saves VRAM, GPU is faster)"
+                : "Optional vision sidecar override for vision-capable Strata models",
+            "Vision",
+            draft.VisionMode,
+            [("", "Auto"), ("cpu", "On — CPU"), ("gpu", "On — GPU"), ("off", "Off")],
+            val => draft.VisionMode = val);
+
+        // Footer row: Save & Reload Model + Reset Auto
+        var footer = new Panel
+        {
+            Location = new Point(0, ry),
+            Size = new Size(w, footerH),
+            BackColor = Color.Transparent,
+        };
+
+        var btnSave = new AppleButton
+        {
+            Text = "Save & Reload Model",
+            Variant = AppleButtonVariant.Primary,
+            CornerRadius = 8f,
+            FontSizePt = 8.2f,
+            Size = new Size(156, 30),
+            Location = new Point(w - 172, 13),
+            Enabled = !_isBusy,
+        };
+        btnSave.Click += async (_, _) => await SaveModelEngineSettingsAndReloadAsync(targetModel, draft.Clone());
+        footer.Controls.Add(btnSave);
+
+        var btnResetAuto = new AppleButton
+        {
+            Text = "Reset Auto",
+            Variant = AppleButtonVariant.Subtle,
+            CornerRadius = 8f,
+            FontSizePt = 8.0f,
+            Size = new Size(92, 30),
+            Location = new Point(btnSave.Left - 100, 13),
+            Enabled = !_isBusy,
+        };
+        btnResetAuto.Click += (_, _) =>
+        {
+            _strataEditingEngineSettings = new StrataModelEngineSettings { SupportsVisionConfig = draft.SupportsVisionConfig };
+            RebuildStrataSubTabContent(preserveScroll: true);
+        };
+        footer.Controls.Add(btnResetAuto);
+
+        footer.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var p = AppleTheme.Current;
+            int maxW = Math.Max(120, btnResetAuto.Left - 24);
+            using var sf = AppleTheme.MakeFont(7.6f, FontStyle.Regular);
+            TextRenderer.DrawText(g, "Saves with .bak backup and reloads headlessly if active in Strata.", sf,
+                new Rectangle(16, 0, maxW, footerH), p.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        card.Controls.Add(footer);
+
+        scroll.Controls.Add(card);
+        return card.Bottom + 14;
+    }
+
+    private async Task SaveModelEngineSettingsAndReloadAsync(StrataModelConfig targetModel, StrataModelEngineSettings draft)
+    {
+        if (_isBusy) return;
+        SetBusy(true, $"Saving engine settings for {targetModel.DisplayName}…", indeterminate: true);
+        try
+        {
+            var saveRes = _strataService.SaveModelEngineSettings(targetModel, draft);
+            AppendLog($"[Strata Settings] {saveRes.Message}");
+            if (!saveRes.Success)
+            {
+                _statusBanner.ShowMessage(saveRes.Message, AppleBadgeTone.Red);
+                return;
+            }
+
+            bool syncedCtx = false;
+            if (!string.IsNullOrWhiteSpace(draft.MaxContext) &&
+                int.TryParse(draft.MaxContext.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int ctxVal) &&
+                ctxVal > 0)
+            {
+                syncedCtx = AppInstallerService.SyncStrataContextWindowToDsh(
+                    _prefs.PreferredDshProfile,
+                    targetModel.ModelName,
+                    ctxVal,
+                    AppendLog);
+            }
+
+            _strataSnap = _strataService.ScanEnvironment();
+            var refreshedCfg = _strataSnap.Models.FirstOrDefault(m =>
+                !m.IsVirtualCatalogProfile && m.ModelName.Equals(targetModel.ModelName, StringComparison.OrdinalIgnoreCase))
+                ?? targetModel;
+            _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(refreshedCfg);
+            _strataEditingEngineSettingsModelId = refreshedCfg.ModelName;
+
+            string? loadedModelId = FindLoadedCatalogModelIdForConfig(refreshedCfg);
+            if (!string.IsNullOrWhiteSpace(loadedModelId) && (_strataHost.IsOwnedByLimeHub || _strataNativeState?.HostReachable == true))
+            {
+                _statusBanner.ShowMessage($"Reloading {refreshedCfg.DisplayName} headlessly with new settings…", AppleBadgeTone.Blue);
+                var loadRes = await _strataHost.LoadModelAsync(loadedModelId, unloadOthersFirst: true);
+                AppendLog($"[Strata Settings] Reload {loadedModelId}: {loadRes.Message}");
+                _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+                UpdateChatActiveModelHeader();
+
+                string ctxNote = syncedCtx ? $" · Chat context synced ({FormatStrataTokensShort(draft.MaxContext)})" : "";
+                _statusBanner.ShowMessage(
+                    loadRes.Success
+                        ? $"Saved {refreshedCfg.DisplayName} settings & reloaded model{ctxNote}."
+                        : $"Saved {refreshedCfg.DisplayName} settings, but reload reported: {loadRes.Message}",
+                    loadRes.Success ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+            }
+            else
+            {
+                string ctxNote = syncedCtx ? $" · Chat context synced ({FormatStrataTokensShort(draft.MaxContext)})" : "";
+                _statusBanner.ShowMessage(
+                    $"Saved {refreshedCfg.DisplayName} engine settings{ctxNote}. Start the model to apply.",
+                    AppleBadgeTone.Green);
+            }
+
+            RefreshAllState(showToast: false, allowAutoSelect: false);
+        }
+        finally
+        {
+            SetBusy(false);
+            if (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4)
+                RebuildStrataSubTabContent(preserveScroll: true);
         }
     }
 }

@@ -13,8 +13,8 @@ namespace LocalAIStarterPack.Services;
 /// <summary>
 /// Supervises DeepSeek Harness headlessly via a synced web-compatible runtime profile
 /// (`dsh --profile lime-embedded --no-open --host 127.0.0.1 --port <port>`)
-/// so LIME Hub embeds the complete DeepSeek Harness UI + all installed Cordis plugins, skills, and MCP servers
-/// directly inside LIME Hub's Chat tab (WebView2) with zero separate Electron window.
+/// so LIME Harness embeds the complete DeepSeek Harness UI + all installed Cordis plugins, skills, and MCP servers
+/// directly inside LIME Harness's Chat tab (WebView2) with zero separate Electron window.
 /// </summary>
 public sealed class DshHostService : IDisposable
 {
@@ -295,7 +295,7 @@ public sealed class DshHostService : IDisposable
             }
 
             onLog?.Invoke($"[DSH Host] Embedded DeepSeek Harness ready at {RedactToken(CurrentUrl)}");
-            return new OperationResult(true, "Embedded DeepSeek Harness is ready inside LIME Hub.");
+            return new OperationResult(true, "Embedded DeepSeek Harness is ready inside LIME Harness.");
         }
         catch (Exception ex)
         {
@@ -457,7 +457,11 @@ public sealed class DshHostService : IDisposable
         }
     }
 
-    public static IEnumerable<string> ReadUnslothModels(string profile)
+    private static readonly System.Net.Http.HttpClient ModelCatalogClient = new(
+        new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+        { Timeout = TimeSpan.FromSeconds(2), MaxResponseContentBufferSize = 1024 * 1024 };
+
+    public static async Task<string[]> GetInstalledUnslothModelsAsync(string profile)
     {
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dsh", "profiles");
         var files = new[] { profile, ResolveRuntimeProfileName(profile) }
@@ -469,26 +473,67 @@ public sealed class DshHostService : IDisposable
             try { lines = File.ReadAllLines(file); }
             catch (IOException) { continue; }
             catch (UnauthorizedAccessException) { continue; }
-            bool inProvider = false, inModels = false;
+            int providerIndent = -1;
+            int modelsIndent = -1;
+            Uri? endpoint = null;
+            var configured = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in lines)
             {
                 string value = line.Trim();
                 if (value.Length == 0 || value.StartsWith('#')) continue;
                 int indent = line.Length - line.TrimStart().Length;
-                if (indent <= 6)
+                if (providerIndent >= 0 && indent <= providerIndent)
                 {
-                    inProvider = indent == 6 && value == "unsloth:";
-                    inModels = false;
+                    providerIndent = -1;
+                    modelsIndent = -1;
                 }
-                else if (inProvider && indent == 8) inModels = value == "models:";
-                else if (inModels && indent == 10 && value.StartsWith("- id:"))
+                if (providerIndent < 0)
                 {
-                    var id = value[5..].Split(" #")[0].Trim().Trim('"', '\'');
-                    if (Regex.IsMatch(id, @"^[\w./:+-]+$")) yield return id;
+                    if (value.Equals("unsloth:", StringComparison.OrdinalIgnoreCase))
+                        providerIndent = indent;
+                    continue;
+                }
+                if (modelsIndent >= 0 && indent <= modelsIndent && !value.StartsWith("- ", StringComparison.Ordinal))
+                    modelsIndent = -1;
+                if (modelsIndent < 0)
+                {
+                    if (value.Equals("models:", StringComparison.OrdinalIgnoreCase))
+                        modelsIndent = indent;
+                    else if (value.StartsWith("baseURL:", StringComparison.OrdinalIgnoreCase))
+                        Uri.TryCreate(value[8..].Trim().Trim('"', '\'').TrimEnd('/') + "/models", UriKind.Absolute, out endpoint);
+                }
+                else if (value.StartsWith("- id:", StringComparison.OrdinalIgnoreCase) || value.StartsWith("id:", StringComparison.OrdinalIgnoreCase))
+                {
+                    int colon = value.IndexOf(':');
+                    var id = value[(colon + 1)..].Split(" #")[0].Trim().Trim('"', '\'');
+                    if (id != "lime-active-model" && Regex.IsMatch(id, @"^[\w./:+-]+$")) configured.Add(id);
                 }
             }
-            yield break;
+            if (endpoint == null || !endpoint.IsLoopback || endpoint.Scheme is not ("http" or "https") ||
+                endpoint.UserInfo.Length != 0 || configured.Count == 0) break;
+            try
+            {
+                using var data = System.Text.Json.JsonDocument.Parse(await ModelCatalogClient.GetStringAsync(endpoint));
+                if (!data.RootElement.TryGetProperty("data", out var list) || list.ValueKind != JsonValueKind.Array)
+                    break;
+                var found = new List<string>();
+                foreach (var item in list.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object &&
+                        item.TryGetProperty("id", out var idProp) &&
+                        idProp.ValueKind == JsonValueKind.String &&
+                        idProp.GetString() is { } id &&
+                        configured.Contains(id))
+                    {
+                        found.Add(id);
+                    }
+                }
+                return found.Distinct(StringComparer.Ordinal).ToArray();
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException
+                or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { break; }
         }
+        return [];
     }
 
     private static bool TryReadAgentDefaultModelFromFile(string patchPath, out string provider, out string model)
@@ -669,7 +714,7 @@ public sealed class DshHostService : IDisposable
         else if (!File.Exists(dstCordis))
             File.WriteAllText(dstCordis, "[]\n", new UTF8Encoding(false));
 
-        // 2. Smart two-way cordis.patch.yml sync so Web UI edits persist AND LIME Hub edits always win when newer
+        // 2. Smart two-way cordis.patch.yml sync so Web UI edits persist AND LIME Harness edits always win when newer
         SyncCordisPatch(sourceDir, runtimeDir);
 
         // 3. Copy pnpm-workspace.yaml & any local relative hook/plugin scripts (e.g. fastsh-guard.mjs)

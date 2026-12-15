@@ -7,7 +7,7 @@ using LocalAIStarterPack.Theme;
 namespace LocalAIStarterPack.Controls;
 
 /// <summary>
-/// Responsive left sidebar navigation shown automatically when LIME Hub is widened (&gt;= 1060px) or maximized.
+/// Responsive left sidebar navigation shown automatically when LIME Harness is widened (&gt;= 1060px) or maximized.
 /// Displays crisp SVG vector icons, active LIME highlight pill, live Strata/DSH health dots, and pending-changes badge.
 /// </summary>
 public sealed class WideSidebarNavControl : Control
@@ -647,7 +647,7 @@ public sealed class NewDshProfileDialog : Form
 
         Controls.Add(new Label
         {
-            Text = "Create LIME Hub App Profile",
+            Text = "Create LIME Harness App Profile",
             Location = new Point(20, 16),
             Size = new Size(380, 24),
             Font = AppleTheme.MakeFont(10.8f, FontStyle.Bold),

@@ -82,14 +82,14 @@ public sealed partial class MainForm
         y = AddGuideStepCard(scroll, w, y, "STRATA SETUP STEPS",
         [
             ("1. Install Strata Desktop",
-                "Go to Setup and click Auto-Setup All (or Auto-Install next to Strata Desktop). LIME Hub silently installs Strata and wires the local API bridge into DeepSeek Harness."),
+                "Go to Setup and click Auto-Setup All (or Auto-Install next to Strata Desktop). LIME Harness silently installs Strata and wires the local API bridge into DeepSeek Harness."),
             ("2. Download a Model That Fits Your GPU VRAM",
                 "Open Strata Desktop → Models and download a quant sized for your card:\n" +
                 "• 8 GB VRAM (e.g. RTX 5060 / 4060): Qwen4-35B-A3B Compact (.strata), Inkling-2-Mini SQ-10, or Qwen3.8 Q2_0 / IQ2_XS.\n" +
                 "• 12–16 GB VRAM: Qwen4-35B-A3B Q3 / Compact or Qwen3.8-Flash-Next.\n" +
                 "• 24 GB+ VRAM (e.g. RTX 3090 / 4090 / 5090): Qwen4-35B-A3B UD-Q4_K_XL or Qwen3.8-Flash-Next IQ3_S."),
             ("3. Run Hardware Auto-Optimization",
-                "Back in LIME Hub → Setup, click Auto-Optimize for This PC (or Auto-Optimize for Small Cards on 8–12 GB GPUs) and click Sync Models. LIME Hub tunes --vram-reserve-mib, --pool-workers, --kv int8, --kv-resident, --ple-io ram, and GPU vision automatically."),
+                "Back in LIME Harness → Setup, click Auto-Optimize for This PC (or Auto-Optimize for Small Cards on 8–12 GB GPUs) and click Sync Models. LIME Harness tunes --vram-reserve-mib, --pool-workers, --kv int8, --kv-resident, --ple-io ram, and GPU vision automatically."),
             ("4. Pick a Speed Preset in Strata Tweaks",
                 "• Lossless Fast: 100% exact model routing + free lossless speedups (best quality-to-speed default).\n" +
                 "• Best for My PC: Full hardware-matched profile for your detected GPU/CPU/RAM.\n" +
@@ -112,7 +112,7 @@ public sealed partial class MainForm
         y = AddGuideBanner(
             scroll, w, y,
             "DeepSeek Harness (DSH) is your agentic coding, file editing, MCP & 3D orchestration workspace.",
-            "LIME Hub connects DSH directly to your local Strata models, manages plugins/skills/MCPs, and protects against breaking host updates.",
+            "LIME Harness connects DSH directly to your local Strata models, manages plugins/skills/MCPs, and protects against breaking host updates.",
             AppleTheme.Current.InfoBlue);
 
         y = AddGuideStepCard(scroll, w, y, "DEEPSEEK HARNESS SETUP & POWER WORKFLOW",
@@ -160,13 +160,13 @@ public sealed partial class MainForm
                 "• Apply smooth shading / weighted normals and clean/decimate dense AI triangles to game-ready polycounts (5k–20k tris),\n" +
                 "• Tweak PBR materials (Roughness, Metallic, normal strength) and export clean .glb / .fbx."),
             ("Step 3: Drop Straight into Godot, Unity, Unreal, or Roblox",
-                "Use LIME Hub's Game Engine MCP servers so Qwen4-35B places your cleaned, textured .glb straight into your scene and writes the gameplay scripts."),
+                "Use LIME Harness's Game Engine MCP servers so Qwen4-35B places your cleaned, textured .glb straight into your scene and writes the gameplay scripts."),
         ]);
 
-        y = AddGuideStepCard(scroll, w, y, "ONE-CLICK LIME HUB SETUP (ZERO MANUAL COMFYUI WIRING NEEDED!)",
+        y = AddGuideStepCard(scroll, w, y, "ONE-CLICK LIME HARNESS SETUP (ZERO MANUAL COMFYUI WIRING NEEDED!)",
         [
             ("1. Click 'Setup 3D Pack' (Below or on Setup Tab)",
-                "LIME Hub automatically handles everything in 1 click:\n" +
+                "LIME Harness automatically handles everything in 1 click:\n" +
                 "• Installs ComfyUI Desktop (if missing),\n" +
                 "• Downloads the 100% free, zero-login offline Text-to-3D models (Hunyuan3D 2.1 + FLUX.1 [schnell] FP8) straight into ComfyUI's checkpoints folder (skipping any file you already have),\n" +
                 "• Installs & enables the autonomous dsh-comfyui-bridge v2.0 plugin in DeepSeek Harness."),

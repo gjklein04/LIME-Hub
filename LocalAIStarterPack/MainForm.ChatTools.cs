@@ -7,6 +7,25 @@ namespace LocalAIStarterPack;
 
 public sealed partial class MainForm
 {
+    private void PickChatFolder()
+    {
+        string? path = null;
+        try
+        {
+            using var picker = new FolderBrowserDialog
+            {
+                Description = "Select or create a project folder",
+                UseDescriptionForTitle = true,
+                ShowNewFolderButton = true
+            };
+            if (picker.ShowDialog(this) == DialogResult.OK)
+                path = picker.SelectedPath;
+        }
+        finally
+        {
+            if (!IsDisposed) SendMedia(new { type = "lime-folder-result", path });
+        }
+    }
     private Panel? _workflowPanel;
     private WebView2? _workflowView;
     private bool _openingWorkflow, _readingQueue;
@@ -242,6 +261,12 @@ public sealed partial class MainForm
                 _workflowPanel = panel;
                 _workflowView = view;
                 await view.EnsureCoreWebView2Async(_chatWebView?.CoreWebView2?.Environment);
+                view.KeyDown += (_, e) =>
+                {
+                    if (e.KeyData != (Keys.Control | Keys.K)) return;
+                    e.Handled = e.SuppressKeyPress = true;
+                    BeginInvoke(OpenCommandPalette);
+                };
                 view.CoreWebView2.NavigationStarting += (_, e) =>
                 {
                     if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) ||

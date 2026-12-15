@@ -939,10 +939,10 @@ public sealed class ApplyRestartWarningDialog : Form
         // Prominent amber restart warning banner
         string targets = (affectsStrata, affectsDsh) switch
         {
-            (true, true) => "Strata Desktop and DeepSeek Harness",
-            (true, false) => "Strata Desktop",
-            (false, true) => "DeepSeek Harness",
-            _ => "Strata Desktop / DeepSeek Harness",
+            (true, true) => "the embedded engine and chat",
+            (true, false) => "the embedded Strata engine",
+            (false, true) => "embedded chat",
+            _ => "affected embedded services",
         };
 
         var warnBanner = new Panel { Location = new Point(18, y), Size = new Size(w, 64), BackColor = Color.Transparent };

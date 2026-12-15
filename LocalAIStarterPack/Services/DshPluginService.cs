@@ -184,7 +184,7 @@ public sealed class DshPluginService
             "Speed", DshPluginKind.DshBundle, "dsh-context-", "0.92.0", "0.92.0"),
 
         new("lime-strata-sync", "dsh-lime-strata-sync", "LIME Strata Auto-Model Sync",
-            "Automatically keeps DeepSeek Harness pointed at whichever model is currently loaded in LIME Hub's embedded Strata engine (+ /strata command)",
+            "Automatically keeps DeepSeek Harness pointed at whichever model is currently loaded in LIME Harness's embedded Strata engine (+ /strata command)",
             "Core Bridge", DshPluginKind.DshBundle, "dsh-lime-strata-sync-", "1.0.0", "1.0.0", LocalArchiveOnly: true, PreferLocalArchive: true),
 
         new("comfyui-bridge", "dsh-comfyui-bridge", "DSH ComfyUI Bridge (Local Image & 3D AI)",
@@ -569,12 +569,7 @@ public sealed class DshPluginService
         EnsureProfileInitialized(snap, onLog);
 
         // Close DeepSeek Harness cleanly if modifying desktop profile
-        if (snap.ActiveProfile.Equals("desktop", StringComparison.OrdinalIgnoreCase) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
-        {
-            onLog?.Invoke("[DSH] Closing DeepSeek Harness Desktop cleanly before modifying desktop profile...");
-            AppInstallerService.CloseProcessesQuietly("DeepSeek Harness");
-            await Task.Delay(500, ct);
-        }
+        // The form refreshes only the embedded DSH host after a successful change.
 
         var def = item.StarterDef;
         string? installSpec = null;
@@ -647,12 +642,7 @@ public sealed class DshPluginService
 
         EnsureProfileInitialized(snap, onLog);
 
-        if (snap.ActiveProfile.Equals("desktop", StringComparison.OrdinalIgnoreCase) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
-        {
-            onLog?.Invoke("[DSH] Closing DeepSeek Harness Desktop cleanly before updating plugin...");
-            AppInstallerService.CloseProcessesQuietly("DeepSeek Harness");
-            await Task.Delay(500, ct);
-        }
+        // The form refreshes only the embedded DSH host after a successful change.
 
         string spec;
         if (item.PackageName.Equals("dsh-claude-style", StringComparison.OrdinalIgnoreCase)
@@ -704,12 +694,7 @@ public sealed class DshPluginService
 
         EnsureProfileInitialized(snap, onLog);
 
-        if (snap.ActiveProfile.Equals("desktop", StringComparison.OrdinalIgnoreCase) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
-        {
-            onLog?.Invoke("[DSH] Closing DeepSeek Harness Desktop before injecting custom plugin...");
-            AppInstallerService.CloseProcessesQuietly("DeepSeek Harness");
-            await Task.Delay(500, ct);
-        }
+        // The form refreshes only the embedded DSH host after a successful change.
 
         string finalSpec = raw;
         string? detectedPkgName = null;
@@ -881,12 +866,7 @@ public sealed class DshPluginService
 
         EnsureProfileInitialized(snap, onLog);
 
-        if (snap.ActiveProfile.Equals("desktop", StringComparison.OrdinalIgnoreCase) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
-        {
-            onLog?.Invoke("[Plugin Hub] Closing DeepSeek Harness Desktop before installing Hub plugin...");
-            AppInstallerService.CloseProcessesQuietly("DeepSeek Harness");
-            await Task.Delay(500, ct);
-        }
+        // The form refreshes only the embedded DSH host after a successful change.
 
         string spec = entry.InstallSpec;
         onLog?.Invoke($"[Plugin Hub] Installing {entry.Name} ({spec}) into '{snap.ActiveProfile}'...");
@@ -1231,12 +1211,7 @@ public sealed class DshPluginService
         if (!snap.IsDshInstalled || string.IsNullOrEmpty(snap.DshCliPath))
             return new OperationResult(false, "DeepSeek Harness Desktop CLI not found.");
 
-        if (snap.ActiveProfile.Equals("desktop", StringComparison.OrdinalIgnoreCase) && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
-        {
-            onLog?.Invoke("[DSH] Closing DeepSeek Harness Desktop before removing plugin...");
-            AppInstallerService.CloseProcessesQuietly("DeepSeek Harness");
-            await Task.Delay(500, ct);
-        }
+        // The form refreshes only the embedded DSH host after a successful change.
 
         var res = await RunDshPluginCommandAsync(snap, ["remove", item.PackageName], onLog, ct);
         if (res.Success)

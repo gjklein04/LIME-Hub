@@ -1,10 +1,10 @@
-name: Build & Publish LIME Hub Release
+name: Build & Publish LIME Harness Release
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.2.0) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.2.1) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -32,11 +32,29 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Build Windows Web Installer (Setup.exe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.1" }
+          New-Item -ItemType Directory -Force -Path "dist\out" | Out-Null
+          $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /warnaserror /target:winexe /optimize+ `
+            /win32icon:LocalAIStarterPack\Assets\LimeHub.ico `
+            /r:System.Net.Http.dll `
+            /r:System.IO.Compression.dll `
+            /r:System.IO.Compression.FileSystem.dll `
+            /r:System.Web.Extensions.dll `
+            "/out:$setupExe" `
+            installer\Setup.cs
+          if ($LASTEXITCODE -ne 0) { throw "Setup.exe compilation failed with exit code $LASTEXITCODE" }
+
       - name: Build Portable & Lite win-x64 binaries
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.1" }
           New-Item -ItemType Directory -Force -Path "dist\portable", "dist\lite", "dist\out" | Out-Null
 
           dotnet publish "LocalAIStarterPack\LocalAIStarterPack.csproj" `
@@ -53,55 +71,69 @@ jobs:
 
           $stagePortable = "dist\portable_zip_stage"
           New-Item -ItemType Directory -Force -Path $stagePortable | Out-Null
-          Copy-Item "dist\portable\LIME Hub.exe" $stagePortable -Force
+          Copy-Item "dist\portable\LIME Harness.exe" $stagePortable -Force
           if (Test-Path "LICENSE") { Copy-Item "LICENSE" $stagePortable -Force }
           if (Test-Path "THIRD_PARTY_NOTICES.md") { Copy-Item "THIRD_PARTY_NOTICES.md" $stagePortable -Force }
 
-          $portableExe = "dist\out\LIME-Hub-$tag-Portable.exe"
-          $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
-          $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
+          $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
+          $portableExe = "dist\out\LIME-Harness-$tag-Portable.exe"
+          $portableZip = "dist\out\LIME-Harness-$tag-win-x64-Portable.zip"
+          $liteExe = "dist\out\LIME-Harness-$tag-Lite.exe"
 
-          Copy-Item "dist\portable\LIME Hub.exe" $portableExe -Force
+          Copy-Item "dist\portable\LIME Harness.exe" $portableExe -Force
           Compress-Archive -Path "$stagePortable\*" -DestinationPath $portableZip -Force
-          Copy-Item "dist\lite\LIME Hub.exe" $liteExe -Force
+          Copy-Item "dist\lite\LIME Harness.exe" $liteExe -Force
 
+          $setupHash = (Get-FileHash -Algorithm SHA256 $setupExe).Hash.ToLower()
           $pExeHash = (Get-FileHash -Algorithm SHA256 $portableExe).Hash.ToLower()
           $pHash = (Get-FileHash -Algorithm SHA256 $portableZip).Hash.ToLower()
           $lHash = (Get-FileHash -Algorithm SHA256 $liteExe).Hash.ToLower()
+          $setupLen = (Get-Item $setupExe).Length
+          $setupSize = if ($setupLen -ge 1MB) { "{0:N1} MB" -f ($setupLen / 1MB) } else { "{0:N0} KB" -f ([Math]::Ceiling($setupLen / 1KB)) }
           $pExeSize = "{0:N1} MB" -f ((Get-Item $portableExe).Length / 1MB)
           $pSize = "{0:N1} MB" -f ((Get-Item $portableZip).Length / 1MB)
           $lSize = "{0:N1} MB" -f ((Get-Item $liteExe).Length / 1MB)
 
           $notes = @'
-          ## LIME Hub __TAG__
+          ## LIME Harness __TAG__
 
-          **New computer?** Choose the Unified win-x64 ZIP. Extract the whole folder and read START-HERE.txt. It includes .NET, Strata and DSH. WebView2, compatible hardware, chat models and optional ComfyUI setup are required for their respective features.
+          **Recommended (1-click install):** Download and run **`LIME-Harness-__TAG__-Setup.exe`**. The lightweight Windows web installer downloads and SHA-256 verifies the latest release from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, creates Start Menu & Desktop shortcuts, and launches LIME Harness Setup.
 
-          - Chat follows a ready Strata model at startup and respects manual provider switches.
-          - The DSH sidebar opens on hover. Swarm adds a two-worker review plan and displays available turn activity.
-          - ComfyUI supports editing existing images, resizing, rotation, mirroring, slideshows, Wan video presets and an embedded workflow editor.
-          - Check & install offers optional model downloads. Models, user data and accounts are excluded from the archive.
+          **Offline / manual install?** Choose the Unified win-x64 ZIP (`LIME-Harness-__TAG__-Unified-win-x64.zip`). Extract the whole folder and read `START-HERE.txt`. It includes .NET, Strata, and DeepSeek Harness. WebView2, compatible hardware, chat models, and optional ComfyUI setup are required for their respective features.
+
+          ### Highlights in __TAG__
+          - **Rebranded to LIME Harness**: Unified `LIME Harness` naming and executable (`LIME Harness.exe`) across the app, installer, and bundles while preserving existing user settings and update compatibility.
+          - **1-Click GitHub Web Installer (`Setup.exe`)**: Lightweight native Windows installer with SHA-256 verification, Unified/Portable release support, and automatic shortcut creation.
+          - **Modern Installed-Only Model Picker**: Sleek top-bar Chat model switcher showing installed local models only (no clutter or cloud nags).
+          - **Per-Model Strata Engine Settings**: Configure Context Length (Auto, 8K–256K), KV Cache quantization, Resident KV, VRAM Reserve, Resource Profile, Prefill Chunk, CPU Workers, Thinking/Reasoning Effort, Drafting, Spec Tokens, and Vision directly in the Models & Speed tabs with automatic DSH context-window sync and headless reload.
+          - **Fixed Embedded Chat Sidebar Layout**: Resolved inner sidebar clipping/overlap across normal, narrow, and fullscreen window sizes.
+          - **`/swarm` & `/comfyui` Slash Commands**: Launch the Swarm and optional ComfyUI drawers directly from Chat; ComfyUI remains fully optional.
+          - **Quick Command (`Ctrl+K`) Polish**: Works reliably even when focus is inside the embedded WebView2 chat and dismisses cleanly when clicking outside.
+          - **DSH Session & Project Folder Fixes**: Creating/opening sessions and selecting project folders work cleanly inside the embedded DeepSeek Harness view.
+          - **Zero Stray Desktop Windows on Apply**: Applying plugins, MCP servers, Strata tweaks, or settings refreshes the embedded runtimes cleanly without spawning standalone Strata or DeepSeek Harness windows.
 
           ### Downloads & SHA-256 Checksums
           | Asset | Size | SHA-256 | Recommended For |
           |---|---:|---|---|
-          | `LIME-Hub-__TAG__-Portable.exe` | __PEXESIZE__ | `__PEXEHASH__` | Standalone single-file EXE — no .NET 10 runtime needed |
-          | `LIME-Hub-__TAG__-Lite.exe` | __LSIZE__ | `__LHASH__` | Lite single-file EXE — requires .NET 10 Desktop Runtime |
-          | `LIME-Hub-__TAG__-win-x64-Portable.zip` | __PSIZE__ | `__PHASH__` | Portable ZIP with LICENSE & THIRD_PARTY_NOTICES.md |
+          | `LIME-Harness-__TAG__-Setup.exe` | __SETUPSIZE__ | `__SETUPHASH__` | **Recommended** — 1-click Windows Installer (downloads & verifies the latest release from GitHub, installs and runs setup) |
+          | `LIME-Harness-__TAG__-Portable.exe` | __PEXESIZE__ | `__PEXEHASH__` | Standalone single-file EXE — no .NET 10 runtime needed |
+          | `LIME-Harness-__TAG__-Lite.exe` | __LSIZE__ | `__LHASH__` | Lite single-file EXE — requires .NET 10 Desktop Runtime |
+          | `LIME-Harness-__TAG__-win-x64-Portable.zip` | __PSIZE__ | `__PHASH__` | Portable ZIP with LICENSE & THIRD_PARTY_NOTICES.md |
 
-          > **Third-Party Disclaimer**: LIME Hub does not own, author, or verify third-party plugins, skills, or MCP servers. Install external community packages at your own risk. Third-party open-source attributions for Strata and DeepSeek Harness are included in `THIRD_PARTY_NOTICES.md`.
+          > **Third-Party Disclaimer**: LIME Harness does not own, author, or verify third-party plugins, skills, or MCP servers. Install external community packages at your own risk. Third-party open-source attributions for Strata and DeepSeek Harness are included in `THIRD_PARTY_NOTICES.md`.
           '@
-          $notes = $notes.Replace("__TAG__", $tag).Replace("__PEXESIZE__", $pExeSize).Replace("__PEXEHASH__", $pExeHash).Replace("__PSIZE__", $pSize).Replace("__PHASH__", $pHash).Replace("__LSIZE__", $lSize).Replace("__LHASH__", $lHash)
+          $notes = $notes.Replace("__TAG__", $tag).Replace("__SETUPSIZE__", $setupSize).Replace("__SETUPHASH__", $setupHash).Replace("__PEXESIZE__", $pExeSize).Replace("__PEXEHASH__", $pExeHash).Replace("__PSIZE__", $pSize).Replace("__PHASH__", $pHash).Replace("__LSIZE__", $lSize).Replace("__LHASH__", $lHash)
           Set-Content -Path "dist\out\release_notes.md" -Value $notes -Encoding UTF8
 
       - name: Upload Portable & Lite Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: LIME-Hub-Release-win-x64
+          name: LIME-Harness-Release-win-x64
           path: |
-            dist/out/LIME-Hub-*-Portable.exe
-            dist/out/LIME-Hub-*-Lite.exe
-            dist/out/LIME-Hub-*-win-x64-Portable.zip
+            dist/out/LIME-Harness-*-Setup.exe
+            dist/out/LIME-Harness-*-Portable.exe
+            dist/out/LIME-Harness-*-Lite.exe
+            dist/out/LIME-Harness-*-win-x64-Portable.zip
           retention-days: 14
 
       - name: Publish GitHub Release
@@ -112,21 +144,22 @@ jobs:
         run: |
           $ErrorActionPreference = "Continue"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
-          $portableExe = "dist\out\LIME-Hub-$tag-Portable.exe"
-          $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
-          $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
-          $title = "LIME Hub $tag — Chat Studio, Swarm and Guided Media Setup"
+          $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
+          $portableExe = "dist\out\LIME-Harness-$tag-Portable.exe"
+          $portableZip = "dist\out\LIME-Harness-$tag-win-x64-Portable.zip"
+          $liteExe = "dist\out\LIME-Harness-$tag-Lite.exe"
+          $title = "LIME Harness $tag — Web Installer, Modern Model Picker, Sidebar & Apply Fixes"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
           $ErrorActionPreference = "Stop"
           if ($exists) {
-            gh release upload $tag $portableExe $portableZip $liteExe --clobber
+            gh release upload $tag $setupExe $portableExe $portableZip $liteExe --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
             gh release edit $tag --title $title --notes-file "dist\out\release_notes.md"
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } else {
-            gh release create $tag $portableExe $portableZip $liteExe --title $title --notes-file "dist\out\release_notes.md" --latest
+            gh release create $tag $setupExe $portableExe $portableZip $liteExe --title $title --notes-file "dist\out\release_notes.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
 
@@ -143,18 +176,18 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Build Unified LIME Hub + Strata + DeepSeek Harness Bundle
+      - name: Build Unified LIME Harness + Strata + DeepSeek Harness Bundle
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.0" }
-          .\scripts\bundle-unified.ps1 -ZipPath "dist\LIME-Hub-$tag-Unified-win-x64.zip"
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.1" }
+          .\scripts\bundle-unified.ps1 -ZipPath "dist\LIME-Harness-$tag-Unified-win-x64.zip"
 
       - name: Upload Unified Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LIME-Hub-Unified-win-x64
-          path: dist/LIME-Hub-*-Unified-win-x64.zip*
+          name: LIME-Harness-Unified-win-x64
+          path: dist/LIME-Harness-*-Unified-win-x64.zip*
           retention-days: 14
 
       - name: Attach Unified Bundle to GitHub Release
@@ -165,6 +198,6 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
-          $unifiedZip = "dist\LIME-Hub-$tag-Unified-win-x64.zip"
+          $unifiedZip = "dist\LIME-Harness-$tag-Unified-win-x64.zip"
           gh release upload $tag $unifiedZip "$unifiedZip.sha256" --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload unified failed" }

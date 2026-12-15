@@ -10,7 +10,7 @@ public sealed record HeroMetricCell(string Label, string Value, string Unit = ""
 
 /// <summary>
 /// Always-on left studio sidebar modeled after modern desktop launcher shells,
-/// styled in LIME Hub's signature obsidian charcoal + vibrant Lime Green palette.
+/// styled in LIME Harness's signature obsidian charcoal + vibrant Lime Green palette.
 /// </summary>
 public sealed class StudioSidebarControl : Control
 {
@@ -287,8 +287,8 @@ public sealed class StudioSidebarControl : Control
         using var brandFont = AppleTheme.MakeFont(15.5f, FontStyle.Bold | FontStyle.Italic);
         TextRenderer.DrawText(g, "LIME", brandFont, new Rectangle(52, 14, 86, 32), p.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        using var hubFont = AppleTheme.MakeFont(15.5f, FontStyle.Bold | FontStyle.Italic);
-        TextRenderer.DrawText(g, "HUB", hubFont, new Rectangle(112, 14, 80, 32), p.AccentBlue,
+        using var hubFont = AppleTheme.MakeFont(11f, FontStyle.Bold | FontStyle.Italic);
+        TextRenderer.DrawText(g, "HARNESS", hubFont, new Rectangle(109, 14, 96, 32), p.AccentBlue,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
         // Crisp subtitle pill badge ("LOCAL AI SUITE" / "OFFLINE MODE")
@@ -400,7 +400,7 @@ public sealed class StudioSidebarControl : Control
                 g.DrawPath(gpen, gp);
             }
             VectorIcons.Draw(g, VectorIconKind.Globe, new RectangleF(_githubCardRect.X + 12, _githubCardRect.Y + 15, 17, 17), p.Green, 1.7f);
-            TextRenderer.DrawText(g, LocalizationService.T("sidebar.github", "LIME Hub GitHub"), cardTitleF,
+            TextRenderer.DrawText(g, LocalizationService.T("sidebar.github", "LIME Harness GitHub"), cardTitleF,
                 new Rectangle((int)_githubCardRect.X + 37, (int)_githubCardRect.Y + 6, (int)_githubCardRect.Width - 44, 18),
                 p.IsDark ? Color.FromArgb(236, 253, 242) : Color.FromArgb(18, 72, 38),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -582,7 +582,7 @@ public sealed class StudioPageHeaderControl : Control
 
 /// <summary>
 /// 3-column hero telemetry metric strip modeled after the VODKA FPS/Frame Time/Session banner,
-/// using LIME Hub's vibrant Lime Green left accent bar and crisp charcoal surfaces.
+/// using LIME Harness's vibrant Lime Green left accent bar and crisp charcoal surfaces.
 /// </summary>
 public sealed class HeroMetricStripControl : Control
 {

@@ -70,7 +70,7 @@ public sealed class ApplePalette
         TextSecondary = Color.FromArgb(156, 156, 164),
         TextTertiary = Color.FromArgb(110, 110, 118),
 
-        // LIME Hub signature vibrant lime-emerald primary accent
+        // LIME Harness signature vibrant lime-emerald primary accent
         AccentBlue = Color.FromArgb(34, 197, 94),
         AccentBlueHover = Color.FromArgb(62, 214, 114),
         AccentBluePressed = Color.FromArgb(22, 163, 74),
@@ -118,7 +118,7 @@ public sealed class ApplePalette
         TextSecondary = Color.FromArgb(110, 110, 115),
         TextTertiary = Color.FromArgb(142, 142, 147),
 
-        // LIME Hub crisp forest-lime primary accent for Light mode legibility
+        // LIME Harness crisp forest-lime primary accent for Light mode legibility
         AccentBlue = Color.FromArgb(22, 163, 74),
         AccentBlueHover = Color.FromArgb(34, 186, 88),
         AccentBluePressed = Color.FromArgb(21, 128, 61),

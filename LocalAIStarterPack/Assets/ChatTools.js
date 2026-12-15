@@ -3,6 +3,52 @@
 (() => {
   if (top !== self || !['localhost','127.0.0.1'].includes(location.hostname) || !window.chrome?.webview) return;
   const bridge = window.chrome.webview;
+  // DSH's native directory flow accepts a path or null on cancellation.
+  let pendingDirectory;
+  window.__DSH_DIRECTORY_PICKER__ ??= {
+    pick(){
+      if(pendingDirectory) return Promise.resolve(null);
+      return new Promise(resolve => {
+        pendingDirectory = resolve;
+        bridge.postMessage({type:'lime-folder'});
+      });
+    }
+  };
+  bridge.addEventListener('message', ({data}) => {
+    if(data?.type !== 'lime-folder-result' || !pendingDirectory) return;
+    const finish = pendingDirectory;
+    pendingDirectory = null;
+    finish(data.path || null);
+  });
+  window.addEventListener('keydown', event => {
+    if(event.ctrlKey && !event.altKey && !event.shiftKey && event.code==='KeyK'){
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if(!event.repeat) bridge.postMessage({type:'lime-quick-commands'});
+    }
+  },true);
+  function expand(side){
+    if(!side || side.closest('[data-sidebar-drawer]')) return;
+    if(side.querySelector('[class*="_collapsed"],button[aria-label="Open sidebar"]'))
+      side.querySelector('button[class*="_toggle"],button[aria-label="Open sidebar"]')?.click();
+  }
+  function closeNarrowDrawer(side){
+    const frame = side?.closest?.('[data-sidebar-drawer]:not([data-sidebar-collapsed])');
+    if(frame) frame.querySelector('[data-sidebar-mask]')?.click();
+  }
+  document.addEventListener('pointerover', e => {
+    const side = e.target.closest?.('[class$="_sidebarCol"]');
+    if(side && (!(e.relatedTarget instanceof Node) || !side.contains(e.relatedTarget))) expand(side);
+  },true);
+  document.addEventListener('pointerout', e => {
+    const side = e.target.closest?.('[class$="_sidebarCol"]');
+    if(side && (!(e.relatedTarget instanceof Node) || !side.contains(e.relatedTarget)) && !side.contains(document.activeElement))
+      closeNarrowDrawer(side);
+  },true);
+  document.addEventListener('click', e => {
+    const side = e.target.closest?.('[class$="_sidebarCol"]');
+    if(side && e.target === side) expand(side);
+  },true);
   const host = document.createElement('div');
   host.style.cssText = 'flex:none;min-width:0;position:relative;z-index:10';
   const root = host.attachShadow({mode:'open'});
@@ -37,6 +83,8 @@
       button:disabled{opacity:.5;cursor:wait}
     </style>
     <nav class="row" aria-label="LIME tools">
+      <button id="session" title="New session" aria-label="New session in DSH">＋ New</button>
+      <button id="folder" title="Add project folder" aria-label="Add project folder">Folder</button>
       <button id="swarm" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 18 18"><circle cx="9" cy="4" r="2.5"/><circle cx="4" cy="14" r="2.5"/><circle cx="14" cy="14" r="2.5"/><path d="M8 6L5 12M10 6L13 12M6.5 14H11.5"/></svg>Swarm</button>
       <button id="comfy" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 18 18"><rect x="1" y="2" width="16" height="14" rx="3"/><circle cx="6" cy="6.5" r="1.5"/><path d="M2 14l4-4 3 3 4-5 4 5"/></svg>ComfyUI</button>
     </nav>
@@ -101,6 +149,20 @@
     </aside>`;
   const get = id => root.getElementById(id);
   const panel = root.querySelector('aside');
+  function nativeAction(selector){
+    show('');
+    const side = document.querySelector('#root [class$="_sidebarCol"]');
+    const action = side?.querySelector(selector);
+    if(action){ action.click(); return; }
+    expand(side);
+    window.setTimeout(() => {
+      const button = side?.querySelector(selector);
+      if(button) button.click();
+      else { get('notice').textContent='Open the DSH sidebar to use this action.'; panel.hidden=false; }
+    },250);
+  }
+  get('session').onclick = () => nativeAction('button[class*="_newSession"],button[aria-label="New session"]');
+  get('folder').onclick = () => nativeAction('button[aria-label="Add workspace"],button[aria-label="添加工作区"],button[aria-keyshortcuts*="O" i]');
   const actions = [
     ['Generate an image','comfyui_generate_image','Describe the image, dimensions, seed and preferred model.'],
     ['Text to 3D','comfyui_text_to_3d','Describe the object, style and intended use.'],
@@ -266,6 +328,50 @@
     const [label,tool] = selected();
     insert('Use the local ComfyUI bridge tool '+tool+' for this request ('+label+'). If unavailable, explain what is missing. Do not substitute another workflow or cloud service. Report the actual result and any output paths.'+(get('action').selectedIndex<4?' Details:':''));
   };
+  // Resolve only whole commands in the chat editor. Native DSH slash commands,
+  // code blocks, IME composition and Shift+Enter remain under DSH control.
+  const commands = {swarm:'swarm',comfyui:'comfy'};
+  for (const [name,id] of Object.entries(commands)) get(id).title = 'Type /'+name+' and press Enter';
+  window.addEventListener('keydown', event => {
+    if(event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey ||
+        event.metaKey || event.isComposing || event.defaultPrevented || !host.isConnected) return;
+    const editor = event.target.closest?.('textarea,[contenteditable="true"]');
+    if(!editor || !host.parentElement.contains(editor) || !editor.closest('[class*="_composerStack"],[class*="_composerSeat"]')) return;
+    const text = editor.value ?? editor.innerText;
+    const match = /^[\u200B\s]*\/(swarm|comfyui)(?:[ \t]+|\s*$)/i.exec(text);
+    if(!match) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const id = commands[match[1].toLowerCase()];
+    const trimEndLen = match[0].trimEnd().length;
+    const length = trimEndLen + (match[0].length > trimEndLen && /[ \t]/.test(text[trimEndLen] || '') ? 1 : 0);
+    if(editor instanceof HTMLTextAreaElement){
+      editor.setSelectionRange(0,length);
+      document.execCommand('delete',false);
+      if(editor.value === text){
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;
+        setter?.call(editor,text.slice(length));
+        editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));
+      }
+    } else {
+      const walker = document.createTreeWalker(editor,NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let node = walker.nextNode(), remaining = length;
+      if(node){
+        range.setStart(node,0);
+        while(node && remaining > node.length){ remaining -= node.length; node = walker.nextNode(); }
+        if(node){
+          range.setEnd(node,remaining);
+          const sel = window.getSelection();
+          sel.removeAllRanges(); sel.addRange(range);
+          document.execCommand('delete',false);
+        }
+      }
+    }
+    show(id);
+    if(id==='swarm' && text.slice(length).trim() && !(editor.value ?? editor.innerText).trimStart().toLowerCase().startsWith('/swarm'))
+      get('plan').click();
+  },true);
   function mount(){
     const center = document.querySelector('#root [class$="_centerCol"]');
     if(center && host.parentElement!==center) center.prepend(host);

@@ -47,7 +47,7 @@ public sealed partial class MainForm
             Location = new Point(4, 4),
             Size = new Size(w - 8, 56),
             Title = LocalizationService.T("settings.autostart_stack_title", "Auto-start AI stack on launch"),
-            Subtitle = LocalizationService.T("settings.autostart_stack_sub", "Automatically open Chat and boot Strata, DSH & ComfyUI in the background when LIME Hub starts."),
+            Subtitle = LocalizationService.T("settings.autostart_stack_sub", "Automatically open Chat and boot Strata, DSH & ComfyUI in the background when LIME Harness starts."),
             BadgeText = _prefs.AutoStartStackOnLaunch ? "ON" : "OFF",
             BadgeTone = _prefs.AutoStartStackOnLaunch ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
             Enabled = !_isBusy,
@@ -61,7 +61,7 @@ public sealed partial class MainForm
             cbAutoStartStack.BadgeText = _prefs.AutoStartStackOnLaunch ? "ON" : "OFF";
             cbAutoStartStack.BadgeTone = _prefs.AutoStartStackOnLaunch ? AppleBadgeTone.Green : AppleBadgeTone.Neutral;
             _statusBanner.ShowMessage(_prefs.AutoStartStackOnLaunch
-                ? "Auto-start enabled — LIME Hub will boot Strata, Chat & ComfyUI automatically on launch."
+                ? "Auto-start enabled — LIME Harness will boot Strata, Chat & ComfyUI automatically on launch."
                 : "Auto-start disabled — services will start on demand.", AppleBadgeTone.Green);
         };
         autoCard.Controls.Add(cbAutoStartStack);
@@ -237,7 +237,7 @@ public sealed partial class MainForm
                 Location = new Point(4, 4),
                 Size = new Size(w - 8, 56),
                 Title = LocalizationService.T("settings.tray_title", "Minimize to system tray"),
-                Subtitle = LocalizationService.T("settings.tray_sub", "Keep LIME Hub running quietly in the taskbar tray when minimized."),
+                Subtitle = LocalizationService.T("settings.tray_sub", "Keep LIME Harness running quietly in the taskbar tray when minimized."),
                 BadgeText = _prefs.MinimizeToTray ? "ON" : "OFF",
                 BadgeTone = _prefs.MinimizeToTray ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
                 Enabled = !_isBusy,
@@ -252,7 +252,7 @@ public sealed partial class MainForm
                 cbTray.BadgeText = _prefs.MinimizeToTray ? "ON" : "OFF";
                 cbTray.BadgeTone = _prefs.MinimizeToTray ? AppleBadgeTone.Green : AppleBadgeTone.Neutral;
                 _statusBanner.ShowMessage(_prefs.MinimizeToTray
-                    ? "System tray mode enabled — minimizing LIME Hub now hides to the taskbar tray."
+                    ? "System tray mode enabled — minimizing LIME Harness now hides to the taskbar tray."
                     : "System tray mode disabled.", AppleBadgeTone.Green);
             };
             winCard.Controls.Add(cbTray);
@@ -313,8 +313,8 @@ public sealed partial class MainForm
                 Size = new Size(w - 8, 54),
                 Title = "Offline Mode — block all internet access",
                 Subtitle = NetworkGuard.OfflineMode
-                    ? "ON — pauses LIME Hub release checks, online hubs, and internet-using DSH plugins."
-                    : "OFF — LIME Hub may check releases and load online hubs; Wi-Fi plugins can connect.",
+                    ? "ON — pauses LIME Harness release checks, online hubs, and internet-using DSH plugins."
+                    : "OFF — LIME Harness may check releases and load online hubs; Wi-Fi plugins can connect.",
                 BadgeText = NetworkGuard.OfflineMode ? "ON" : "OFF",
                 BadgeTone = NetworkGuard.OfflineMode ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
                 Enabled = !_isBusy,
@@ -363,7 +363,7 @@ public sealed partial class MainForm
             rowShortcuts.Controls.Add(btnShortcuts);
             rowShortcuts.Paint += (_, e) => PaintSettingsRow(e.Graphics,
                 LocalizationService.T("settings.shortcuts_title", "Windows shortcuts"),
-                LocalizationService.T("settings.shortcuts_sub", "Create Desktop & Start Menu shortcuts for LIME Hub."),
+                LocalizationService.T("settings.shortcuts_sub", "Create Desktop & Start Menu shortcuts for LIME Harness."),
                 btnShortcuts.Left - 24);
             toolsCard.Controls.Add(rowShortcuts);
 
@@ -437,7 +437,7 @@ public sealed partial class MainForm
             rowUpdates.Controls.Add(btnCheckUpd);
 
             rowUpdates.Paint += (_, e) => PaintSettingsRow(e.Graphics,
-                $"{LocalizationService.T("settings.updates_title", "LIME Hub updates & repository")} (v{AppUpdateService.CurrentVersion})",
+                $"{LocalizationService.T("settings.updates_title", "LIME Harness updates & repository")} (v{AppUpdateService.CurrentVersion})",
                 LocalizationService.T("settings.updates_sub", "Check official GitHub releases or open synklein/LIME-Hub."),
                 btnCheckUpd.Left - 24);
             toolsCard.Controls.Add(rowUpdates);

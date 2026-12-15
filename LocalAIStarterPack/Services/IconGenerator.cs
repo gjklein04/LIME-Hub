@@ -34,7 +34,7 @@ public static class IconGenerator
     }
 
     /// <summary>
-    /// Draws the signature LIME Hub glossy citrus icon (pixel-identical to Assets\LimeHub.ico).
+    /// Draws the signature LIME Harness glossy citrus icon (pixel-identical to Assets\LimeHub.ico).
     /// </summary>
     public static void DrawAppBadge(Graphics g, RectangleF rect, bool purpleTint = false)
     {

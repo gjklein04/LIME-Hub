@@ -188,7 +188,7 @@ public sealed class StrataBenchmarkService
     public static string ExportHistoryMarkdown(IReadOnlyList<BenchmarkRunRecord> records)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("## LIME Hub Speed Benchmark Results");
+        sb.AppendLine("## LIME Harness Speed Benchmark Results");
         sb.AppendLine();
         sb.AppendLine("| Time | Preset | Model | GPU | TTFT | Decode Speed | Tokens |");
         sb.AppendLine("| --- | --- | --- | --- | :---: | :---: | :---: |");

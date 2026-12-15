@@ -152,7 +152,7 @@ public sealed partial class MainForm
         }
     }
 
-    // ==================== TAB 0: LIME HUB SETUP & AUTO-INSTALLER ====================
+    // ==================== TAB 0: LIME HARNESS SETUP & AUTO-INSTALLER ====================
     private void BuildSetupTab()
     {
         var scroll = CreateScrollHost(_contentHost.Height);
@@ -244,7 +244,7 @@ public sealed partial class MainForm
         scroll.Controls.Add(_setupHeroMetrics);
         y = _setupHeroMetrics.Bottom + 16;
 
-        // 3. LIME Hub self-update banner (only when an update is available)
+        // 3. LIME Harness self-update banner (only when an update is available)
         if (_limeUpdate is { } update)
         {
             var updateCard = new AppleCardPanel
@@ -259,9 +259,9 @@ public sealed partial class MainForm
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 using var tf = AppleTheme.MakeFont(9.2f, FontStyle.Bold);
                 using var sf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
-                TextRenderer.DrawText(g, $"LIME Hub update available — v{update.Version}", tf, new Rectangle(16, 9, w - 190, 20), AppleTheme.Current.Green,
+                TextRenderer.DrawText(g, $"LIME Harness update available — v{update.Version}", tf, new Rectangle(16, 9, w - 190, 20), AppleTheme.Current.Green,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, $"You have v{AppUpdateService.CurrentVersion}. Update replaces LIME Hub.exe from the official GitHub release and restarts.", sf,
+                TextRenderer.DrawText(g, $"You have v{AppUpdateService.CurrentVersion}. Update replaces LIME Harness.exe from the official GitHub release and restarts.", sf,
                     new Rectangle(16, 31, w - 190, 18), AppleTheme.Current.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
@@ -436,7 +436,7 @@ public sealed partial class MainForm
                 : (comfyStarting
                     ? "Starting headless ComfyUI on 127.0.0.1:8000 in the background…"
                     : (comfyRunning
-                        ? $"Headless 127.0.0.1{comfyPortLabel}  •  {(comfyRt.SupportsHeadless ? "Managed silently by LIME Hub" : "Online")}  •  {(_appsSnap.ComfyTextTo3DReady ? "3D Pack Ready" : "Image Ready")}"
+                        ? $"Headless 127.0.0.1{comfyPortLabel}  •  {(comfyRt.SupportsHeadless ? "Managed silently by LIME Harness" : "Online")}  •  {(_appsSnap.ComfyTextTo3DReady ? "3D Pack Ready" : "Image Ready")}"
                         : $"Headless 127.0.0.1:8000  •  v{_appsSnap.ComfyUiVersion ?? "installed"}  •  {(_prefs.AutoStartComfyUi ? "Auto-starts with stack" : "Manual start")}")),
             BadgeText = !comfyInstalled
                 ? "Optional"
@@ -1060,7 +1060,7 @@ public sealed partial class MainForm
     {
         using var sfd = new SaveFileDialog
         {
-            Title = "Export Shareable LIME Hub Setup",
+            Title = "Export Shareable LIME Harness Setup",
             Filter = "LIME Profile Bundle (*.limeprofile.zip)|*.limeprofile.zip",
             FileName = $"my-lime-setup-{DateTime.Now:yyyyMMdd}.limeprofile.zip",
         };
@@ -1074,7 +1074,7 @@ public sealed partial class MainForm
     {
         using var ofd = new OpenFileDialog
         {
-            Title = "Import LIME Hub Setup Bundle",
+            Title = "Import LIME Harness Setup Bundle",
             Filter = "LIME Profile Bundle (*.limeprofile.zip;*.zip)|*.limeprofile.zip;*.zip",
         };
         if (ofd.ShowDialog(this) != DialogResult.OK) return;
@@ -1105,10 +1105,15 @@ public sealed partial class MainForm
     {
         if (_isBusy) return;
         if (!RequireOnline("Strata download")) return;
+        bool strataWasRunning = _strataHost.IsOwnedByLimeHub;
         SetBusy(true, "Fetching latest Strata Desktop release…", indeterminate: true);
         try
         {
+            if (strataWasRunning)
+                await _strataHost.StopAsync(AppendLog);
             var res = await _appInstaller.DownloadAndInstallStrataAsync(_appsSnap.StrataLatest, UpdateProgressSafe, AppendLog);
+            if (res.Success && strataWasRunning)
+                await _strataHost.EnsureStartedAsync(AppendLog);
             RefreshAllState(showToast: false, allowAutoSelect: true);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -1222,8 +1227,8 @@ public sealed partial class MainForm
             else
                 res = _dshService.SetPluginEnabled(bridge, _dshSnap, enabled: true);
 
-            if (res.Success && AppInstallerService.IsProcessRunning("DeepSeek Harness"))
-                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+            if (res.Success && _dshHost.IsRunning)
+                await RefreshEmbeddedChatAfterApplyAsync();
 
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(
@@ -1305,10 +1310,10 @@ public sealed partial class MainForm
                     else
                         _dshService.SetPluginEnabled(bridge, _dshSnap, enabled: true);
 
-                    if (AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+                    if (_dshHost.IsRunning)
                     {
-                        UpdateProgressSafe(97f, "Restarting DeepSeek Harness to load ComfyUI Bridge…");
-                        await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                        UpdateProgressSafe(97f, "Reloading embedded chat to load ComfyUI Bridge…");
+                        await RefreshEmbeddedChatAfterApplyAsync();
                     }
                 }
             }
@@ -1374,8 +1379,8 @@ public sealed partial class MainForm
                     else
                         _dshService.SetPluginEnabled(bridge, _dshSnap, enabled: true);
 
-                    if (AppInstallerService.IsProcessRunning("DeepSeek Harness"))
-                        await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                    if (_dshHost.IsRunning)
+                        await RefreshEmbeddedChatAfterApplyAsync();
                 }
             }
 
@@ -1440,10 +1445,10 @@ public sealed partial class MainForm
                 AppendLog($"[Optimizer] Saved {label} presets for all {StrataService.AllStrataModelCatalog.Count} Strata catalog model families.");
             });
 
-            if (applied > 0 && AppInstallerService.IsProcessRunning("strata-desktop"))
+            if (applied > 0 && _strataHost.IsOwnedByLimeHub)
             {
-                _statusBanner.ShowMessage("Restarting Strata Desktop to apply changes…", AppleBadgeTone.Blue);
-                await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                _statusBanner.ShowMessage("Refreshing the local Strata engine to apply changes…", AppleBadgeTone.Blue);
+                await RestartOwnedStrataAsync();
                 _strataNeedsRestart = false;
             }
             else if (applied > 0)
@@ -1482,7 +1487,7 @@ public sealed partial class MainForm
         if (!RequireOnline("Auto-Setup (downloads Strata, DSH and plugins)")) return;
 
         if (!ConfirmApplyAndRestart(
-            "Run LIME Hub Auto-Setup",
+            "Run LIME Harness Auto-Setup",
             [
                 "Install Strata Desktop & DeepSeek Harness Desktop if missing",
                 "Wire Strata local OpenAI API bridge (127.0.0.1:47831) into DeepSeek Harness",
@@ -1491,14 +1496,14 @@ public sealed partial class MainForm
             ],
             affectsStrata: true,
             affectsDsh: true,
-            confirmButtonText: "Setup & Restart"))
+            confirmButtonText: "Setup & Refresh"))
             return;
 
-        bool dshWasRunning = AppInstallerService.IsProcessRunning("DeepSeek Harness");
-        bool strataWasRunning = AppInstallerService.IsProcessRunning("strata-desktop");
+        bool dshWasRunning = _dshHost.IsRunning;
+        bool strataWasRunning = _strataHost.IsOwnedByLimeHub;
 
-        SetBusy(true, "Starting LIME Hub Auto-Setup…", progressPct: 5f);
-        AppendLog("=== Starting LIME Hub Ultimate Auto-Setup ===");
+        SetBusy(true, "Starting LIME Harness Auto-Setup…", progressPct: 5f);
+        AppendLog("=== Starting LIME Harness Ultimate Auto-Setup ===");
 
         try
         {
@@ -1587,7 +1592,7 @@ public sealed partial class MainForm
             });
             if (optCount > 0)
             {
-                _strataNeedsRestart = _strataSnap.IsDesktopRunning;
+                _strataNeedsRestart = _strataHost.IsOwnedByLimeHub;
                 summarySteps.Add($"{optCount} Strata models tuned");
             }
 
@@ -1597,23 +1602,22 @@ public sealed partial class MainForm
             // Cleanly restart Strata / DSH if they were running
             if (optCount > 0 && strataWasRunning)
             {
-                UpdateProgressSafe(96f, "Restarting Strata Desktop to apply new settings…");
-                await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                UpdateProgressSafe(96f, "Refreshing the local Strata engine to apply new settings…");
+                await RestartOwnedStrataAsync();
                 _strataNeedsRestart = false;
             }
             if (dshWasRunning)
             {
-                UpdateProgressSafe(98f, "Restarting DeepSeek Harness to load plugins…");
-                await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
-                _dshNeedsRestart = false;
+                UpdateProgressSafe(98f, "Reloading embedded chat to load plugins…");
+                await RefreshEmbeddedChatAfterApplyAsync();
             }
 
-            UpdateProgressSafe(100f, "LIME Hub Auto-Setup complete!");
-            AppendLog("=== LIME Hub Ultimate Auto-Setup Finished ===");
+            UpdateProgressSafe(100f, "LIME Harness Auto-Setup complete!");
+            AppendLog("=== LIME Harness Ultimate Auto-Setup Finished ===");
 
             RefreshAllState(showToast: false, allowAutoSelect: true);
             string summary = summarySteps.Count > 0 ? string.Join(" • ", summarySteps) : "Everything already installed & optimized";
-            _statusBanner.ShowMessage($"LIME Hub Setup Complete — {summary}!", AppleBadgeTone.Green);
+            _statusBanner.ShowMessage($"LIME Harness Setup Complete — {summary}!", AppleBadgeTone.Green);
         }
         finally
         {
@@ -1858,17 +1862,17 @@ public sealed partial class MainForm
             UserPrefsService.Save(_prefs);
 
             // 4. Restart running apps cleanly
-            if (_strataSnap.Models.Count > 0 && AppInstallerService.IsProcessRunning("strata-desktop"))
+            if (_strataSnap.Models.Count > 0 && _strataHost.IsOwnedByLimeHub)
             {
-                _statusBanner.ShowMessage("Restarting Strata Desktop…", AppleBadgeTone.Blue);
-                var sr = await _strataService.RestartStrataDesktopAsync(_strataSnap);
+                _statusBanner.ShowMessage("Refreshing the local Strata engine…", AppleBadgeTone.Blue);
+                var sr = await RestartOwnedStrataAsync();
                 AppendLog($"[Profile] {sr.Message}");
             }
 
-            if (AppInstallerService.IsProcessRunning("DeepSeek Harness"))
+            if (_dshHost.IsRunning)
             {
-                _statusBanner.ShowMessage("Restarting DeepSeek Harness…", AppleBadgeTone.Blue);
-                var dr = await _appInstaller.LaunchOrRestartDshAsync(_appsSnap);
+                _statusBanner.ShowMessage("Reloading embedded chat…", AppleBadgeTone.Blue);
+                var dr = await RefreshEmbeddedChatAfterApplyAsync();
                 AppendLog($"[Profile] {dr.Message}");
             }
 
@@ -1916,7 +1920,7 @@ public sealed partial class MainForm
             };
 
             var launchItem = new ToolStripMenuItem(_appsSnap.DshRunning ? "Restart DeepSeek Harness" : "Launch DeepSeek Harness");
-            launchItem.Click += async (_, _) => await LaunchOrRestartDshDesktopAsync();
+            launchItem.Click += async (_, _) => await ReloadLimeChatAsync();
             menu.Items.Add(launchItem);
             menu.Items.Add(new ToolStripSeparator());
 
@@ -1987,13 +1991,18 @@ public sealed partial class MainForm
             confirmButtonText: $"Install v{target.Version}");
         if (!confirmed) return;
 
+        bool dshWasRunning = _dshHost.IsRunning;
         SetBusy(true, $"Installing DeepSeek Harness v{target.Version}…", progressPct: 5f);
         try
         {
+            if (dshWasRunning)
+                await _dshHost.StopAsync(AppendLog);
             var res = await _appInstaller.DownloadAndInstallDshAsync(
                 target,
                 (pct, msg) => UpdateProgressSafe(pct, msg),
                 AppendLog);
+            if (res.Success && dshWasRunning)
+                await RefreshEmbeddedChatAfterApplyAsync();
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
@@ -2025,13 +2034,18 @@ public sealed partial class MainForm
             confirmButtonText: "Install Build");
         if (!confirmed) return;
 
+        bool dshWasRunning = _dshHost.IsRunning;
         SetBusy(true, $"Installing {Path.GetFileName(ofd.FileName)}…", indeterminate: true);
         try
         {
+            if (dshWasRunning)
+                await _dshHost.StopAsync(AppendLog);
             var res = await _appInstaller.InstallLocalDshInstallerAsync(
                 ofd.FileName,
                 (pct, msg) => UpdateProgressSafe(pct, msg),
                 AppendLog);
+            if (res.Success && dshWasRunning)
+                await RefreshEmbeddedChatAfterApplyAsync();
             RefreshAllState(showToast: false, allowAutoSelect: false);
             _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }

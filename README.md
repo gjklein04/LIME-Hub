@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="LocalAIStarterPack/Assets/LimeHub.png" width="112" alt="LIME Hub Logo" />
+  <img src="LocalAIStarterPack/Assets/LimeHub.png" width="112" alt="LIME Harness Logo" />
 </p>
 
-<h1 align="center">LIME Hub — Local AI Model Environment</h1>
+<h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
 ## Getting started on another Windows PC
 
-For Windows x64, choose the **Unified** ZIP from [Releases](https://github.com/synklein/LIME-Hub/releases). Extract the entire folder and keep `runtimes` beside `LIME Hub.exe`. This package includes .NET, Strata and DeepSeek Harness. Portable and Lite downloads have different prerequisites. See the [first-run checklist](docs/START-HERE.txt).
+For Windows x64, choose the **Unified** ZIP from [Releases](https://github.com/synklein/LIME-Hub/releases). Extract the entire folder and keep `runtimes` beside `LIME Harness.exe`. This package includes .NET, Strata and DeepSeek Harness. Portable and Lite downloads have different prerequisites. See the [first-run checklist](docs/START-HERE.txt).
 
 In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. **Swarm** adds a review plan and displays available DSH activity. See [Chat tools](docs/chat-studio.md).
 
@@ -34,11 +34,11 @@ In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected w
 
 ---
 
-## <img src="docs/icons/cpu.svg" width="20" height="20" align="absmiddle" alt="" /> Why LIME Hub Exists (Purpose)
+## <img src="docs/icons/cpu.svg" width="20" height="20" align="absmiddle" alt="" /> Why LIME Harness Exists (Purpose)
 
 Running a fast, capable local AI setup on Windows usually means juggling half a dozen manual steps: downloading separate desktop engines, hand-editing `cordis.patch.yml` to wire local OpenAI endpoints, figuring out which GPU/VRAM flags speed up Mixture-of-Experts (MoE) models vs. which ones hurt quality, installing Node.js (`npx`) and Python (`uvx`) runtimes for MCP servers, and dealing with plugins breaking after a host update.
 
-**LIME Hub solves all of that in one native Windows app:**
+**LIME Harness solves all of that in one native Windows app:**
 - **Zero-friction local AI onboarding** — Automatically detects what is missing on your PC, installs **Strata Desktop** and **DeepSeek Harness**, connects them over your local loopback bridge (`http://127.0.0.1:47831/v1`), and sets up 16 curated starter plugins (including **LIME Style UI**, **DSH Save Token**, **DSH Context Inspector**, and **Qwen38 Local QoL**).
 - **Hardware-smart performance (Small Cards to 24 GB+ GPUs)** — Scans your exact GPU VRAM, CPU core count, and system RAM to tune Strata `args`, `user_args`, Vision GPU offloading, and Inkling VRAM budgets accurately. Choose **Lossless Fast** or **Auto-Optimize for This PC** for 100% lossless routing on high-VRAM cards, or **Auto-Optimize for Small Cards** for 8–12 GB GPUs.
 - **One place for every extension (Plugins, Skills, & MCP Servers)** — Discover and manage 7,900+ DSH plugins, install or author `SKILL.md` skills from `skills.sh`, and toggle Studio/Game Engine MCP servers (**Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal Engine, Fastsh**) or browse the official **MCP Registry** with automatic prerequisite installation.
@@ -46,30 +46,30 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ---
 
-## <img src="docs/icons/sparkles.svg" width="20" height="20" align="absmiddle" alt="" /> What's Inside LIME Hub
+## <img src="docs/icons/sparkles.svg" width="20" height="20" align="absmiddle" alt="" /> What's Inside LIME Harness
 
 | Tab | What It Does |
 | --- | --- |
-| **Chat** | **Embedded DeepSeek Harness workspace** hosted directly inside LIME Hub via WebView2 — runs headlessly against your `desktop` profile so **every installed plugin (LIME Style UI, 7,900+ Plugin Hub addons, Skills, MCP servers, ComfyUI Bridge)** works natively in one window, with a live **Active Strata Model** bar, 1-click model switcher, and automatic loaded-model routing (`lime-active-model` + `dsh-lime-strata-sync`). |
+| **Chat** | **Embedded DeepSeek Harness workspace** hosted directly inside LIME Harness via WebView2 — runs headlessly against your `desktop` profile so **every installed plugin (LIME Style UI, 7,900+ Plugin Hub addons, Skills, MCP servers, ComfyUI Bridge)** works natively in one window, with a live **Active Strata Model** bar, 1-click model switcher, and automatic loaded-model routing (`lime-active-model` + `dsh-lime-strata-sync`). |
 | <img src="docs/icons/sparkles.svg" width="15" height="15" align="absmiddle" alt="" /> **Setup** | Auto-installs, updates, or **upgrades/downgrades** **Strata** & **DeepSeek Harness** (or runs directly from bundled `runtimes\strata` & `runtimes\dsh`), switches custom **Profiles**, wires the auto-model local Strata bridge (`127.0.0.1:47831`), manages all starter plugins, and runs **Auto-Optimize for This PC** or **Auto-Optimize for Small Cards** in 1 click. |
 | <img src="docs/icons/blocks.svg" width="15" height="15" align="absmiddle" alt="" /> **Plugins & Hub** | Manage your Starter Pack plugins (including **LIME Strata Auto-Model Sync**) with 1-click **Enable All** / **Disable All**, **Update All**, real SemVer DSH host compatibility checks, drag-and-drop `.zip`/`.tgz` addon injection, and browse/search/1-click install 7,900+ community plugins from the **DSH Plugin Hub**. Reloads the embedded Chat tab cleanly on apply! |
-| <img src="docs/icons/layers.svg" width="15" height="15" align="absmiddle" alt="" /> **Skills Hub** | Manage local `~/.agents/skills` & `~/.dsh/skills`, browse and 1-click install community skills from **skills.sh**, and create or edit your own custom `SKILL.md` skills directly inside LIME Hub. |
+| <img src="docs/icons/layers.svg" width="15" height="15" align="absmiddle" alt="" /> **Skills Hub** | Manage local `~/.agents/skills` & `~/.dsh/skills`, browse and 1-click install community skills from **skills.sh**, and create or edit your own custom `SKILL.md` skills directly inside LIME Harness. |
 | <img src="docs/icons/server.svg" width="15" height="15" align="absmiddle" alt="" /> **MCP Servers** | Switch between **Installed & Studio MCPs** (**Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal Engine, Fastsh**, plus **+ Custom MCP** and **Import from PC**) and **Discover & Install (MCP Hub)** to search the official Model Context Protocol registry. Auto-installs missing runtimes (**Node.js/npx**, **uv/uvx**, **fastsh**) and packages when you click **Apply & Save**. |
-| <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata & Models** | Full Strata control panel with **Speed**, **ESP & Loop**, **Hidden**, **All Models**, and **`↓ Downloads & Run`** — start/stop Strata's headless host, browse the live catalog, download models with cancel support, 1-click **Start Model / Unload**, update the engine, and configure Auto-Load, Prompt Cache Spread & Download Mirrors right inside LIME Hub. |
+| <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata & Models** | Full Strata control panel with **Speed**, **ESP & Loop**, **Hidden**, **All Models**, and **`↓ Downloads & Run`** — start/stop Strata's headless host, browse the live catalog, download models with cancel support, 1-click **Start Model / Unload**, update the engine, and configure Auto-Load, Prompt Cache Spread & Download Mirrors right inside LIME Harness. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
 ### Highlights in v4.0.0 (Unified All-in-One Suite — Embedded Chat, Headless Strata Model Manager & Auto-Model Sync)
 
-- **Everything Runs Inside LIME Hub (Single Window + Win32 Job Object)** — `StrataHostService` supervises Strata's Node App Host headlessly on `127.0.0.1:47831` and `DshHostService` supervises DeepSeek Harness headlessly against `~/.dsh/profiles/desktop`, both contained in a Windows Kill-on-Close Job Object (`ProcessJobGuard`) so closing LIME Hub cleanly stops all child runtimes and frees VRAM.
+- **Everything Runs Inside LIME Harness (Single Window + Win32 Job Object)** — `StrataHostService` supervises Strata's Node App Host headlessly on `127.0.0.1:47831` and `DshHostService` supervises DeepSeek Harness headlessly against `~/.dsh/profiles/desktop`, both contained in a Windows Kill-on-Close Job Object (`ProcessJobGuard`) so closing LIME Harness cleanly stops all child runtimes and frees VRAM.
 - **Embedded `Chat` Tab (WebView2) With 100% Plugin Compatibility** — Hosts the full DeepSeek Harness UI (including LIME Style UI, all 16+ starter plugins, all 7,900+ DSH Plugin Hub plugins, Skills, MCP servers, and `dsh-comfyui-bridge`) inside a persistent tab that never disconnects when you switch to Strata, Plugins, or Hardware.
-- **Automatic Loaded-Model Routing (`lime-active-model` + `dsh-lime-strata-sync`)** — Switching or starting a model in LIME Hub immediately routes Chat prompts to the newly loaded model with zero manual YAML edits and zero DSH restarts, plus `/strata`, `strata_status`, and `strata_load_model` inside Chat.
-- **Built-In Strata Model Downloader & Settings (`Strata & Models → Downloads & Run`)** — Start/stop Strata, download models from the live catalog, track/cancel jobs, 1-click Load/Unload/Remove models, update the engine, and toggle Auto-Load, Prompt Cache Spread, and Download Mirrors natively in LIME Hub.
-- **1-Command Unified Repo Bundler (`scripts/bundle-unified.ps1` + GitHub Actions)** — Packages `LIME Hub.exe`, `runtimes\strata\`, and `runtimes\dsh\` into a single portable Windows x64 bundle (while also seamlessly supporting existing local installs).
+- **Automatic Loaded-Model Routing (`lime-active-model` + `dsh-lime-strata-sync`)** — Switching or starting a model in LIME Harness immediately routes Chat prompts to the newly loaded model with zero manual YAML edits and zero DSH restarts, plus `/strata`, `strata_status`, and `strata_load_model` inside Chat.
+- **Built-In Strata Model Downloader & Settings (`Strata & Models → Downloads & Run`)** — Start/stop Strata, download models from the live catalog, track/cancel jobs, 1-click Load/Unload/Remove models, update the engine, and toggle Auto-Load, Prompt Cache Spread, and Download Mirrors natively in LIME Harness.
+- **1-Command Unified Repo Bundler (`scripts/bundle-unified.ps1` + GitHub Actions)** — Packages `LIME Harness.exe`, `runtimes\strata\`, and `runtimes\dsh\` into a single portable Windows x64 bundle (while also seamlessly supporting existing local installs).
 
 ### Highlights in v3.1.0 (Full PBR Microsoft TRELLIS.2 4B Integration & Bulletproof ComfyUI Auto-Start — `dsh-comfyui-bridge v2.3.0`)
 
-- **Full PBR Microsoft TRELLIS.2 (4B) Integration (MIT License, 100% Free & Offline)** — Auto-detects `ComfyUI-TRELLIS2` and automatically runs the full 9-node **TRELLIS.2 PBR pipeline** (`1024_cascade` / `1536_cascade` geometry + CuMesh UV unwrap + **2048px Base Color, Metallic & Roughness PBR textures** exported to `.glb`), using LIME Hub's local edge-aware transparent RGBA cutout so zero gated HuggingFace login is needed! Includes a **1-click `Install TRELLIS.2 PBR (4B)`** button on **Guide → ComfyUI & 3D Pipeline** (auto-installs isolated `comfy-env` / `pixi` + prebuilt Windows CUDA wheels).
+- **Full PBR Microsoft TRELLIS.2 (4B) Integration (MIT License, 100% Free & Offline)** — Auto-detects `ComfyUI-TRELLIS2` and automatically runs the full 9-node **TRELLIS.2 PBR pipeline** (`1024_cascade` / `1536_cascade` geometry + CuMesh UV unwrap + **2048px Base Color, Metallic & Roughness PBR textures** exported to `.glb`), using LIME Harness's local edge-aware transparent RGBA cutout so zero gated HuggingFace login is needed! Includes a **1-click `Install TRELLIS.2 PBR (4B)`** button on **Guide → ComfyUI & 3D Pipeline** (auto-installs isolated `comfy-env` / `pixi` + prebuilt Windows CUDA wheels).
 - **Bulletproof Detached ComfyUI Auto-Start from DSH** — Any `comfyui_*` tool (including `comfyui_status`, `comfyui_text_to_3d`, `comfyui_generate_3d`, `comfyui_generate_image`, and `comfyui_list_models`) now automatically launches ComfyUI Desktop detached via Windows shell if closed and waits up to 120 seconds for ComfyUI + TRELLIS.2 custom nodes to boot cleanly.
 - **PBR-Safe Blender Finishing** — When TRELLIS.2 generates a textured `.glb`, DSH preserves its baked 2048px PBR maps (`bpy.ops.file.pack_all()`) instead of overwriting them with flat grey materials.
 
@@ -86,12 +86,12 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ### Highlights in v3.0.0 (1-Click Offline Text-to-3D Pack & Fully Autonomous DSH ComfyUI Bridge v2.0)
 
-- **1-Click `Setup 3D Pack` (Optional, 100% Free & Offline, Zero Sign-In)** — Right from Setup or Guide, LIME Hub installs ComfyUI Desktop (if missing), downloads the free offline single-file checkpoints (**FLUX.1 [schnell] FP8** + **Hunyuan3D 2.1**) straight into ComfyUI's `models\checkpoints\` folder (skipping any file already installed), and installs **`dsh-comfyui-bridge v2.0.0`**.
+- **1-Click `Setup 3D Pack` (Optional, 100% Free & Offline, Zero Sign-In)** — Right from Setup or Guide, LIME Harness installs ComfyUI Desktop (if missing), downloads the free offline single-file checkpoints (**FLUX.1 [schnell] FP8** + **Hunyuan3D 2.1**) straight into ComfyUI's `models\checkpoints\` folder (skipping any file already installed), and installs **`dsh-comfyui-bridge v2.0.0`**.
 - **Fully Autonomous DSH Text-to-3D (`dsh-comfyui-bridge v2.0.0`)** — Zero manual ComfyUI workflow wiring required! DeepSeek Harness can now call `comfyui_text_to_3d(prompt)` directly: it auto-launches ComfyUI Desktop if closed, automatically unloads Strata's LLM for single-GPU VRAM handoff, runs **FLUX.1 [schnell]** (4-step studio concept render) → frees VRAM → runs built-in **Hunyuan3D 2.1** (`SaveGLB`) → frees ComfyUI VRAM → reloads Strata's LLM automatically, and hands the `.glb` straight to **Blender MCP** for smoothing, decimation, and texture polish.
 
 ### Highlights in v2.9.0 (Built-In Setup & Best ComfyUI Models Guide)
 
-- **Dedicated `Guide` Tab in the Studio Sidebar** — Four clean interactive walkthrough pages right inside LIME Hub:
+- **Dedicated `Guide` Tab in the Studio Sidebar** — Four clean interactive walkthrough pages right inside LIME Harness:
   - **Strata Desktop**: GPU VRAM model recommendations (8 GB to 24 GB+), Auto-Optimize, Speed Presets, and local API setup.
   - **DeepSeek Harness**: First-launch setup, `Default` (Standard mode) vs `Max Speed` (`minimal`) profiles, Plugins/Skills/MCPs, and DSH version switching.
   - **ComfyUI & 3D Pipeline**: Explains how to skip paid `api_*` cloud templates, use 100% free local offline models (zero sign-in), run the **ComfyUI (base mesh) → Blender MCP (smooth/decimate/texture cleanup) → Game Engine** workflow, and use automatic single-GPU **Strata ↔ ComfyUI VRAM Handoff**.
@@ -104,7 +104,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ### Highlights in v2.8.0 (Optional ComfyUI Desktop Installer & Seamless Active-Model DSH Bridge Plugin)
 
 - **Optional ComfyUI Desktop Auto-Installer (Setup Tab)** — One-click download & silent installation of official **ComfyUI Desktop** for Windows (completely optional — never forced by Auto-Setup All), with Launch/Restart status right on the Setup tab.
-- **Built-In `dsh-comfyui-bridge` Plugin (Embedded Inside `LIME Hub.exe`)** — Zero-dependency native DeepSeek Harness plugin that auto-discovers your running local ComfyUI instance (Desktop port `8000` or Portable port `8188`), inspects whichever local image or 3D model/workflow (**FLUX, SDXL, TRELLIS, Hunyuan3D**, etc.) is currently loaded in ComfyUI, and exposes `/comfyui` + 6 native tools (`comfyui_status`, `comfyui_list_models`, `comfyui_run_current`, `comfyui_generate_image`, `comfyui_generate_3d`, and `comfyui_free_vram` to instantly hand VRAM back to Strata Desktop).
+- **Built-In `dsh-comfyui-bridge` Plugin (Embedded Inside `LIME Harness.exe`)** — Zero-dependency native DeepSeek Harness plugin that auto-discovers your running local ComfyUI instance (Desktop port `8000` or Portable port `8188`), inspects whichever local image or 3D model/workflow (**FLUX, SDXL, TRELLIS, Hunyuan3D**, etc.) is currently loaded in ComfyUI, and exposes `/comfyui` + 6 native tools (`comfyui_status`, `comfyui_list_models`, `comfyui_run_current`, `comfyui_generate_image`, `comfyui_generate_3d`, and `comfyui_free_vram` to instantly hand VRAM back to Strata Desktop).
 
 ### Highlights in v2.7.0 (Machine-Language Plugins & Native Standard Mode)
 
@@ -153,7 +153,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ### Highlights in v2.1.0 (Modern Studio Shell Redesign)
 
-- **Always-On Studio Sidebar & Inset Rounded Canvas** — Redesigned into a sleek desktop launcher shell while keeping LIME Hub's signature obsidian charcoal + vibrant Lime Green palette: bold `LIME HUB` wordmark + `LOCAL AI SUITE` pill, vertical navigation rail with live status indicators, bottom quick-access cards (`Quick Command Ctrl+K`, `LIME Hub GitHub`, and `v2.1.0 | Check updates`), minimal top caption bar, and a spacious inset rounded viewport.
+- **Always-On Studio Sidebar & Inset Rounded Canvas** — Redesigned into a sleek desktop launcher shell while keeping LIME Harness's signature obsidian charcoal + vibrant Lime Green palette: bold `LIME HARNESS` wordmark + `LOCAL AI SUITE` pill, vertical navigation rail with live status indicators, bottom quick-access cards (`Quick Command Ctrl+K`, `LIME Harness GitHub`, and `v2.1.0 | Check updates`), minimal top caption bar, and a spacious inset rounded viewport.
 - **3-Column Hero Telemetry Metric Strips** — Live-updating hero metric cards with crisp vertical Lime accent bars across **Setup** (`GPU VRAM | LOCAL STACK | EXTENSIONS`), **Strata Tweaks** (`SPEED BENCHMARK | ACTIVE TWEAKS | GPU VRAM`, click to run benchmark), and **Hardware** (`GPU LOAD | VRAM USED | SYSTEM RAM`).
 - **Horizontal Segmented Speed Profile Selector** — Crisp inline pill bar (`Lossless Fast | Best for My PC | 8GB Turbo | Max Speed | Stock`) right inside Strata Tweaks, plus a full-width bottom console bar with live status dot and context-aware primary CTA.
 
@@ -162,20 +162,20 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 - **Live GPU Telemetry & VRAM Budget Bar** — Real-time VRAM usage, GPU load/temp, System RAM, and Strata loopback API (`127.0.0.1:47831`) status in the title bar and Hardware tab, plus a stacked visual **VRAM Fit Estimate** bar showing Weights + KV Cache + Reserve against your GPU capacity.
 - **Built-In 1-Click Local Speed Benchmark (`Speed Test`)** — Benchmark your active Strata preset directly against `127.0.0.1:47831` (measuring real **TTFT ms** and **decode tok/s**), track history right inside Strata Tweaks, and export results as Markdown.
 - **Smart 8GB Turbo Guardrail & Visual Preset Diffs** — Highlights exactly which Strata tweaks change (`ON *` / `OFF *` + orange left indicator) when switching presets, and warns high-VRAM (16–24 GB+) users when `8GB Turbo`'s 8K KV cap could run slower than **Lossless Fast** or **Best for My PC**.
-- **Responsive Wide Sidebar + Global `Ctrl+K` Command Palette** — Widening or maximizing LIME Hub automatically switches to a sleek glass left sidebar with live Strata/DSH status dots and pending-change badges; press **`Ctrl+K`** anywhere to fuzzy-jump to any tab, preset, plugin, MCP server, or action.
+- **Responsive Wide Sidebar + Global `Ctrl+K` Command Palette** — Widening or maximizing LIME Harness automatically switches to a sleek glass left sidebar with live Strata/DSH status dots and pending-change badges; press **`Ctrl+K`** anywhere to fuzzy-jump to any tab, preset, plugin, MCP server, or action.
 - **1-Click Launch Stack, Doctor Health Check, Profile Sharing & Tray Mode** — Start Strata → wait for API ready → launch DeepSeek Harness in 1 click; run **Stack Doctor** with 1-click Auto-Fix; export/import shareable `.limeprofile.zip` bundles (with API secrets automatically scrubbed); create Desktop & Start Menu shortcuts; and optionally minimize to the Windows system tray.
 - **App-Wide Named Profiles** — Switch one shared **Default / custom profile** selector across Plugins and MCPs. Each profile keeps its own DSH plugin/MCP configuration and Strata config snapshots, so speed-tweak changes in a cloned profile do not overwrite Default.
 - **Standalone `dsh-lime-style` Theme Customizer, Smart Plugin Update Badges, MCP Live `Test`, DSH Profile Cloner & Skill Templates** — Customize accent palette, wordmark, or custom logo on `dsh-lime-style` without touching `dsh-claude-style`; see compatible npm update badges (`v1.8.0 → v1.8.1`); test any MCP server live; create/clone DSH profiles (`+ Profile`); and build skills faster with 1-click starter templates.
 
-- **DSH Version Switcher & Plugin Compatibility Guard** — Reads each installed plugin's real `engines.dsh` and `peerDependencies` SemVer ranges so LIME Hub warns you whenever plugins are incompatible with your installed or target DeepSeek Harness version, and lets you upgrade or downgrade DeepSeek Harness directly from **Versions** (or browse a local `.exe` installer).
+- **DSH Version Switcher & Plugin Compatibility Guard** — Reads each installed plugin's real `engines.dsh` and `peerDependencies` SemVer ranges so LIME Harness warns you whenever plugins are incompatible with your installed or target DeepSeek Harness version, and lets you upgrade or downgrade DeepSeek Harness directly from **Versions** (or browse a local `.exe` installer).
 - **Plugin Updater** — Update all installed DeepSeek Harness plugins in one click with **Update All**, or update any single plugin from its inline detail card (preserving English-only cleanup).
 - **SVG-Style Vector Icons** — Crisp, high-DPI vector icons across every tab, button, Setup card, safety banner, and detail view.
 - **Skills-Style MCP Discover Hub** — Browse and search the official Model Context Protocol registry right alongside your Studio MCPs, expand full inline store details, and stage servers with **+ Add**.
 - **Self-Update** — Checks GitHub releases on startup and via the title-bar Refresh button. When a newer build is available, the **Update** button appears to download and restart automatically; when you are already up to date, nothing clutters the screen.
-- **Offline Mode** — One toggle on the Setup tab (with confirmation warning) pauses all LIME Hub internet requests (release checks, auto-update, Plugin Hub, Skills Hub, MCP Hub) and disables internet-using DSH plugins (**DSH Plugin Hub**, **DSH Pocket**, and **DSH Free Web Search**). Offline Mode does not modify DeepSeek account authentication or login.
+- **Offline Mode** — One toggle on the Setup tab (with confirmation warning) pauses all LIME Harness internet requests (release checks, auto-update, Plugin Hub, Skills Hub, MCP Hub) and disables internet-using DSH plugins (**DSH Plugin Hub**, **DSH Pocket**, and **DSH Free Web Search**). Offline Mode does not modify DeepSeek account authentication or login.
 - **Native Windows 11 Frame & Resizing** — Clean 1 px rounded Windows 11 border, smooth resize from every edge and corner, maximize/restore, double-click title bar, and **F11** fullscreen.
 
-> <img src="docs/icons/alert.svg" width="15" height="15" align="absmiddle" alt="" /> **Third-Party Ownership &amp; Safety Disclosure:** LIME Hub does **not** own, create, maintain, verify, or sandbox any third-party plugins, skills, or MCP servers shown or installed through this app. All third-party plugins, skills, and MCP servers belong to their respective original authors (and `dsh-lime-style` is a standalone MIT-attributed skin derivative of `Nwflower/dsh-claude-style`). Install everything at your own risk — unverified third-party content can contain malware.
+> <img src="docs/icons/alert.svg" width="15" height="15" align="absmiddle" alt="" /> **Third-Party Ownership &amp; Safety Disclosure:** LIME Harness does **not** own, create, maintain, verify, or sandbox any third-party plugins, skills, or MCP servers shown or installed through this app. All third-party plugins, skills, and MCP servers belong to their respective original authors (and `dsh-lime-style` is a standalone MIT-attributed skin derivative of `Nwflower/dsh-claude-style`). Install everything at your own risk — unverified third-party content can contain malware.
 
 ---
 
@@ -198,20 +198,20 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 ## <img src="docs/icons/camera.svg" width="20" height="20" align="absmiddle" alt="" /> Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/01-setup-hub.png" width="49%" alt="LIME Hub Setup Tab" />
-  <img src="docs/screenshots/05-strata-tweaks.png" width="49%" alt="LIME Hub Strata Tweaks" />
+  <img src="docs/screenshots/01-setup-hub.png" width="49%" alt="LIME Harness Setup Tab" />
+  <img src="docs/screenshots/05-strata-tweaks.png" width="49%" alt="LIME Harness Strata Tweaks" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/02-plugins-hub.png" width="49%" alt="LIME Hub Plugins &amp; Hub" />
-  <img src="docs/screenshots/03-skills-hub.png" width="49%" alt="LIME Hub Skills Hub" />
+  <img src="docs/screenshots/02-plugins-hub.png" width="49%" alt="LIME Harness Plugins &amp; Hub" />
+  <img src="docs/screenshots/03-skills-hub.png" width="49%" alt="LIME Harness Skills Hub" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/04-mcp-servers.png" width="49%" alt="LIME Hub MCP Servers Tab" />
-  <img src="docs/screenshots/07-settings.png" width="49%" alt="LIME Hub Settings &amp; Language Tab" />
+  <img src="docs/screenshots/04-mcp-servers.png" width="49%" alt="LIME Harness MCP Servers Tab" />
+  <img src="docs/screenshots/07-settings.png" width="49%" alt="LIME Harness Settings &amp; Language Tab" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/02b-plugins-discover.png" width="49%" alt="LIME Hub DSH Plugin Hub Discover" />
-  <img src="docs/screenshots/06-hardware.png" width="49%" alt="LIME Hub Hardware &amp; Console" />
+  <img src="docs/screenshots/02b-plugins-discover.png" width="49%" alt="LIME Harness DSH Plugin Hub Discover" />
+  <img src="docs/screenshots/06-hardware.png" width="49%" alt="LIME Harness Hardware &amp; Console" />
 </p>
 
 ---
@@ -220,7 +220,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 1. Go to the **[Latest Release](https://github.com/synklein/LIME-Hub/releases/latest)**.
 2. Download **`LIME-Hub-v3.1.0-win-x64-Portable.zip`** *(recommended — self-contained single executable, no .NET install required, with the LIME theme & Autonomous ComfyUI Bridge v2.3 TRELLIS.2 PBR embedded inside)* — or **`LIME-Hub-v3.1.0-Lite.exe`** if you already have the .NET 10 Desktop Runtime.
-3. Extract the folder and run **`LIME Hub.exe`**.
+3. Extract the folder and run **`LIME Harness.exe`**.
 4. Click **Auto-Setup All** on the Setup tab (or switch presets, plugins & MCPs freely and click **Apply & Save**).
 
 ### <img src="docs/icons/zap.svg" width="17" height="17" align="absmiddle" alt="" /> Tip for 8 GB VRAM + 32 GB RAM PCs
@@ -247,7 +247,7 @@ dotnet publish LocalAIStarterPack/LocalAIStarterPack.csproj -c Release -r win-x6
 
 ## <img src="docs/icons/scroll.svg" width="20" height="20" align="absmiddle" alt="" /> License
 
-LIME Hub is **Source-Available — All Rights Reserved (Personal Use Only)**.
+LIME Harness is **Source-Available — All Rights Reserved (Personal Use Only)**.
 - <img src="docs/icons/check.svg" width="15" height="15" align="absmiddle" alt="" /> **Allowed:** Download the source code, build locally for personal use, download official releases, and share links to this repository.
 - <img src="docs/icons/x.svg" width="15" height="15" align="absmiddle" alt="" /> **Not Allowed:** Redistributing, republishing, hosting modified builds/derivatives, or commercial use without written permission from **synklein**.
 

@@ -933,7 +933,7 @@ public sealed class AppInstallerService
             if (File.Exists(patchPath))
                 File.Copy(patchPath, patchPath + ".bak", overwrite: true);
 
-            // If Strata provider already existed from an older LIME Hub version, inject lime-active-model
+            // If Strata provider already existed from an older LIME Harness version, inject lime-active-model
             // right into providers.strata.models so chats automatically follow the active loaded model!
             if (hasStrataProvider && !hasAutoModel)
             {
@@ -962,7 +962,7 @@ public sealed class AppInstallerService
             var sb = new StringBuilder();
             if (string.IsNullOrWhiteSpace(cleanedExisting))
             {
-                sb.AppendLine("# LIME Hub — Unified DeepSeek Harness + Strata local auto-model bridge");
+                sb.AppendLine("# LIME Harness — Unified DeepSeek Harness + Strata local auto-model bridge");
             }
             else
             {
@@ -1046,36 +1046,158 @@ public sealed class AppInstallerService
         }
     }
 
-    public async Task<OperationResult> LaunchOrRestartDshAsync(CoreAppsSnapshot snap)
+    /// <summary>
+    /// Updates `contextWindow:` for `lime-active-model` (and matching `modelId`) inside both the source DSH profile
+    /// and the embedded `lime-embedded` runtime profile so Chat's context meter reflects Strata's configured `--max-context`.
+    /// </summary>
+    public static bool SyncStrataContextWindowToDsh(
+        string profile,
+        string modelId,
+        int contextLength,
+        Action<string>? onLog = null)
     {
-        if (string.IsNullOrWhiteSpace(snap.DshExePath) || !File.Exists(snap.DshExePath))
-            return new OperationResult(false, "DeepSeek Harness.exe was not found. Install DeepSeek Harness first.");
+        if (contextLength <= 0) return false;
 
-        return await Task.Run(async () =>
+        string srcProfile = string.IsNullOrWhiteSpace(profile) ? "desktop" : profile.Trim();
+        string runtimeProfile = DshHostService.ResolveRuntimeProfileName(srcProfile);
+        string profilesRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".dsh",
+            "profiles");
+
+        var targets = new List<string>
         {
+            Path.Combine(profilesRoot, srcProfile, "cordis.patch.yml"),
+        };
+        string rtPatch = Path.Combine(profilesRoot, runtimeProfile, "cordis.patch.yml");
+        if (!rtPatch.Equals(targets[0], StringComparison.OrdinalIgnoreCase))
+            targets.Add(rtPatch);
+
+        bool anyUpdated = false;
+        foreach (var patchPath in targets)
+        {
+            if (!File.Exists(patchPath)) continue;
             try
             {
-                bool wasRunning = IsProcessRunning("DeepSeek Harness");
-                if (wasRunning)
+                string raw = File.ReadAllText(patchPath, Encoding.UTF8);
+                string nl = raw.Contains("\r\n") ? "\r\n" : "\n";
+                var lines = raw.Replace("\r\n", "\n").Split('\n').ToList();
+
+                int strataIndent = -1;
+                int modelsIndent = -1;
+                int itemIndent = -1;
+                bool targetItem = false;
+                bool sawContextWindow = false;
+                int insertAfterIdx = -1;
+                bool fileChanged = false;
+
+                void FlushInsertIfMissing()
                 {
-                    CloseProcessesQuietly("DeepSeek Harness");
-                    await Task.Delay(700);
+                    if (targetItem && !sawContextWindow && insertAfterIdx >= 0 && insertAfterIdx < lines.Count)
+                    {
+                        string propIndent = new string(' ', itemIndent + 2);
+                        lines.Insert(insertAfterIdx + 1, $"{propIndent}contextWindow: {contextLength}");
+                        fileChanged = true;
+                    }
+                    targetItem = false;
+                    sawContextWindow = false;
+                    insertAfterIdx = -1;
                 }
 
-                Process.Start(new ProcessStartInfo
+                for (int i = 0; i < lines.Count; i++)
                 {
-                    FileName = snap.DshExePath,
-                    WorkingDirectory = Path.GetDirectoryName(snap.DshExePath) ?? "",
-                    UseShellExecute = true,
-                });
+                    string line = lines[i];
+                    string trimmed = line.Trim();
+                    if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
+                    int indent = line.Length - line.TrimStart().Length;
 
-                return new OperationResult(true, wasRunning ? "DeepSeek Harness restarted cleanly." : "Launched DeepSeek Harness.");
+                    if (strataIndent >= 0 && indent <= strataIndent)
+                    {
+                        FlushInsertIfMissing();
+                        strataIndent = -1;
+                        modelsIndent = -1;
+                    }
+
+                    if (strataIndent < 0)
+                    {
+                        if (trimmed.Equals("strata:", StringComparison.OrdinalIgnoreCase))
+                            strataIndent = indent;
+                        continue;
+                    }
+
+                    if (modelsIndent >= 0 && indent <= modelsIndent && !trimmed.StartsWith("- ", StringComparison.Ordinal))
+                    {
+                        FlushInsertIfMissing();
+                        modelsIndent = -1;
+                    }
+
+                    if (modelsIndent < 0)
+                    {
+                        if (trimmed.Equals("models:", StringComparison.OrdinalIgnoreCase))
+                            modelsIndent = indent;
+                        continue;
+                    }
+
+                    if (trimmed.StartsWith("- id:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        FlushInsertIfMissing();
+                        itemIndent = indent;
+                        string idVal = trimmed[5..].Split(" #")[0].Trim().Trim('"', '\'');
+                        targetItem = idVal.Equals("lime-active-model", StringComparison.OrdinalIgnoreCase) ||
+                                     (!string.IsNullOrWhiteSpace(modelId) && idVal.Equals(modelId.Trim(), StringComparison.OrdinalIgnoreCase));
+                        sawContextWindow = false;
+                        insertAfterIdx = i;
+                        continue;
+                    }
+
+                    if (targetItem && indent > itemIndent)
+                    {
+                        if (trimmed.StartsWith("contextWindow:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string propIndent = line[..indent];
+                            string desired = $"{propIndent}contextWindow: {contextLength}";
+                            if (!string.Equals(line, desired, StringComparison.Ordinal))
+                            {
+                                lines[i] = desired;
+                                fileChanged = true;
+                            }
+                            sawContextWindow = true;
+                        }
+                        else if (trimmed.StartsWith("name:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            insertAfterIdx = i;
+                        }
+                    }
+                }
+
+                FlushInsertIfMissing();
+
+                if (fileChanged)
+                {
+                    File.WriteAllText(patchPath, string.Join(nl, lines), new UTF8Encoding(false));
+                    anyUpdated = true;
+                    onLog?.Invoke($"[Bridge] Synced Strata contextWindow ({contextLength:N0}) into {patchPath}.");
+                }
             }
             catch (Exception ex)
             {
-                return new OperationResult(false, $"Could not launch DeepSeek Harness: {ex.Message}");
+                onLog?.Invoke($"[Bridge] Warning: could not sync contextWindow into {patchPath}: {ex.Message}");
             }
-        });
+        }
+
+        // Keep lime-embedded sync marker aligned so future DSH restarts preserve the updated contextWindow
+        if (anyUpdated && File.Exists(rtPatch))
+        {
+            try
+            {
+                string markerPath = Path.Combine(Path.GetDirectoryName(rtPatch)!, ".lime-sync-utc.txt");
+                var syncedAt = File.GetLastWriteTimeUtc(rtPatch);
+                File.WriteAllText(markerPath, syncedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture), new UTF8Encoding(false));
+            }
+            catch { /* Best-effort */ }
+        }
+
+        return anyUpdated;
     }
 
     public static async Task<OperationResult> DownloadFileAsync(

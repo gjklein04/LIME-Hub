@@ -180,7 +180,7 @@ public static class ProfileBundleService
     }
 
     /// <summary>
-    /// Creates Windows Desktop and Start Menu shortcuts pointing to the running LIME Hub.exe.
+    /// Creates Windows Desktop and Start Menu shortcuts pointing to the running LIME Harness.exe.
     /// </summary>
     public static OperationResult CreateWindowsShortcuts(bool desktop, bool startMenu)
     {
@@ -188,14 +188,14 @@ public static class ProfileBundleService
         {
             string? exePath = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
-                return new OperationResult(false, "Could not determine LIME Hub.exe path.");
+                return new OperationResult(false, "Could not determine LIME Harness.exe path.");
 
             string workDir = Path.GetDirectoryName(exePath) ?? Environment.CurrentDirectory;
             var targets = new List<string>();
             if (desktop)
-                targets.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "LIME Hub.lnk"));
+                targets.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "LIME Harness.lnk"));
             if (startMenu)
-                targets.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "LIME Hub.lnk"));
+                targets.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "LIME Harness.lnk"));
 
             if (targets.Count == 0)
                 return new OperationResult(false, "No shortcut destination selected.");
@@ -211,7 +211,7 @@ public static class ProfileBundleService
                 sb.AppendLine($"$s.TargetPath = '{escExe}'");
                 sb.AppendLine($"$s.WorkingDirectory = '{escDir}'");
                 sb.AppendLine($"$s.IconLocation = '{escExe},0'");
-                sb.AppendLine("$s.Description = 'LIME Hub — Local AI Model Environment'");
+                sb.AppendLine("$s.Description = 'LIME Harness — Local AI Model Environment'");
                 sb.AppendLine("$s.Save()");
             }
 

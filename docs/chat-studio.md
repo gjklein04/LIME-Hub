@@ -1,4 +1,4 @@
-# Chat tools in LIME Hub
+# Chat tools in LIME Harness
 
 The **Swarm** and **ComfyUI** buttons appear above the conversation in LIME’s embedded DSH window. Standalone DSH is unchanged.
 
