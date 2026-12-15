@@ -950,6 +950,15 @@ public sealed partial class MainForm
           }
           window.__limeHarnessEmbedInstalled = true;
 
+          // Embedded LIME Harness is always a desktop WebView2 host. Opt out of dsh-pocket's
+          // phone mobile-nav override (which otherwise activates at <=1023px and collides with
+          // dsh-claude-style's 56px sidebar track, crushing _centerCol into a 56px left strip).
+          try {
+            if (window.localStorage) {
+              window.localStorage.setItem('dsh-pocket.layout', 'desktop');
+            }
+          } catch (_) {}
+
           var STYLE_ID = 'lime-hub-harness-skin';
           var BRAND_TEST_RE = /\bDeepSeek\s+Harness\b/i;
           var BRAND_RE = /\bDeepSeek\s+Harness\b/gi;
@@ -965,9 +974,11 @@ public sealed partial class MainForm
             '#root { width:100%; min-width:0; height:100dvh; }',
             '#root [style*="grid-template-columns"]:has(> [data-rightbar-col]) { width:100%; min-width:0; box-sizing:border-box; }',
             // Keep DSH's native small-screen / collapsed sidebar untouched; only float the expanded sidebar as an overlay while hover-peeking on >=768px so chat never reflows.
-            'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) { grid-template-columns:var(--lime-peek-columns) !important; transition:none !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) { grid-template-columns:var(--lime-peek-columns, 56px minmax(0,1fr) minmax(0,0px)) !important; transition:none !important; }',
             'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) > [class$="_sidebarCol"] { position:absolute; grid-area:auto; inset:0 auto 0 0; z-index:40; width:max-content; box-shadow:6px 0 24px rgba(0, 0, 0, 0.28); }',
             'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) > [class$="_handle"][data-side="sidebar"] { display:none; }',
+            // Defense-in-depth: if dsh-pocket ever stamps data-mobile-nav="frame" alongside dsh-claude-style at 768-1023px, keep column 1 full-width so _centerCol can never collapse to 56px.
+            'html:not([data-lime-focus]) body[data-dsh-claude-style] #root [class$="_frame"][data-mobile-nav="frame"]:not([data-sidebar-drawer]) { grid-template-columns:minmax(0,1fr) 0px 0px !important; }',
             'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) { display:grid !important; width:100% !important; grid-template-columns:0 minmax(0,1fr) 0 !important; }',
             'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) > :is([class$="_sidebarCol"],[class$="_rightbarCol"],[class$="_handle"],[data-shell-leading],[data-sidebar-mask]) { display:none !important; }',
             'html[data-lime-focus] #root [class$="_centerCol"] { grid-area:1 / 2 !important; min-width:0; width:100% !important; box-sizing:border-box; }',

@@ -68,7 +68,7 @@
     return !!frame?.hasAttribute('data-dsh-claude-sidebar-peek');
   }
   function isFocusMode(){
-    return document.documentElement.hasAttribute('data-lime-focus');
+    return !!document.documentElement?.hasAttribute('data-lime-focus');
   }
   function pointInRect(rect, x, y){
     return !!rect && rect.width > 0 && rect.height > 0 &&
@@ -145,8 +145,8 @@
     }
     const toggle = findToggleButton(frame);
     if(!toggle) return false;
-    const cols = frame.style.getPropertyValue('grid-template-columns');
-    if(cols) frame.style.setProperty('--lime-peek-columns', cols);
+    const cols = frame.style.getPropertyValue('grid-template-columns') || window.getComputedStyle(frame).gridTemplateColumns;
+    if(cols && cols !== 'none') frame.style.setProperty('--lime-peek-columns', cols);
     frame.setAttribute('data-lime-sidebar-peek', 'open');
     hoverOpened = true;
     openedAt = Date.now();
@@ -308,12 +308,17 @@
     lastPointer = { x: e.clientX, y: e.clientY };
     evaluatePointer(e.buttons);
   }, true);
-  document.documentElement.addEventListener('pointerleave', () => {
-    lastPointer = null;
-    suppressHoverUntilLeave = false;
-    clearOpenTimer();
-    evaluatePointer(0);
-  });
+  function bindDocumentLeave(){
+    const el = document.documentElement;
+    if(!el || el.__limePointerLeaveBound) return;
+    el.__limePointerLeaveBound = true;
+    el.addEventListener('pointerleave', () => {
+      lastPointer = null;
+      suppressHoverUntilLeave = false;
+      clearOpenTimer();
+      evaluatePointer(0);
+    });
+  }
   window.addEventListener('blur', () => {
     clearOpenTimer();
   });
@@ -1127,12 +1132,16 @@
     syncFrameObserver();
   }
   function start(){
+    bindDocumentLeave();
     mount();
-    new MutationObserver(() => {
-      if(!host.isConnected || !observedFrame || !observedFrame.isConnected) mount();
-      else if(observedFrame && !isCollapsed(observedFrame) && !hoverOpened && !isDrawer(observedFrame) && !isClaudePeeking(observedFrame))
-        ensureCollapsedOnWide(observedFrame);
-    }).observe(document.body,{subtree:true,childList:true});
+    const obsTarget = document.body || document.documentElement;
+    if(obsTarget){
+      new MutationObserver(() => {
+        if(!host.isConnected || !observedFrame || !observedFrame.isConnected) mount();
+        else if(observedFrame && !isCollapsed(observedFrame) && !hoverOpened && !isDrawer(observedFrame) && !isClaudePeeking(observedFrame))
+          ensureCollapsedOnWide(observedFrame);
+      }).observe(obsTarget,{subtree:true,childList:true});
+    }
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true});
   else start();
