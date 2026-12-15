@@ -23,6 +23,25 @@ public sealed partial class MainForm
     private AppleButton? _chatUnloadBtn;
     private AppleButton? _chatMoreBtn;
     private WebView2? _chatWebView;
+    private bool _chatFullWidth;
+    private bool _chatRouteChosen;
+    private (string Provider, string Model)? _initialChatRoute;
+
+    // Make one startup decision. The Strata alias follows subsequent model loads.
+    private void PreferReadyStrata()
+    {
+        if (_chatRouteChosen || _initialChatRoute is null || _isBusy ||
+            _strataNativeState?.ActiveReadyInstance is null) return;
+        var current = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+        if (current != _initialChatRoute.Value || current == ("strata", "lime-active-model"))
+        {
+            _chatRouteChosen = true;
+            return;
+        }
+        var result = _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model");
+        _chatRouteChosen = result.Success;
+        AppendLog($"[Chat] {result.Message}");
+    }
     private bool _chatWebViewInitialized;
     private bool _chatStarting;
     private string? _chatNavigatedUrl;
@@ -321,7 +340,11 @@ public sealed partial class MainForm
             ? $" · DSH v{_appsSnap.DshLatest!.Version} update available"
             : "";
 
-        if (isDeepSeekCloud)
+        if (dshProvider == "unsloth")
+        {
+            _statusBanner.ShowMessage($"{statePrefix} · Unsloth · {dshModel}{updatePart}", AppleBadgeTone.Blue);
+        }
+        else if (isDeepSeekCloud)
         {
             string cloudModel = string.IsNullOrWhiteSpace(dshModel) ? "deepseek-chat" : dshModel;
             _statusBanner.ShowMessage(
@@ -365,7 +388,14 @@ public sealed partial class MainForm
                                dshProvider.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase);
 
         string tooltipText;
-        if (isDeepSeekCloud)
+        if (dshProvider == "unsloth")
+        {
+            _chatModelBadge.Text = $"Unsloth · {Path.GetFileName(dshModel)}";
+            _chatModelBadge.Tone = AppleBadgeTone.Blue;
+            if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
+            tooltipText = $"Unsloth · {dshModel}";
+        }
+        else if (isDeepSeekCloud)
         {
             string cloudModel = string.IsNullOrWhiteSpace(dshModel) ? "deepseek-chat" : dshModel;
             _chatModelBadge.Text = $"DeepSeek Cloud: {cloudModel}";
@@ -460,6 +490,7 @@ public sealed partial class MainForm
         {
             var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
             string targetUrl = _comfyHost.CurrentUrl ?? _liveTelemetry.ComfyUiUrl ?? ComfyUiHostService.BaseUrl;
+            menu.Items.Add("Open workflow editor in LIME", null, async (_, _) => await OpenComfyEditorAsync());
             bool isRunning = _comfyHost.IsRunning || _liveTelemetry.ComfyUiOnline;
 
             var openItem = new ToolStripMenuItem($"Open ComfyUI in Browser ({targetUrl.Replace("http://", "", StringComparison.OrdinalIgnoreCase)})");
@@ -500,6 +531,49 @@ public sealed partial class MainForm
             var reloadChat = new ToolStripMenuItem("↻ Reload Embedded Chat");
             reloadChat.Click += async (_, _) => await RestartEmbeddedDshAndReloadChatAsync();
             menu.Items.Add(reloadChat);
+
+            var focus = new ToolStripMenuItem("Full-width chat")
+            {
+                Enabled = _chatWebViewInitialized,
+                Checked = _chatFullWidth
+            };
+            focus.Click += async (_, _) =>
+            {
+                _chatFullWidth = !_chatFullWidth;
+                await SyncChatEmbedThemeAsync();
+            };
+            menu.Items.Add(focus);
+
+            const string swarm = "lime-swarm";
+            bool exists = Directory.Exists(Path.Combine(SkillsHubService.GlobalDshSkillsDir, swarm))
+                || Directory.Exists(Path.Combine(SkillsHubService.GlobalAgentsSkillsDir, swarm));
+            var install = new ToolStripMenuItem(exists ? "LIME Swarm · /lime-swarm" : "Install LIME Swarm skill");
+            install.Click += (_, _) =>
+            {
+                string help = "Try /lime-swarm Review this change for regressions.\nManage or disable the skill in Skills Hub.";
+                if (!exists && !Directory.Exists(Path.Combine(SkillsHubService.GlobalDshSkillsDir, swarm)))
+                {
+                    var result = _skillsService.SaveCustomSkill(swarm,
+                        "On explicit /lime-swarm requests, coordinate a proposal and an independent review.",
+                        "", """
+                        Use only for an explicit swarm request. Ask for the objective if missing.
+                        Define success criteria. If permitted and available, use native subagents
+                        for two independent read-only assignments. Give each the goal and only the
+                        necessary context. One proposes a solution with evidence. The other looks
+                        for failure cases and suggests verification. No nested delegation, edits,
+                        external actions or permission changes by workers. Wait for both and
+                        release workers when supported. Report any failed or unavailable worker.
+                        If delegation is unavailable, label the result single-model and perform
+                        both passes yourself. Never claim parallel execution without tool results.
+                        Resolve conflicts against evidence. Only the coordinator may implement
+                        changes within the original request. Verify and summarize the outcome,
+                        evidence and remaining uncertainties.
+                        """, saveToDshDir: true);
+                    help = result.Success ? "Reload Chat to discover the new skill.\n" + help : result.Message;
+                }
+                MessageBox.Show(this, help, "LIME Swarm");
+            };
+            menu.Items.Add(install);
 
             var manageModels = new ToolStripMenuItem("⚙ Manage Models");
             manageModels.Click += (_, _) =>
@@ -649,6 +723,9 @@ public sealed partial class MainForm
             SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n2/3 Wiring automatic model bridge & plugins…", startBtnEnabled: false);
             _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
 
+            _initialChatRoute ??= DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+            PreferReadyStrata();
+
             // 3. Start headless DeepSeek Harness server for the active profile (loads ALL installed DSH plugins!)
             SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n3/3 Opening Embedded AI Chat…", startBtnEnabled: false);
             var dshRes = await _dshHost.EnsureStartedAsync(_prefs.PreferredDshProfile, AppendLog);
@@ -705,6 +782,8 @@ public sealed partial class MainForm
                 _chatWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
                     BuildLimeHarnessEmbedScript(AppleTheme.Current.IsDark));
+                using var script = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("ChatTools.js")!);
+                await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script.ReadToEnd());
 
                 _chatWebView.CoreWebView2.WebMessageReceived += ChatWebView_WebMessageReceived;
                 _chatWebView.CoreWebView2.NavigationCompleted += ChatWebView_NavigationCompleted;
@@ -748,7 +827,7 @@ public sealed partial class MainForm
             var core = _chatWebView.CoreWebView2;
             if (core is null) return;
             string isDarkLiteral = AppleTheme.Current.IsDark ? "true" : "false";
-            await core.ExecuteScriptAsync($"if (window.__limeApplyTheme) window.__limeApplyTheme({isDarkLiteral});");
+            await core.ExecuteScriptAsync($"document.documentElement.toggleAttribute('data-lime-focus', {_chatFullWidth.ToString().ToLowerInvariant()}); if (window.__limeApplyTheme) window.__limeApplyTheme({isDarkLiteral});");
         }
         catch
         {
@@ -760,6 +839,9 @@ public sealed partial class MainForm
     {
         try
         {
+            if (!Uri.TryCreate(_chatNavigatedUrl, UriKind.Absolute, out var chat) ||
+                !Uri.TryCreate(e.Source, UriKind.Absolute, out var source) ||
+                !chat.IsLoopback || chat.GetLeftPart(UriPartial.Authority) != source.GetLeftPart(UriPartial.Authority)) return;
             string rawJson = e.WebMessageAsJson;
             if (string.IsNullOrWhiteSpace(rawJson)) return;
 
@@ -768,6 +850,20 @@ public sealed partial class MainForm
             if (!doc.RootElement.TryGetProperty("type", out var typeProp)) return;
 
             string? msgType = typeProp.GetString();
+            if (msgType == "lime-media-setup" && doc.RootElement.TryGetProperty("mode", out var workflow))
+            {
+                _ = SetupMediaAsync(workflow.GetString() ?? "");
+                return;
+            }
+            if (msgType == "lime-media-pick") { PickMediaImages(); return; }
+            if (msgType == "lime-media-recent" && doc.RootElement.TryGetProperty("name", out var output))
+            {
+                if (_recentImages.TryGetValue(output.GetString() ?? "", out var file)) SelectMediaImages([file]);
+                return;
+            }
+            if (msgType == "lime-media-run") { _ = RunMediaAsync(doc.RootElement.Clone()); return; }
+            if (msgType == "lime-comfy-editor") { _ = OpenComfyEditorAsync(); return; }
+            if (msgType == "lime-comfy-status") { _ = ReportComfyQueueAsync(); return; }
             if (string.Equals(msgType, "lime-ready", StringComparison.OrdinalIgnoreCase))
             {
                 _ = SyncChatEmbedThemeAsync();
@@ -847,28 +943,31 @@ public sealed partial class MainForm
           window.__limeHarnessEmbedInstalled = true;
 
           var STYLE_ID = 'lime-hub-harness-skin';
-          var BRAND_TEST_RE = /\bDeepSeek\s+Harness\b/i;
-          var BRAND_RE = /\bDeepSeek\s+Harness\b/gi;
-          var SKIP_TAGS = {
-            SCRIPT: true,
-            STYLE: true,
-            NOSCRIPT: true,
-            TEXTAREA: true,
-            INPUT: true,
-            CODE: true,
-            PRE: true,
-            KBD: true,
-            SAMP: true
-          };
-
           var currentDark = {{initialDark}};
-          var isMutatingBrand = false;
-          var brandTimer = null;
           var providerTimer = null;
           var lastProviderPing = 0;
           var readyPosted = false;
 
+          // DSH normally auto-places these items. A hidden sidebar must not
+          // shift the conversation into the collapsed first track.
           var SKIN_CSS = [
+            '#root { width:100%; min-width:0; height:100dvh; }',
+            '#root [style*="grid-template-columns"]:has(> [data-rightbar-col]) { width:100%; min-width:0; box-sizing:border-box; }',
+            '#root [class$="_sidebarCol"] { grid-area:1 / 1; }',
+            '#root [class$="_centerCol"] { grid-area:1 / 2 !important; min-width:0; width:100% !important; box-sizing:border-box; }',
+            '#root [data-rightbar-col] { grid-area:1 / 3; }',
+            // Keep the native collapsed rail. When DSH expands it (including on
+            // wide screens), float the drawer over chat instead of resizing chat.
+            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_centerCol"] { grid-area:1 / 1 / 2 / 3 !important; margin-left:48px !important; width:calc(100% - 48px) !important; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"] { z-index:12; position:relative; min-width:48px; max-width:85vw; width:100%; box-sizing:border-box; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"]:not(:hover) { width:48px !important; overflow:hidden !important; background:var(--lime-surface) !important; }',
+            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:has(> [class*="_collapsed"])) > * { opacity:0; pointer-events:none; }',
+            'html:not([data-lime-focus]) #root [class$="_sidebarCol"]:not(:hover):not(:has(> [class*="_collapsed"]))::after { content:"☰"; position:absolute; top:14px; left:15px; color:var(--lime-accent); font-size:18px; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"] > [class$="_sidebarCol"]:hover { width:min(286px,85vw) !important; background:var(--lime-surface) !important; box-shadow:5px 0 20px #0003; }',
+            'html:not([data-lime-focus]) #root [class$="_frame"]:has(> [class$="_sidebarCol"]) > [class$="_handle"]:first-of-type { pointer-events:none; }',
+            'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) { display:grid !important; width:100% !important; grid-template-columns:0 minmax(0,1fr) 0 !important; }',
+            'html[data-lime-focus] #root [class$="_frame"]:has(> [class$="_centerCol"]) > :is([class$="_sidebarCol"],[class$="_rightbarCol"],[class$="_handle"]) { display:none !important; }',
+            'html[data-lime-focus] #root [class$="_centerCol"] :is([class$="_mainPanel"],[class$="_scrollBody"],[class$="_composerSeat"],[class*="_composerStack"],[class$="_viewArea"],[class$="_column"]) { min-width:0 !important; width:100% !important; max-width:100% !important; box-sizing:border-box; }',
             ':root[data-lime-theme="dark"] {',
             '  color-scheme: dark;',
             '  --lime-canvas: #0B0D10;',
@@ -1020,86 +1119,6 @@ public sealed partial class MainForm
 
           window.__limeApplyTheme = applyTheme;
 
-          function replaceBrandString(text) {
-            if (!text || !BRAND_TEST_RE.test(text)) return text;
-            BRAND_RE.lastIndex = 0;
-            return text.replace(BRAND_RE, 'LIME Hub');
-          }
-
-          function rebrandTitle() {
-            try {
-              if (!document.title) {
-                document.title = 'LIME Hub';
-                return;
-              }
-              var next = replaceBrandString(document.title);
-              if (next !== document.title) {
-                document.title = next;
-              }
-            } catch (_) {}
-          }
-
-          function shouldSkipElement(el) {
-            if (!el || el.nodeType !== 1) return false;
-            if (SKIP_TAGS[el.tagName]) return true;
-            if (el.isContentEditable) return true;
-            if (el.closest && el.closest('pre,code,textarea,input,[contenteditable="true"]')) return true;
-            return false;
-          }
-
-          function rebrandElementAttributes(el) {
-            if (!el || el.nodeType !== 1 || shouldSkipElement(el)) return;
-            var attrs = ['title', 'aria-label', 'placeholder', 'alt'];
-            for (var i = 0; i < attrs.length; i++) {
-              var attr = attrs[i];
-              var val = el.getAttribute(attr);
-              if (val) {
-                var next = replaceBrandString(val);
-                if (next !== val) el.setAttribute(attr, next);
-              }
-            }
-          }
-
-          function rebrandDom() {
-            if (isMutatingBrand) return;
-            isMutatingBrand = true;
-            try {
-              ensureStyleElement();
-              rebrandTitle();
-              var root = document.body || document.documentElement;
-              if (!root || !document.createTreeWalker) return;
-
-              var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-              var node;
-              while ((node = walker.nextNode())) {
-                var parent = node.parentElement;
-                if (!parent || shouldSkipElement(parent)) continue;
-                var val = node.nodeValue;
-                if (!val) continue;
-                var next = replaceBrandString(val);
-                if (next !== val) {
-                  node.nodeValue = next;
-                }
-              }
-
-              var labeled = root.querySelectorAll('[title],[aria-label],[placeholder],[alt]');
-              for (var j = 0; j < labeled.length; j++) {
-                rebrandElementAttributes(labeled[j]);
-              }
-            } catch (_) {
-            } finally {
-              isMutatingBrand = false;
-            }
-          }
-
-          function scheduleRebrand() {
-            if (brandTimer !== null) return;
-            brandTimer = window.setTimeout(function () {
-              brandTimer = null;
-              rebrandDom();
-            }, 180);
-          }
-
           function scheduleProviderCheck() {
             var now = Date.now();
             if (now - lastProviderPing < 1200) {
@@ -1124,28 +1143,14 @@ public sealed partial class MainForm
 
           function startObservers() {
             applyTheme(currentDark);
-            rebrandDom();
             notifyReadyOnce();
-
-            if (typeof MutationObserver === 'function' && document.documentElement) {
-              var obs = new MutationObserver(function () {
-                if (!isMutatingBrand) scheduleRebrand();
-              });
-              obs.observe(document.documentElement, {
-                childList: true,
-                subtree: true,
-                characterData: true
-              });
-            }
 
             document.addEventListener('click', function () { scheduleProviderCheck(); }, true);
             document.addEventListener('change', function () { scheduleProviderCheck(); }, true);
             window.addEventListener('hashchange', function () {
-              scheduleRebrand();
               scheduleProviderCheck();
             });
             window.addEventListener('popstate', function () {
-              scheduleRebrand();
               scheduleProviderCheck();
             });
           }
@@ -1219,9 +1224,9 @@ public sealed partial class MainForm
                 foreach (var entry in readyModels)
                 {
                     var captured = entry;
-                    string prefix = entry.IsLoaded ? (!isDeepSeekActive ? "✓ " : "● ") : "   ";
+                    string prefix = entry.IsLoaded ? (activeProvider == "strata" ? "✓ " : "● ") : "   ";
                     string suffix = entry.IsLoaded
-                        ? (!isDeepSeekActive ? " (Active)" : " (In VRAM — Switch to Local)")
+                        ? (activeProvider == "strata" ? " (Active)" : " (In VRAM — Switch to Local)")
                         : "";
                     var item = new ToolStripMenuItem($"{prefix}{entry.Label}{suffix}");
                     item.Click += async (_, _) => await LoadStrataModelAndSyncChatAsync(captured.ModelId, captured.Label);
@@ -1233,9 +1238,9 @@ public sealed partial class MainForm
                 foreach (var m in _strataSnap.Models)
                 {
                     var captured = m;
-                    string prefix = m.IsCurrentlyLoaded ? (!isDeepSeekActive ? "✓ " : "● ") : "   ";
+                    string prefix = m.IsCurrentlyLoaded ? (activeProvider == "strata" ? "✓ " : "● ") : "   ";
                     string suffix = m.IsCurrentlyLoaded
-                        ? (!isDeepSeekActive ? " (Active)" : " (In VRAM — Switch to Local)")
+                        ? (activeProvider == "strata" ? " (Active)" : " (In VRAM — Switch to Local)")
                         : "";
                     var item = new ToolStripMenuItem($"{prefix}{m.DisplayName} ({m.QuantTag}){suffix}");
                     item.Click += async (_, _) => await LoadStrataModelAndSyncChatAsync(captured.ModelName, captured.DisplayName);
@@ -1248,6 +1253,18 @@ public sealed partial class MainForm
                 menu.Items.Add(empty);
             }
 
+            var unsloth = new ToolStripMenuItem("Unsloth");
+            foreach (var id in DshHostService.ReadUnslothModels(_prefs.PreferredDshProfile).Distinct())
+            {
+                var item = new ToolStripMenuItem(id == "lime-active-model" ? "Use loaded Unsloth model" : id)
+                {
+                    Checked = activeProvider == "unsloth" && activeModel == id
+                };
+                item.Click += async (_, _) => await SwitchChatProviderAsync("unsloth", id, $"Unsloth · {id}");
+                unsloth.DropDownItems.Add(item);
+            }
+            if (unsloth.HasDropDownItems) menu.Items.Add(unsloth);
+
             // Section 2: DeepSeek Cloud (Optional) & DSH Engine Updates
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("☁ DeepSeek Cloud (Optional)") { Enabled = false });
@@ -1257,7 +1274,7 @@ public sealed partial class MainForm
             var dsChatItem = new ToolStripMenuItem(
                 (isDeepSeekChat ? "✓ " : "   ") + "Switch Chat to DeepSeek Cloud (deepseek-chat)");
             dsChatItem.Click += async (_, _) =>
-                await SwitchChatToDeepSeekCloudAsync("deepseek-chat", "DeepSeek Cloud (deepseek-chat)");
+                await SwitchChatProviderAsync("deepseek", "deepseek-chat", "DeepSeek Cloud (deepseek-chat)");
             menu.Items.Add(dsChatItem);
 
             bool isDeepSeekReasoner = isDeepSeekActive &&
@@ -1265,7 +1282,7 @@ public sealed partial class MainForm
             var dsReasonerItem = new ToolStripMenuItem(
                 (isDeepSeekReasoner ? "✓ " : "   ") + "Switch Chat to DeepSeek Reasoner (deepseek-reasoner)");
             dsReasonerItem.Click += async (_, _) =>
-                await SwitchChatToDeepSeekCloudAsync("deepseek-reasoner", "DeepSeek Reasoner (deepseek-reasoner)");
+                await SwitchChatProviderAsync("deepseek", "deepseek-reasoner", "DeepSeek Reasoner (deepseek-reasoner)");
             menu.Items.Add(dsReasonerItem);
 
             string updateLabel = IsDshUpdateAvailable()
@@ -1288,19 +1305,22 @@ public sealed partial class MainForm
         });
     }
 
-    private async Task SwitchChatToDeepSeekCloudAsync(string modelId, string displayLabel)
+    private async Task SwitchChatProviderAsync(string provider, string modelId, string displayLabel)
     {
         if (_isBusy) return;
         SetBusy(true, $"Switching Chat to {displayLabel}…", indeterminate: true);
         try
         {
             var res = await Task.Run(() =>
-                _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "deepseek", modelId));
+                _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, provider, modelId));
+            if (res.Success) _chatRouteChosen = true;
             AppendLog($"[Chat] {res.Message}");
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(
                 res.Success
-                    ? $"Switched Chat to {displayLabel} — sign in or set your API key in Chat Settings if not already signed in."
+                    ? provider == "unsloth"
+                        ? $"Selected {displayLabel}. Make sure Unsloth is running."
+                        : $"Switched Chat to {displayLabel} — sign in or set your API key in Chat Settings if not already signed in."
                     : res.Message,
                 res.Success ? AppleBadgeTone.Blue : AppleBadgeTone.Red);
         }
@@ -1347,15 +1367,6 @@ public sealed partial class MainForm
         SetBusy(true, $"Loading {displayName} in Strata (Chat will auto-switch)…", indeterminate: true);
         try
         {
-            var (curProvider, curModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
-            if (!string.Equals(curProvider, "strata", StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(curModel, "lime-active-model", StringComparison.OrdinalIgnoreCase))
-            {
-                var swRes = await Task.Run(() =>
-                    _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model"));
-                AppendLog($"[Chat] {swRes.Message}");
-            }
-
             var up = await _strataHost.EnsureStartedAsync(AppendLog);
             if (!up.Success)
             {
@@ -1377,6 +1388,11 @@ public sealed partial class MainForm
                 res = await _strataHost.LoadModelAsync(modelId, unloadOthersFirst: true);
             }
 
+            if (res.Success)
+            {
+                res = _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model");
+                if (res.Success) _chatRouteChosen = true;
+            }
             _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(

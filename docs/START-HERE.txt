@@ -1,0 +1,27 @@
+LIME Hub 4.2.0 | Windows x64
+
+1. Extract the entire Unified ZIP to a short, writable local folder.
+   Keep the runtimes directory next to LIME Hub.exe. Launch LIME Hub.exe.
+   The Unified build includes .NET, Strata and DeepSeek Harness. If embedded
+   chat reports a missing Microsoft Edge WebView2 Runtime, install it from
+   https://developer.microsoft.com/microsoft-edge/webview2/ and relaunch.
+
+2. Open Models, choose a chat model that fits your memory and load it.
+   Open Chat. Switch Model lets you change the active provider. Unsloth
+   options appear only when configured locally. Swarm uses the current
+   model and depends on its tool support and DSH permissions.
+
+3. Optional media tools need ComfyUI. In Chat, open ComfyUI, choose a
+   workflow and click Check & install. Complete ComfyUI Desktop's first
+   launch, including Python and GPU setup. Return and click Check & install
+   again for that workflow's models. Repeat for other presets as needed.
+   Use Setup for the optional ComfyUI bridge and 3D tools.
+
+4. Try Rotate on a small image or create a slideshow from two images.
+   These use ComfyUI without extra AI weights. Edit needs FLUX Schnell.
+   AI video needs Wan and substantial GPU memory. Unload the chat model
+   before large renders if memory is limited. See chat-studio.md for details.
+
+Internet is required for first-time downloads. Your chat models, profiles,
+history, custom nodes, provider accounts and generated media are not bundled.
+To update, extract a newer Unified ZIP to a new folder and run that copy.

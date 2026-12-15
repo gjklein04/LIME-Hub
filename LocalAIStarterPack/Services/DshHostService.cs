@@ -457,6 +457,40 @@ public sealed class DshHostService : IDisposable
         }
     }
 
+    public static IEnumerable<string> ReadUnslothModels(string profile)
+    {
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dsh", "profiles");
+        var files = new[] { profile, ResolveRuntimeProfileName(profile) }
+            .Select(p => Path.Combine(root, p, "cordis.patch.yml"))
+            .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc);
+        foreach (var file in files)
+        {
+            string[] lines;
+            try { lines = File.ReadAllLines(file); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            bool inProvider = false, inModels = false;
+            foreach (var line in lines)
+            {
+                string value = line.Trim();
+                if (value.Length == 0 || value.StartsWith('#')) continue;
+                int indent = line.Length - line.TrimStart().Length;
+                if (indent <= 6)
+                {
+                    inProvider = indent == 6 && value == "unsloth:";
+                    inModels = false;
+                }
+                else if (inProvider && indent == 8) inModels = value == "models:";
+                else if (inModels && indent == 10 && value.StartsWith("- id:"))
+                {
+                    var id = value[5..].Split(" #")[0].Trim().Trim('"', '\'');
+                    if (Regex.IsMatch(id, @"^[\w./:+-]+$")) yield return id;
+                }
+            }
+            yield break;
+        }
+    }
+
     private static bool TryReadAgentDefaultModelFromFile(string patchPath, out string provider, out string model)
     {
         provider = "";
