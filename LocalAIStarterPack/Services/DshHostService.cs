@@ -29,6 +29,36 @@ public sealed class DshHostService : IDisposable
         @"https?://(?:127\.0\.0\.1|localhost):\d+[^\s'""<>]*",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    private static readonly Regex AgentDefaultModelHeaderRegex = new(
+        @"(?m)^-\s+id:\s*['""]?agent-default-model['""]?[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex NextTopLevelItemRegex = new(
+        @"(?m)^-\s+",
+        RegexOptions.Compiled);
+
+    private static readonly Regex ProviderReadRegex = new(
+        @"(?m)^[ \t]+provider:[ \t]*(?:'([^']*)'|""([^""]*)""|([^\s#]+))",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex ModelReadRegex = new(
+        @"(?m)^[ \t]+model:[ \t]*(?:'([^']*)'|""([^""]*)""|([^\s#]+))",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex ProviderReplaceRegex = new(
+        @"(?m)^([ \t]+)provider:[ \t]*[^\r\n]*",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex ModelReplaceRegex = new(
+        @"(?m)^([ \t]+)model:[ \t]*[^\r\n]*",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex ConfigHeaderRegex = new(
+        @"(?m)^([ \t]+)config:[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly object PatchFileLock = new();
+
     private static readonly JsonSerializerOptions PrettyJson = new()
     {
         WriteIndented = true,
@@ -131,6 +161,7 @@ public sealed class DshHostService : IDisposable
 
             var urlTcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             string? lastErrorLine = null;
+            string? untokenizedUrl = null;
 
             void InspectLine(string raw)
             {
@@ -146,19 +177,30 @@ public sealed class DshHostService : IDisposable
                     lastErrorLine = clean;
                 }
 
-                var m = UrlRegex.Match(clean);
-                if (m.Success)
+                foreach (Match m in UrlRegex.Matches(clean))
                 {
-                    string found = m.Value.TrimEnd('.', ',', ';', ')');
-                    // Prefer the tokenized entry URL when authentication-token prints one
+                    string found = m.Value.TrimEnd('.', ',', ';', ')', ']', '}');
+                    if (!Uri.TryCreate(found, UriKind.Absolute, out var u))
+                        continue;
+
+                    // Strictly ignore URLs from unrelated plugins/services on other ports (e.g. dsh-pocket)
+                    if (u.Port != port)
+                        continue;
+
+                    if (!u.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
+                        !u.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    // Prefer the tokenized entry URL when dsh web prints `?token=...`
                     if (found.Contains("token=", StringComparison.OrdinalIgnoreCase))
                     {
                         CurrentUrl = found;
                         urlTcs.TrySetResult(found);
+                        break;
                     }
-                    else if (string.IsNullOrEmpty(CurrentUrl))
+                    else if (Volatile.Read(ref untokenizedUrl) is null)
                     {
-                        CurrentUrl = found;
+                        Volatile.Write(ref untokenizedUrl, found);
                     }
                 }
             }
@@ -176,33 +218,51 @@ public sealed class DshHostService : IDisposable
             proc.BeginErrorReadLine();
             _process = proc;
 
-            // Wait up to 35s for either a tokenized entry URL on stdout OR a responsive HTTP listener on 127.0.0.1:<port>
-            var deadline = DateTime.UtcNow.AddSeconds(35);
+            // Wait up to 55s for plugins/MCP servers to finish initializing and for `dsh web`
+            // to print its tokenized entry URL (`http://127.0.0.1:<port>/?token=...`).
+            var deadline = DateTime.UtcNow.AddSeconds(55);
+            bool sawAuthRequired = false;
             while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
             {
                 if (urlTcs.Task.IsCompleted)
                 {
-                    if (!string.IsNullOrEmpty(CurrentUrl) && !proc.HasExited)
-                        break;
-                    if (proc.HasExited)
-                        break;
-                }
-
-                if (!string.IsNullOrEmpty(CurrentUrl) && await ProbePortAsync(port, ct))
-                {
-                    // Give token line 600ms to arrive in case base URL printed just before tokenized URL
-                    await Task.WhenAny(urlTcs.Task, Task.Delay(600, ct));
+                    var resolved = urlTcs.Task.Result;
+                    if (!string.IsNullOrEmpty(resolved))
+                        CurrentUrl = resolved;
                     break;
                 }
 
-                if (await ProbePortAsync(port, ct))
+                var probe = await ProbePortAsync(port, ct);
+                if (probe.Alive)
                 {
-                    await Task.WhenAny(urlTcs.Task, Task.Delay(800, ct));
-                    CurrentUrl ??= $"http://127.0.0.1:{port}/";
-                    break;
+                    if (probe.RequiresAuth)
+                    {
+                        // HTTP 401 means the server requires `?token=...` authentication.
+                        // NEVER fall back to bare `http://127.0.0.1:{port}/` — keep waiting for urlTcs.Task!
+                        sawAuthRequired = true;
+                    }
+                    else
+                    {
+                        // Server responded without auth requirement (e.g. HTTP 200).
+                        // Still allow up to 1500ms for a tokenized URL line to arrive before falling back.
+                        await Task.WhenAny(urlTcs.Task, Task.Delay(1500, ct));
+                        if (proc.HasExited)
+                            break;
+                        if (urlTcs.Task.IsCompleted && !string.IsNullOrEmpty(urlTcs.Task.Result))
+                            CurrentUrl = urlTcs.Task.Result;
+                        else
+                            CurrentUrl ??= Volatile.Read(ref untokenizedUrl) ?? $"http://127.0.0.1:{port}/";
+                        break;
+                    }
                 }
 
-                await Task.Delay(350, ct);
+                await Task.WhenAny(urlTcs.Task, Task.Delay(350, ct));
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                StopProcessUnlocked();
+                ct.ThrowIfCancellationRequested();
             }
 
             if (proc.HasExited)
@@ -210,11 +270,27 @@ public sealed class DshHostService : IDisposable
                 string reason = string.IsNullOrWhiteSpace(lastErrorLine)
                     ? $"Exited with code {proc.ExitCode}."
                     : lastErrorLine;
+                StopProcessUnlocked();
                 return new OperationResult(false, $"Embedded DeepSeek Harness exited during startup: {reason}");
+            }
+
+            bool hasToken = !string.IsNullOrEmpty(CurrentUrl) &&
+                            CurrentUrl.Contains("token=", StringComparison.OrdinalIgnoreCase);
+            if (!hasToken)
+            {
+                var finalProbe = await ProbePortAsync(port, ct);
+                if (sawAuthRequired || finalProbe.RequiresAuth)
+                {
+                    StopProcessUnlocked();
+                    return new OperationResult(
+                        false,
+                        "Embedded DeepSeek Harness requires token authentication (HTTP 401), but timed out after 55s before printing its tokenized session URL (?token=...). Check Activity Log for slow or failing plugins.");
+                }
             }
 
             if (string.IsNullOrEmpty(CurrentUrl))
             {
+                StopProcessUnlocked();
                 return new OperationResult(false, "Timed out waiting for embedded DeepSeek Harness server to start.");
             }
 
@@ -253,17 +329,280 @@ public sealed class DshHostService : IDisposable
         }
     }
 
-    private static async Task<bool> ProbePortAsync(int port, CancellationToken ct)
+    /// <summary>
+    /// Reads the active default provider and model from the DSH profile's cordis.patch.yml
+    /// (checking the embedded runtime profile first when newer than the source profile).
+    /// Defaults to ("strata", "lime-active-model").
+    /// </summary>
+    public static (string Provider, string Model) ReadActiveDefaultProviderModel(string profile = "desktop")
     {
         try
         {
-            using var resp = await ProbeHttp.GetAsync($"http://127.0.0.1:{port}/", ct);
-            // 200, 302, or 401 all prove the DSH webserver is live and accepting connections
-            return (int)resp.StatusCode is >= 200 and < 500;
+            string srcProfile = string.IsNullOrWhiteSpace(profile) ? "desktop" : profile.Trim();
+            string runtimeProfile = ResolveRuntimeProfileName(srcProfile);
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string profilesRoot = Path.Combine(userProfile, ".dsh", "profiles");
+
+            string srcPatch = Path.Combine(profilesRoot, srcProfile, "cordis.patch.yml");
+            string rtPatch = Path.Combine(profilesRoot, runtimeProfile, "cordis.patch.yml");
+
+            bool srcExists = File.Exists(srcPatch);
+            bool rtExists = File.Exists(rtPatch);
+
+            string? firstPath = null;
+            string? secondPath = null;
+
+            if (rtExists && srcExists)
+            {
+                if (File.GetLastWriteTimeUtc(rtPatch) > File.GetLastWriteTimeUtc(srcPatch))
+                {
+                    firstPath = rtPatch;
+                    secondPath = srcPatch;
+                }
+                else
+                {
+                    firstPath = srcPatch;
+                    secondPath = rtPatch;
+                }
+            }
+            else if (rtExists)
+            {
+                firstPath = rtPatch;
+            }
+            else if (srcExists)
+            {
+                firstPath = srcPatch;
+            }
+
+            if (firstPath is not null && TryReadAgentDefaultModelFromFile(firstPath, out var p1, out var m1))
+                return (p1, m1);
+
+            if (secondPath is not null && TryReadAgentDefaultModelFromFile(secondPath, out var p2, out var m2))
+                return (p2, m2);
+        }
+        catch { /* Fallback to default */ }
+
+        return ("strata", "lime-active-model");
+    }
+
+    /// <summary>
+    /// Switches the active `agent-default-model` provider and model in both the source profile and
+    /// the embedded runtime profile so DSH live patch reload picks up the change immediately.
+    /// </summary>
+    public OperationResult SwitchActiveProviderModel(string sourceProfile, string provider, string model)
+    {
+        if (string.IsNullOrWhiteSpace(provider))
+            return new OperationResult(false, "Provider name cannot be empty.");
+        if (string.IsNullOrWhiteSpace(model))
+            return new OperationResult(false, "Model name cannot be empty.");
+
+        string cleanProvider = provider.Trim();
+        string cleanModel = model.Trim();
+        string srcProfile = string.IsNullOrWhiteSpace(sourceProfile)
+            ? (string.IsNullOrWhiteSpace(ActiveProfile) ? "desktop" : ActiveProfile)
+            : sourceProfile.Trim();
+        string runtimeProfile = ResolveRuntimeProfileName(srcProfile);
+
+        try
+        {
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string profilesRoot = Path.Combine(userProfile, ".dsh", "profiles");
+            string srcDir = Path.Combine(profilesRoot, srcProfile);
+            string rtDir = Path.Combine(profilesRoot, runtimeProfile);
+            Directory.CreateDirectory(srcDir);
+            Directory.CreateDirectory(rtDir);
+
+            string srcPatch = Path.Combine(srcDir, "cordis.patch.yml");
+            string rtPatch = Path.Combine(rtDir, "cordis.patch.yml");
+            string markerPath = Path.Combine(rtDir, ".lime-sync-utc.txt");
+
+            lock (PatchFileLock)
+            {
+                // Preserve any recent embedded Web UI edits back to source before mutating
+                if (File.Exists(srcPatch) && File.Exists(rtPatch) &&
+                    !srcPatch.Equals(rtPatch, StringComparison.OrdinalIgnoreCase))
+                {
+                    SyncCordisPatchUnlocked(srcDir, rtDir);
+                }
+
+                UpsertAgentDefaultModelFile(srcPatch, cleanProvider, cleanModel);
+                AppInstallerService.EnsureLocalNoLoginDefaults(srcPatch);
+
+                if (!srcPatch.Equals(rtPatch, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (File.Exists(rtPatch))
+                    {
+                        UpsertAgentDefaultModelFile(rtPatch, cleanProvider, cleanModel);
+                        AppInstallerService.EnsureLocalNoLoginDefaults(rtPatch);
+                    }
+                    else
+                    {
+                        File.Copy(srcPatch, rtPatch, overwrite: true);
+                    }
+
+                    try
+                    {
+                        var syncedAt = File.Exists(rtPatch) ? File.GetLastWriteTimeUtc(rtPatch) : DateTime.UtcNow;
+                        File.WriteAllText(markerPath, syncedAt.ToString("O", CultureInfo.InvariantCulture), new UTF8Encoding(false));
+                    }
+                    catch { /* Best-effort */ }
+                }
+            }
+
+            return new OperationResult(true, $"Switched active chat model to {cleanProvider}/{cleanModel}.");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Could not switch active provider/model: {ex.Message}");
+        }
+    }
+
+    private static bool TryReadAgentDefaultModelFromFile(string patchPath, out string provider, out string model)
+    {
+        provider = "";
+        model = "";
+        try
+        {
+            if (!File.Exists(patchPath)) return false;
+            string yaml = File.ReadAllText(patchPath, Encoding.UTF8);
+            var headerMatch = AgentDefaultModelHeaderRegex.Match(yaml);
+            if (!headerMatch.Success) return false;
+
+            int blockStart = headerMatch.Index;
+            int searchFrom = headerMatch.Index + headerMatch.Length;
+            var nextMatch = searchFrom < yaml.Length ? NextTopLevelItemRegex.Match(yaml, searchFrom) : Match.Empty;
+            int blockEnd = nextMatch.Success ? nextMatch.Index : yaml.Length;
+            string block = yaml[blockStart..blockEnd];
+
+            var pm = ProviderReadRegex.Match(block);
+            var mm = ModelReadRegex.Match(block);
+
+            string p = ExtractRegexScalar(pm);
+            string m = ExtractRegexScalar(mm);
+
+            if (string.IsNullOrWhiteSpace(p))
+                return false;
+
+            provider = p;
+            model = !string.IsNullOrWhiteSpace(m)
+                ? m
+                : (p.Equals("strata", StringComparison.OrdinalIgnoreCase) ? "lime-active-model" : "deepseek-chat");
+            return true;
         }
         catch
         {
             return false;
+        }
+    }
+
+    private static string ExtractRegexScalar(Match m)
+    {
+        if (!m.Success) return "";
+        for (int i = 1; i < m.Groups.Count; i++)
+        {
+            if (m.Groups[i].Success)
+                return m.Groups[i].Value.Trim();
+        }
+        return "";
+    }
+
+    private static void UpsertAgentDefaultModelFile(string patchPath, string provider, string model)
+    {
+        string existing = File.Exists(patchPath) ? File.ReadAllText(patchPath, Encoding.UTF8) : "";
+        string nl = existing.Contains("\r\n") ? "\r\n" : "\n";
+        string fmtProvider = FormatYamlScalar(provider);
+        string fmtModel = FormatYamlScalar(model);
+
+        var headerMatch = AgentDefaultModelHeaderRegex.Match(existing);
+        if (headerMatch.Success)
+        {
+            int blockStart = headerMatch.Index;
+            int searchFrom = headerMatch.Index + headerMatch.Length;
+            var nextMatch = searchFrom < existing.Length ? NextTopLevelItemRegex.Match(existing, searchFrom) : Match.Empty;
+            int blockEnd = nextMatch.Success ? nextMatch.Index : existing.Length;
+            string block = existing[blockStart..blockEnd];
+
+            bool hasProvider = ProviderReplaceRegex.IsMatch(block);
+            bool hasModel = ModelReplaceRegex.IsMatch(block);
+
+            if (hasProvider)
+                block = ProviderReplaceRegex.Replace(block, m => $"{m.Groups[1].Value}provider: {fmtProvider}", 1);
+            if (hasModel)
+                block = ModelReplaceRegex.Replace(block, m => $"{m.Groups[1].Value}model: {fmtModel}", 1);
+
+            if (!hasProvider || !hasModel)
+            {
+                var cfgMatch = ConfigHeaderRegex.Match(block);
+                if (cfgMatch.Success)
+                {
+                    string indent = cfgMatch.Groups[1].Value + "  ";
+                    var insertSb = new StringBuilder();
+                    if (!hasProvider) insertSb.Append($"{indent}provider: {fmtProvider}{nl}");
+                    if (!hasModel) insertSb.Append($"{indent}model: {fmtModel}{nl}");
+
+                    int insertAt = cfgMatch.Index + cfgMatch.Length;
+                    string prefix = block[..insertAt];
+                    if (!prefix.EndsWith('\n')) prefix += nl;
+                    block = prefix + insertSb + block[insertAt..];
+                }
+                else
+                {
+                    int headerLen = headerMatch.Length;
+                    string prefix = block[..headerLen];
+                    if (!prefix.EndsWith('\n')) prefix += nl;
+                    string cfgBlock = $"  config:{nl}    provider: {fmtProvider}{nl}    model: {fmtModel}{nl}";
+                    block = prefix + cfgBlock + block[headerLen..];
+                }
+            }
+
+            string updated = existing[..blockStart] + block + existing[blockEnd..];
+            File.WriteAllText(patchPath, updated, new UTF8Encoding(false));
+            return;
+        }
+
+        string cleaned = AppInstallerService.StripEmptyYamlArray(existing);
+        var sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(cleaned))
+        {
+            sb.Append(cleaned.TrimEnd());
+            sb.Append(nl);
+        }
+
+        sb.Append("- id: agent-default-model").Append(nl);
+        sb.Append("  name: \"@deepseek-ai/dsh-agent-default-model\"").Append(nl);
+        sb.Append("  config:").Append(nl);
+        sb.Append($"    provider: {fmtProvider}").Append(nl);
+        sb.Append($"    model: {fmtModel}").Append(nl);
+        sb.Append("    reasoningEffort: high").Append(nl);
+
+        File.WriteAllText(patchPath, sb.ToString(), new UTF8Encoding(false));
+    }
+
+    private static string FormatYamlScalar(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return "\"\"";
+
+        bool needsQuotes = value.StartsWith('-') || value.StartsWith('?') ||
+                           value.IndexOfAny([' ', '\t', '\r', '\n', ':', '#', '\'', '"', '[', ']', '{', '}', ',', '&', '*', '!', '|', '>', '%', '@', '`']) >= 0;
+        if (!needsQuotes)
+            return value;
+
+        return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    }
+
+    private static async Task<(bool Alive, bool RequiresAuth)> ProbePortAsync(int port, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await ProbeHttp.GetAsync($"http://127.0.0.1:{port}/", ct);
+            bool alive = (int)resp.StatusCode is >= 200 and < 500;
+            bool requiresAuth = resp.StatusCode == HttpStatusCode.Unauthorized;
+            return (alive, requiresAuth);
+        }
+        catch
+        {
+            return (false, false);
         }
     }
 
@@ -391,9 +730,25 @@ public sealed class DshHostService : IDisposable
 
     private static void SyncCordisPatch(string sourceDir, string runtimeDir)
     {
+        lock (PatchFileLock)
+        {
+            SyncCordisPatchUnlocked(sourceDir, runtimeDir);
+        }
+    }
+
+    private static void SyncCordisPatchUnlocked(string sourceDir, string runtimeDir)
+    {
         string srcPatch = Path.Combine(sourceDir, "cordis.patch.yml");
         string dstPatch = Path.Combine(runtimeDir, "cordis.patch.yml");
         string markerPath = Path.Combine(runtimeDir, ".lime-sync-utc.txt");
+
+        if (srcPatch.Equals(dstPatch, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(dstPatch))
+                File.WriteAllText(dstPatch, "[]\n", new UTF8Encoding(false));
+            AppInstallerService.EnsureLocalNoLoginDefaults(dstPatch);
+            return;
+        }
 
         DateTime lastSyncUtc = DateTime.MinValue;
         if (File.Exists(markerPath))
@@ -422,10 +777,18 @@ public sealed class DshHostService : IDisposable
             }
         }
 
+        // Ensure non-blocking local onboarding defaults without overwriting any existing user DeepSeek config
         if (File.Exists(srcPatch))
+        {
+            AppInstallerService.EnsureLocalNoLoginDefaults(srcPatch);
             File.Copy(srcPatch, dstPatch, overwrite: true);
+        }
         else if (!dstExists)
+        {
             File.WriteAllText(dstPatch, "[]\n", new UTF8Encoding(false));
+        }
+
+        AppInstallerService.EnsureLocalNoLoginDefaults(dstPatch);
 
         try
         {

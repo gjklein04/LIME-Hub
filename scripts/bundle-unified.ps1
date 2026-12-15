@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputDir = "dist\LIME-Hub-Unified-win-x64",
-    [string]$ZipPath = "dist\LIME-Hub-v4.1.0-Unified-win-x64.zip",
+    [string]$ZipPath = "dist\LIME-Hub-v4.1.1-Unified-win-x64.zip",
     [switch]$PreferLocalInstalls,
     [switch]$SkipZip
 )

@@ -1032,6 +1032,8 @@ public sealed partial class MainForm : Form
             DwmHelper.ApplyModernBorderWindow(Handle, p.IsDark, p.WindowBorder);
 
         UpdateChatTheme();
+        if (_chatWebViewInitialized)
+            _ = SyncChatEmbedThemeAsync();
         LayoutChrome();
         RebuildActiveMainTab();
         UpdateBottomBar();
@@ -1504,6 +1506,8 @@ public sealed partial class MainForm : Form
 
         if (_mainTabs.SelectedIndex == 0 && !_isBusy)
             RebuildActiveMainTab();
+        else if (_mainTabs.SelectedIndex == 8 && !_isBusy && CountTotalPendingChanges() == 0)
+            ShowChatDefaultBanner();
 
         if (!silent)
         {
@@ -2332,12 +2336,7 @@ public sealed partial class MainForm : Form
         switch (_mainTabs.SelectedIndex)
         {
             case 8:
-                string loaded = _strataNativeState?.ActiveReadyInstance?.Label
-                    ?? _strataSnap.LoadedModel?.ModelId
-                    ?? "none loaded yet";
-                _statusBanner.ShowMessage(
-                    $"Embedded Chat (DeepSeek Harness + all plugins) • Auto Strata Model: {loaded}",
-                    _dshHost.IsRunning ? AppleBadgeTone.Green : AppleBadgeTone.Blue);
+                ShowChatDefaultBanner();
                 break;
             case 0:
                 _statusBanner.ShowMessage(

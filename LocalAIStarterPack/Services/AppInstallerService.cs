@@ -805,6 +805,105 @@ public sealed class AppInstallerService
     }
 
     /// <summary>
+    /// Ensures cordis.patch.yml includes non-blocking onboarding/welcome defaults so local
+    /// Strata models work immediately without a DeepSeek login wall, while NEVER overwriting
+    /// existing user account/general entries (preserving optional DeepSeek Cloud sign-in &amp; API keys).
+    /// </summary>
+    public static bool EnsureLocalNoLoginDefaults(string patchPath)
+    {
+        if (string.IsNullOrWhiteSpace(patchPath))
+            return false;
+
+        try
+        {
+            string? dir = Path.GetDirectoryName(patchPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            string existing = File.Exists(patchPath) ? File.ReadAllText(patchPath, Encoding.UTF8) : "";
+
+            bool hasAccount = HasPatchEntry(existing, "ui-settings-account");
+            bool hasGeneral = HasPatchEntry(existing, "ui-settings-general");
+            bool hasStrataProvider = existing.Contains("127.0.0.1:47831", StringComparison.OrdinalIgnoreCase) &&
+                                     existing.Contains("strata:", StringComparison.OrdinalIgnoreCase);
+            bool hasDefaultModel = HasPatchEntry(existing, "agent-default-model");
+
+            bool needAccount = !hasAccount;
+            bool needGeneral = !hasGeneral;
+            bool needDefaultModel = hasStrataProvider && !hasDefaultModel;
+
+            if (!needAccount && !needGeneral && !needDefaultModel)
+                return false;
+
+            string cleaned = StripEmptyYamlArray(existing);
+            string nl = cleaned.Contains("\r\n") ? "\r\n" : "\n";
+            var sb = new StringBuilder();
+            if (!string.IsNullOrWhiteSpace(cleaned))
+            {
+                sb.Append(cleaned.TrimEnd());
+                sb.Append(nl);
+            }
+
+            if (needAccount)
+            {
+                sb.Append("- id: ui-settings-account").Append(nl);
+                sb.Append("  name: \"@deepseek-ai/dsh-client-ui-settings-account\"").Append(nl);
+                sb.Append("  config:").Append(nl);
+                sb.Append("    version: 1").Append(nl);
+                sb.Append("    step: done").Append(nl);
+                sb.Append("    usage: detailed").Append(nl);
+                sb.Append("    developerTools: true").Append(nl);
+                sb.Append("    purpose: null").Append(nl);
+                sb.Append("    process: standard").Append(nl);
+                sb.Append("    completion: api-key").Append(nl);
+            }
+
+            if (needGeneral)
+            {
+                sb.Append("- id: ui-settings-general").Append(nl);
+                sb.Append("  name: \"@deepseek-ai/dsh-client-ui-settings-general\"").Append(nl);
+                sb.Append("  config:").Append(nl);
+                sb.Append("    welcomeNoticeVersion: 2026-08-13.1").Append(nl);
+            }
+
+            if (needDefaultModel)
+            {
+                sb.Append("- id: agent-default-model").Append(nl);
+                sb.Append("  name: \"@deepseek-ai/dsh-agent-default-model\"").Append(nl);
+                sb.Append("  config:").Append(nl);
+                sb.Append("    provider: strata").Append(nl);
+                sb.Append("    model: lime-active-model").Append(nl);
+                sb.Append("    reasoningEffort: high").Append(nl);
+            }
+
+            File.WriteAllText(patchPath, sb.ToString(), new UTF8Encoding(false));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool HasPatchEntry(string yaml, string entryId)
+    {
+        if (string.IsNullOrWhiteSpace(yaml) || string.IsNullOrWhiteSpace(entryId))
+            return false;
+
+        string pattern = $@"(?m)^\s*(?:-\s+)?id:\s*['""]?{Regex.Escape(entryId)}['""]?[ \t]*(?:#[^\r\n]*)?\r?$";
+        return Regex.IsMatch(yaml, pattern, RegexOptions.IgnoreCase);
+    }
+
+    internal static string StripEmptyYamlArray(string content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return "";
+        if (Regex.IsMatch(content, @"^\s*(?:#[^\r\n]*\r?\n\s*)*\[\]\s*$"))
+            return Regex.Replace(content, @"(?m)^\s*\[\]\s*$", "").TrimEnd();
+        return content;
+    }
+
+    /// <summary>
     /// Ensures DeepSeek Harness Desktop's cordis.patch.yml has the local Strata provider (http://127.0.0.1:47831/v1)
     /// wired up cleanly so DeepSeek Harness can immediately use your Strata models with zero manual YAML editing.
     /// </summary>
@@ -825,6 +924,8 @@ public sealed class AppInstallerService
 
             if (hasStrataProvider && hasAutoModel)
             {
+                if (EnsureLocalNoLoginDefaults(patchPath))
+                    onLog?.Invoke($"[Bridge] Applied local onboarding defaults (no DeepSeek login required) in {patchPath}.");
                 onLog?.Invoke($"[Bridge] Strata auto-model provider (lime-active-model) is already configured in {patchPath}.");
                 return new OperationResult(true, "Strata ↔ DeepSeek Harness auto-model bridge is already configured.");
             }
@@ -852,23 +953,25 @@ public sealed class AppInstallerService
                     "              high: high\r\n",
                     RegexOptions.Multiline);
                 File.WriteAllText(patchPath, updated, new UTF8Encoding(false));
+                EnsureLocalNoLoginDefaults(patchPath);
                 onLog?.Invoke($"[Bridge] Upgraded {patchPath} with lime-active-model auto-routing.");
                 return new OperationResult(true, "Upgraded Strata ↔ DeepSeek Harness bridge with Auto-Active-Model routing.");
             }
 
+            string cleanedExisting = StripEmptyYamlArray(existing);
             var sb = new StringBuilder();
-            if (string.IsNullOrWhiteSpace(existing))
+            if (string.IsNullOrWhiteSpace(cleanedExisting))
             {
                 sb.AppendLine("# LIME Hub — Unified DeepSeek Harness + Strata local auto-model bridge");
             }
             else
             {
-                sb.AppendLine(existing.TrimEnd());
+                sb.AppendLine(cleanedExisting.TrimEnd());
             }
 
             var modelEntries = installedModels.Where(m => !m.IsVirtualCatalogProfile).ToList();
 
-            if (!existing.Contains("id: agent-default-model", StringComparison.OrdinalIgnoreCase))
+            if (!HasPatchEntry(existing, "agent-default-model"))
             {
                 sb.AppendLine("- id: agent-default-model");
                 sb.AppendLine("  name: \"@deepseek-ai/dsh-agent-default-model\"");
@@ -933,6 +1036,7 @@ public sealed class AppInstallerService
             }
 
             File.WriteAllText(patchPath, sb.ToString(), new UTF8Encoding(false));
+            EnsureLocalNoLoginDefaults(patchPath);
             onLog?.Invoke($"[Bridge] Wired Strata local auto-model API ({StrataLocalBaseUrl}) into {patchPath}.");
             return new OperationResult(true, "Connected DeepSeek Harness to Strata auto-model API (127.0.0.1:47831).");
         }

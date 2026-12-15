@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.1.0) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.1.1) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.1.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.1.1" }
           New-Item -ItemType Directory -Force -Path "dist\portable", "dist\lite", "dist\out" | Out-Null
 
           dotnet publish "LocalAIStarterPack\LocalAIStarterPack.csproj" `
@@ -73,19 +73,20 @@ jobs:
           $lSize = "{0:N1} MB" -f ((Get-Item $liteExe).Length / 1MB)
 
           $notes = @'
-          ## LIME Hub __TAG__ — Single-App Auto-Start (Strata + DSH + ComfyUI) & Minimal Expandable UI
+          ## LIME Hub __TAG__ — Custom LIME Harness Embed, Instant Local Auth & Auto-Start Stack
 
           ### What's New in __TAG__
-          - **Fixed Embedded DeepSeek Harness Startup (`lime-embedded` Synced Profile)**:
-            - Eliminates `--profile desktop` startup errors by running DSH with a synced `lime-embedded` profile backed by an NTFS `node_modules` junction, two-way `cordis.patch.yml` synchronization, and the Electron-only bundle cleanly stripped.
-            - Preserves full compatibility with all existing DSH plugins, skills, and MCP servers.
-          - **Headless ComfyUI Background Host (`ComfyUiHostService`)**:
-            - New supervised headless ComfyUI host listening on `127.0.0.1:8000` with zero separate console or Electron window.
-            - Managed through LIME Hub's Win32 Kill-on-Close Job Object so ComfyUI shuts down cleanly whenever LIME Hub exits.
-          - **Full Zero-Click Auto-Start on Launch**:
-            - Opens directly into the embedded **Chat** tab once runtimes are installed, automatically booting headless Strata, auto-loading your ready model, starting headless ComfyUI in the background, and embedding DeepSeek Harness with zero manual steps.
-          - **Minimal, Dummy-Proof UI with 1-Click Expandable Drawers**:
-            - Streamlined default views with instant expandable drawers across the Sidebar (`Advanced Tools`), Setup, Settings, Models (`Advanced Engine Tweaks` & `Engine Settings`), and a decluttered Chat top bar — keeping 100% of open-source configuration edits one click away.
+          - **Fixed `dsh web authentication required` Startup Race**:
+            - Enforces a strict port-matched `?token=` wait before loading the embedded harness and never falls back to a bare URL on HTTP 401.
+            - Adds a WebView2 auto-reconnect guard so the embedded chat recovers cleanly if the local harness restarts or drops auth.
+          - **Local-First No-Login Defaults**:
+            - Automatically skips the DeepSeek onboarding login wall when running local Strata models so you can chat offline right away.
+            - Preserves optional DeepSeek Cloud login, cloud models, and official DSH updates 100% intact.
+          - **Custom LIME Hub Embedded Harness Skin**:
+            - Obsidian & LIME green Dark/Light theme sync with LIME Hub shell branding injected cleanly at runtime with zero `app.asar` patching — official DSH updates never break.
+            - Adds a live **Local Strata vs. DeepSeek Cloud** indicator and switcher directly in the Chat tab.
+          - **Full Single-App Auto-Start & Minimal Expandable UI**:
+            - Auto-starts headless Strata, synced DSH (`lime-embedded`), and headless ComfyUI (`127.0.0.1:8000`) on launch with streamlined defaults and 1-click expandable drawers for advanced controls.
 
           ---
 
@@ -122,7 +123,7 @@ jobs:
           $portableExe = "dist\out\LIME-Hub-$tag-Portable.exe"
           $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
           $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
-          $title = "LIME Hub $tag — Single-App Auto-Start (Strata + DSH + ComfyUI) & Minimal Expandable UI"
+          $title = "LIME Hub $tag — Custom LIME Harness Embed, Instant Local Auth & Auto-Start Stack"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
@@ -154,7 +155,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.1.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.1.1" }
           .\scripts\bundle-unified.ps1 -ZipPath "dist\LIME-Hub-$tag-Unified-win-x64.zip"
 
       - name: Upload Unified Bundle Artifact

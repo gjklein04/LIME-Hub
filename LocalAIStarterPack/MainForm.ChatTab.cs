@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing.Text;
+using System.Text.Json;
 using LocalAIStarterPack.Controls;
 using LocalAIStarterPack.Services;
 using LocalAIStarterPack.Theme;
@@ -25,6 +26,9 @@ public sealed partial class MainForm
     private bool _chatWebViewInitialized;
     private bool _chatStarting;
     private string? _chatNavigatedUrl;
+    private bool _chatAuthRetryAttempted;
+    private bool _chatNeedsAuthRecovery;
+    private string? _lastChatStatusSignature;
 
     /// <summary>
     /// Ensures the persistent embedded DeepSeek Harness Chat container exists inside _canvasHost.
@@ -64,11 +68,13 @@ public sealed partial class MainForm
 
         _chatModelBadge = new AppleBadge
         {
-            Text = "No Model Loaded",
+            Text = "Local · No Model Loaded",
             Tone = AppleBadgeTone.Orange,
             ShowDot = true,
+            Cursor = Cursors.Hand,
             Location = new Point(100, 12),
         };
+        _chatModelBadge.Click += (_, _) => ShowChatModelPickerMenu(_chatModelBadge);
         _chatModelBadgePreferredWidth = _chatModelBadge.Width;
         _chatTopBar.Controls.Add(_chatModelBadge);
 
@@ -143,7 +149,13 @@ public sealed partial class MainForm
             FontSizePt = 9.4f,
             Size = new Size(220, 42),
         };
-        _chatSplashStartBtn.Click += async (_, _) => await StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: true);
+        _chatSplashStartBtn.Click += async (_, _) =>
+        {
+            if (_chatNeedsAuthRecovery || _dshHost.IsRunning)
+                await RestartEmbeddedDshAndReloadChatAsync();
+            else
+                await StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: true);
+        };
 
         _chatSplashStatus = new Label
         {
@@ -284,39 +296,125 @@ public sealed partial class MainForm
         _contentHost.Visible = true;
     }
 
+    private bool IsDshUpdateAvailable() =>
+        _appsSnap.DshInstalled &&
+        _appsSnap.DshLatest is not null &&
+        !string.IsNullOrWhiteSpace(_appsSnap.DshLatest.Version) &&
+        !string.Equals(_appsSnap.DshVersion, _appsSnap.DshLatest.Version, StringComparison.OrdinalIgnoreCase);
+
+    private void ShowChatDefaultBanner()
+    {
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(ShowChatDefaultBanner); } catch { /* Shutting down */ }
+            return;
+        }
+
+        var (dshProvider, dshModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+        bool isDeepSeekCloud = !string.IsNullOrWhiteSpace(dshProvider) &&
+                               dshProvider.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase);
+
+        string statePrefix = _dshHost.IsRunning
+            ? "LIME Harness Ready"
+            : (_chatStarting ? "Starting LIME Harness…" : "LIME Harness");
+        string updatePart = IsDshUpdateAvailable()
+            ? $" · DSH v{_appsSnap.DshLatest!.Version} update available"
+            : "";
+
+        if (isDeepSeekCloud)
+        {
+            string cloudModel = string.IsNullOrWhiteSpace(dshModel) ? "deepseek-chat" : dshModel;
+            _statusBanner.ShowMessage(
+                $"{statePrefix} · DeepSeek Cloud: {cloudModel}{updatePart}",
+                AppleBadgeTone.Blue);
+        }
+        else
+        {
+            var readyInst = _strataNativeState?.ActiveReadyInstance;
+            string loaded = readyInst?.Label
+                ?? readyInst?.ApiModelId
+                ?? _strataSnap.LoadedModel?.ModelId
+                ?? _liveTelemetry.StrataApiModelId
+                ?? "Select Model";
+            _statusBanner.ShowMessage(
+                $"{statePrefix} · Local Strata: {loaded} (No Login Required){updatePart}",
+                _dshHost.IsRunning ? AppleBadgeTone.Green : AppleBadgeTone.Blue);
+        }
+    }
+
     private void UpdateChatActiveModelHeader()
     {
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(UpdateChatActiveModelHeader); } catch { /* Shutting down */ }
+            return;
+        }
+
         if (_chatModelBadge is null || _chatModelBadge.IsDisposed) return;
 
         var readyInst = _strataNativeState?.ActiveReadyInstance;
         string? loadedName = readyInst?.Label ?? readyInst?.ApiModelId ?? _strataSnap.LoadedModel?.ModelId ?? _liveTelemetry.StrataApiModelId;
         bool isLoading = _strataNativeState?.Instances.Any(i => i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase)) == true
             || string.Equals(_strataSnap.LoadedModel?.State, "loading", StringComparison.OrdinalIgnoreCase);
+        string vramPart = _liveTelemetry.HasGpuMetrics
+            ? $" · {_liveTelemetry.VramUsedGb:0.0}/{_liveTelemetry.VramTotalGb:0.#} GB"
+            : "";
 
-        if (!string.IsNullOrWhiteSpace(loadedName))
+        var (dshProvider, dshModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+        bool isDeepSeekCloud = !string.IsNullOrWhiteSpace(dshProvider) &&
+                               dshProvider.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase);
+
+        string tooltipText;
+        if (isDeepSeekCloud)
         {
-            string vramPart = _liveTelemetry.HasGpuMetrics
-                ? $" · {_liveTelemetry.VramUsedGb:0.0}/{_liveTelemetry.VramTotalGb:0.#} GB"
-                : "";
-            _chatModelBadge.Text = $"{loadedName}{vramPart}";
+            string cloudModel = string.IsNullOrWhiteSpace(dshModel) ? "deepseek-chat" : dshModel;
+            _chatModelBadge.Text = $"DeepSeek Cloud: {cloudModel}";
+            _chatModelBadge.Tone = AppleBadgeTone.Blue;
+            if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = !string.IsNullOrWhiteSpace(loadedName);
+            tooltipText = !string.IsNullOrWhiteSpace(loadedName)
+                ? $"Chat is using DeepSeek Cloud ({cloudModel}). Local Strata model still in VRAM: {loadedName}{vramPart}. Click to switch back to Local Strata."
+                : $"Chat is using DeepSeek Cloud ({cloudModel}). Click to switch back to Local Strata (no login required).";
+        }
+        else if (!string.IsNullOrWhiteSpace(loadedName))
+        {
+            _chatModelBadge.Text = $"Local · {loadedName}{vramPart}";
             _chatModelBadge.Tone = isLoading ? AppleBadgeTone.Blue : AppleBadgeTone.Green;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = true;
+            tooltipText = $"Local Strata model active (no login needed): {loadedName}{vramPart}";
+        }
+        else if (isLoading)
+        {
+            _chatModelBadge.Text = "Local · Loading Model…";
+            _chatModelBadge.Tone = AppleBadgeTone.Blue;
+            if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
+            tooltipText = "Loading local Strata model (no login needed)…";
         }
         else if (_liveTelemetry.StrataApiOnline || _strataHost.IsOwnedByLimeHub)
         {
-            _chatModelBadge.Text = "Strata Ready · Select Model";
+            _chatModelBadge.Text = "Local · Strata Ready";
             _chatModelBadge.Tone = AppleBadgeTone.Orange;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
+            tooltipText = "Local Strata engine is ready — click to pick a local model (no login needed).";
         }
         else
         {
-            _chatModelBadge.Text = "Engine Stopped";
+            _chatModelBadge.Text = "Local · Engine Stopped";
             _chatModelBadge.Tone = AppleBadgeTone.Neutral;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
+            tooltipText = "Strata engine is stopped — click to load a local model or switch provider.";
         }
 
+        _toolTip.SetToolTip(_chatModelBadge, tooltipText);
         _chatModelBadgePreferredWidth = _chatModelBadge.Width;
         LayoutChatTopBar();
+
+        string sig = $"{dshProvider}|{dshModel}|{loadedName}|{_dshHost.IsRunning}|{IsDshUpdateAvailable()}";
+        if (!string.Equals(sig, _lastChatStatusSignature, StringComparison.Ordinal))
+        {
+            _lastChatStatusSignature = sig;
+            if (_mainTabs.SelectedIndex == 8 && !_isBusy && !_chatStarting && CountTotalPendingChanges() == 0)
+                ShowChatDefaultBanner();
+        }
     }
 
     private void UpdateChatComfyStatusPill()
@@ -509,8 +607,12 @@ public sealed partial class MainForm
     {
         if (_chatStarting) return;
         _chatStarting = true;
+        _chatAuthRetryAttempted = false;
+        _chatNeedsAuthRecovery = false;
 
         EnsureChatContainerCreated();
+        if (_chatSplashStartBtn is { IsDisposed: false })
+            _chatSplashStartBtn.Text = "🚀 Start AI Chat";
         if (autoSwitchToChat && _mainTabs.SelectedIndex != 8)
             _mainTabs.SelectedIndex = 8;
 
@@ -568,7 +670,7 @@ public sealed partial class MainForm
                 if (_chatWebView is not null) _chatWebView.Visible = true;
                 UpdateChatActiveModelHeader();
                 UpdateChatComfyStatusPill();
-                _statusBanner.ShowMessage("Embedded AI Chat ready — Strata & background services running inside LIME Hub.", AppleBadgeTone.Green);
+                ShowChatDefaultBanner();
             }
         }
         catch (Exception ex)
@@ -601,6 +703,11 @@ public sealed partial class MainForm
 
                 _chatWebView.CoreWebView2.Settings.AreDevToolsEnabled = true;
                 _chatWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                    BuildLimeHarnessEmbedScript(AppleTheme.Current.IsDark));
+
+                _chatWebView.CoreWebView2.WebMessageReceived += ChatWebView_WebMessageReceived;
+                _chatWebView.CoreWebView2.NavigationCompleted += ChatWebView_NavigationCompleted;
                 _chatWebView.CoreWebView2.NewWindowRequested += (_, args) =>
                 {
                     // Open external web links in user's browser instead of spawning stray popups
@@ -631,13 +738,439 @@ public sealed partial class MainForm
         }
     }
 
+    private async Task SyncChatEmbedThemeAsync()
+    {
+        if (!_chatWebViewInitialized || _chatWebView is null || _chatWebView.IsDisposed)
+            return;
+
+        try
+        {
+            var core = _chatWebView.CoreWebView2;
+            if (core is null) return;
+            string isDarkLiteral = AppleTheme.Current.IsDark ? "true" : "false";
+            await core.ExecuteScriptAsync($"if (window.__limeApplyTheme) window.__limeApplyTheme({isDarkLiteral});");
+        }
+        catch
+        {
+            // Ignore transient script errors while WebView2 navigates or shuts down
+        }
+    }
+
+    private void ChatWebView_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            string rawJson = e.WebMessageAsJson;
+            if (string.IsNullOrWhiteSpace(rawJson)) return;
+
+            using var doc = JsonDocument.Parse(rawJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+            if (!doc.RootElement.TryGetProperty("type", out var typeProp)) return;
+
+            string? msgType = typeProp.GetString();
+            if (string.Equals(msgType, "lime-ready", StringComparison.OrdinalIgnoreCase))
+            {
+                _ = SyncChatEmbedThemeAsync();
+                UpdateChatActiveModelHeader();
+            }
+            else if (string.Equals(msgType, "lime-provider-check", StringComparison.OrdinalIgnoreCase))
+            {
+                UpdateChatActiveModelHeader();
+            }
+        }
+        catch
+        {
+            // Never throw from WebView2 message callbacks
+        }
+    }
+
+    private async void ChatWebView_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (IsDisposed || _chatWebView is null || _chatWebView.IsDisposed)
+            return;
+
+        try
+        {
+            await SyncChatEmbedThemeAsync();
+
+            var core = _chatWebView.CoreWebView2;
+            if (core is null) return;
+
+            string? authCheck = await core.ExecuteScriptAsync(
+                "(function(){try{var t=(document.body&&document.body.innerText)?document.body.innerText:'';return t.toLowerCase().indexOf('dsh web authentication required')!==-1;}catch(_){return false;}})()");
+
+            if (string.Equals(authCheck, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                string? currentUrl = _dshHost.CurrentUrl;
+                if (!_chatAuthRetryAttempted &&
+                    !string.IsNullOrWhiteSpace(currentUrl) &&
+                    currentUrl.Contains("token=", StringComparison.OrdinalIgnoreCase))
+                {
+                    _chatAuthRetryAttempted = true;
+                    AppendLog("[Chat] Detected unauthenticated DSH web response — auto-retrying tokenized URL once…");
+                    _chatNavigatedUrl = currentUrl;
+                    core.Navigate(currentUrl);
+                    return;
+                }
+
+                _chatNeedsAuthRecovery = true;
+                AppendLog("[Chat] Embedded DSH session authentication still required after retry — showing recovery panel.");
+                if (_chatWebView is { IsDisposed: false }) _chatWebView.Visible = false;
+                if (_chatSplashPanel is { IsDisposed: false }) _chatSplashPanel.Visible = true;
+                if (_chatSplashStartBtn is { IsDisposed: false }) _chatSplashStartBtn.Text = "↻ Reconnect LIME Chat";
+                SetChatSplashStatus(
+                    "Embedded chat session requires a fresh local authentication token.\nClick 'Reconnect LIME Chat' to restart the local harness cleanly.",
+                    startBtnEnabled: true);
+                _statusBanner.ShowMessage("Embedded Chat needs a fresh session token — click Reconnect LIME Chat.", AppleBadgeTone.Orange);
+            }
+            else
+            {
+                _chatNeedsAuthRecovery = false;
+                UpdateChatActiveModelHeader();
+            }
+        }
+        catch
+        {
+            // Ignore transient navigation/script errors
+        }
+    }
+
+    private static string BuildLimeHarnessEmbedScript(bool isDark)
+    {
+        string initialDark = isDark ? "true" : "false";
+        return $$"""
+        (function () {
+          if (window.__limeHarnessEmbedInstalled) {
+            if (window.__limeApplyTheme) window.__limeApplyTheme({{initialDark}});
+            return;
+          }
+          window.__limeHarnessEmbedInstalled = true;
+
+          var STYLE_ID = 'lime-hub-harness-skin';
+          var BRAND_TEST_RE = /\bDeepSeek\s+Harness\b/i;
+          var BRAND_RE = /\bDeepSeek\s+Harness\b/gi;
+          var SKIP_TAGS = {
+            SCRIPT: true,
+            STYLE: true,
+            NOSCRIPT: true,
+            TEXTAREA: true,
+            INPUT: true,
+            CODE: true,
+            PRE: true,
+            KBD: true,
+            SAMP: true
+          };
+
+          var currentDark = {{initialDark}};
+          var isMutatingBrand = false;
+          var brandTimer = null;
+          var providerTimer = null;
+          var lastProviderPing = 0;
+          var readyPosted = false;
+
+          var SKIN_CSS = [
+            ':root[data-lime-theme="dark"] {',
+            '  color-scheme: dark;',
+            '  --lime-canvas: #0B0D10;',
+            '  --lime-surface: #12151A;',
+            '  --lime-input: #191D24;',
+            '  --lime-border: rgba(255, 255, 255, 0.08);',
+            '  --lime-border-focus: rgba(74, 222, 128, 0.45);',
+            '  --lime-accent: #22C55E;',
+            '  --lime-accent-bright: #4ADE80;',
+            '  --lime-accent-soft: rgba(34, 197, 94, 0.16);',
+            '  --lime-text: #F3F5F8;',
+            '  --lime-text-muted: #9AA3B2;',
+            '  --lime-scroll-thumb: #2A313C;',
+            '  --lime-scroll-hover: #4ADE80;',
+            '  --background: #0B0D10;',
+            '  --bg-primary: #0B0D10;',
+            '  --bg-secondary: #12151A;',
+            '  --bg-tertiary: #191D24;',
+            '  --surface: #12151A;',
+            '  --card: #12151A;',
+            '  --sidebar-background: #12151A;',
+            '  --input: #191D24;',
+            '  --primary: #22C55E;',
+            '  --accent: #4ADE80;',
+            '  --ring: #4ADE80;',
+            '}',
+            ':root[data-lime-theme="light"] {',
+            '  color-scheme: light;',
+            '  --lime-canvas: #F5F6F8;',
+            '  --lime-surface: #FFFFFF;',
+            '  --lime-input: #FFFFFF;',
+            '  --lime-border: rgba(15, 23, 42, 0.10);',
+            '  --lime-border-focus: rgba(22, 163, 74, 0.45);',
+            '  --lime-accent: #16A34A;',
+            '  --lime-accent-bright: #22C55E;',
+            '  --lime-accent-soft: rgba(22, 163, 74, 0.12);',
+            '  --lime-text: #14181F;',
+            '  --lime-text-muted: #5A6475;',
+            '  --lime-scroll-thumb: #C8CFD9;',
+            '  --lime-scroll-hover: #16A34A;',
+            '  --background: #F5F6F8;',
+            '  --bg-primary: #F5F6F8;',
+            '  --bg-secondary: #FFFFFF;',
+            '  --bg-tertiary: #FFFFFF;',
+            '  --surface: #FFFFFF;',
+            '  --card: #FFFFFF;',
+            '  --sidebar-background: #FFFFFF;',
+            '  --input: #FFFFFF;',
+            '  --primary: #16A34A;',
+            '  --accent: #16A34A;',
+            '  --ring: #16A34A;',
+            '}',
+            'html, body, #root, #app {',
+            '  background-color: var(--lime-canvas) !important;',
+            '  color: var(--lime-text);',
+            '}',
+            'aside, [data-sidebar], [class*="sidebar" i] {',
+            '  background-color: var(--lime-surface) !important;',
+            '  border-color: var(--lime-border) !important;',
+            '}',
+            ':root[data-lime-theme="dark"] [class*="card" i],',
+            ':root[data-lime-theme="dark"] [role="dialog"],',
+            ':root[data-lime-theme="dark"] [role="menu"],',
+            ':root[data-lime-theme="dark"] [role="listbox"] {',
+            '  background-color: var(--lime-surface);',
+            '  border-color: var(--lime-border);',
+            '}',
+            ':root[data-lime-theme="light"] [class*="card" i],',
+            ':root[data-lime-theme="light"] [role="dialog"],',
+            ':root[data-lime-theme="light"] [role="menu"],',
+            ':root[data-lime-theme="light"] [role="listbox"] {',
+            '  background-color: var(--lime-surface);',
+            '  border-color: var(--lime-border);',
+            '}',
+            'textarea, input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="password"], [contenteditable="true"] {',
+            '  background-color: var(--lime-input);',
+            '  border-color: var(--lime-border);',
+            '  caret-color: var(--lime-accent-bright);',
+            '}',
+            'textarea:focus, input:focus, [contenteditable="true"]:focus {',
+            '  outline-color: var(--lime-accent);',
+            '  border-color: var(--lime-border-focus) !important;',
+            '  box-shadow: 0 0 0 2px var(--lime-accent-soft) !important;',
+            '}',
+            'a, button[data-active="true"], [aria-current="page"] {',
+            '  accent-color: var(--lime-accent);',
+            '}',
+            '::selection {',
+            '  background: var(--lime-accent-soft);',
+            '  color: inherit;',
+            '}',
+            '* {',
+            '  scrollbar-width: thin;',
+            '  scrollbar-color: var(--lime-scroll-thumb) transparent;',
+            '}',
+            '::-webkit-scrollbar {',
+            '  width: 6px;',
+            '  height: 6px;',
+            '}',
+            '::-webkit-scrollbar-track {',
+            '  background: transparent;',
+            '}',
+            '::-webkit-scrollbar-thumb {',
+            '  background-color: var(--lime-scroll-thumb);',
+            '  border-radius: 999px;',
+            '}',
+            '::-webkit-scrollbar-thumb:hover {',
+            '  background-color: var(--lime-scroll-hover);',
+            '}'
+          ].join('\n');
+
+          function postToHost(payload) {
+            try {
+              if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+                window.chrome.webview.postMessage(payload);
+              }
+            } catch (_) {}
+          }
+
+          function ensureStyleElement() {
+            var host = document.head || document.documentElement;
+            if (!host) return;
+            var el = document.getElementById(STYLE_ID);
+            if (!el) {
+              el = document.createElement('style');
+              el.id = STYLE_ID;
+              el.type = 'text/css';
+              el.textContent = SKIN_CSS;
+              host.appendChild(el);
+            } else if (el.textContent !== SKIN_CSS) {
+              el.textContent = SKIN_CSS;
+            }
+          }
+
+          function applyTheme(isDarkFlag) {
+            currentDark = !!isDarkFlag;
+            var mode = currentDark ? 'dark' : 'light';
+            var root = document.documentElement;
+            if (root) {
+              root.dataset.limeTheme = mode;
+              root.style.colorScheme = mode;
+              if (root.classList) {
+                root.classList.toggle('dark', currentDark);
+                root.classList.toggle('light', !currentDark);
+              }
+            }
+            ensureStyleElement();
+          }
+
+          window.__limeApplyTheme = applyTheme;
+
+          function replaceBrandString(text) {
+            if (!text || !BRAND_TEST_RE.test(text)) return text;
+            BRAND_RE.lastIndex = 0;
+            return text.replace(BRAND_RE, 'LIME Hub');
+          }
+
+          function rebrandTitle() {
+            try {
+              if (!document.title) {
+                document.title = 'LIME Hub';
+                return;
+              }
+              var next = replaceBrandString(document.title);
+              if (next !== document.title) {
+                document.title = next;
+              }
+            } catch (_) {}
+          }
+
+          function shouldSkipElement(el) {
+            if (!el || el.nodeType !== 1) return false;
+            if (SKIP_TAGS[el.tagName]) return true;
+            if (el.isContentEditable) return true;
+            if (el.closest && el.closest('pre,code,textarea,input,[contenteditable="true"]')) return true;
+            return false;
+          }
+
+          function rebrandElementAttributes(el) {
+            if (!el || el.nodeType !== 1 || shouldSkipElement(el)) return;
+            var attrs = ['title', 'aria-label', 'placeholder', 'alt'];
+            for (var i = 0; i < attrs.length; i++) {
+              var attr = attrs[i];
+              var val = el.getAttribute(attr);
+              if (val) {
+                var next = replaceBrandString(val);
+                if (next !== val) el.setAttribute(attr, next);
+              }
+            }
+          }
+
+          function rebrandDom() {
+            if (isMutatingBrand) return;
+            isMutatingBrand = true;
+            try {
+              ensureStyleElement();
+              rebrandTitle();
+              var root = document.body || document.documentElement;
+              if (!root || !document.createTreeWalker) return;
+
+              var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+              var node;
+              while ((node = walker.nextNode())) {
+                var parent = node.parentElement;
+                if (!parent || shouldSkipElement(parent)) continue;
+                var val = node.nodeValue;
+                if (!val) continue;
+                var next = replaceBrandString(val);
+                if (next !== val) {
+                  node.nodeValue = next;
+                }
+              }
+
+              var labeled = root.querySelectorAll('[title],[aria-label],[placeholder],[alt]');
+              for (var j = 0; j < labeled.length; j++) {
+                rebrandElementAttributes(labeled[j]);
+              }
+            } catch (_) {
+            } finally {
+              isMutatingBrand = false;
+            }
+          }
+
+          function scheduleRebrand() {
+            if (brandTimer !== null) return;
+            brandTimer = window.setTimeout(function () {
+              brandTimer = null;
+              rebrandDom();
+            }, 180);
+          }
+
+          function scheduleProviderCheck() {
+            var now = Date.now();
+            if (now - lastProviderPing < 1200) {
+              if (providerTimer === null) {
+                providerTimer = window.setTimeout(function () {
+                  providerTimer = null;
+                  lastProviderPing = Date.now();
+                  postToHost({ type: 'lime-provider-check' });
+                }, 1200);
+              }
+              return;
+            }
+            lastProviderPing = now;
+            postToHost({ type: 'lime-provider-check' });
+          }
+
+          function notifyReadyOnce() {
+            if (readyPosted) return;
+            readyPosted = true;
+            postToHost({ type: 'lime-ready', title: document.title || 'LIME Hub' });
+          }
+
+          function startObservers() {
+            applyTheme(currentDark);
+            rebrandDom();
+            notifyReadyOnce();
+
+            if (typeof MutationObserver === 'function' && document.documentElement) {
+              var obs = new MutationObserver(function () {
+                if (!isMutatingBrand) scheduleRebrand();
+              });
+              obs.observe(document.documentElement, {
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+
+            document.addEventListener('click', function () { scheduleProviderCheck(); }, true);
+            document.addEventListener('change', function () { scheduleProviderCheck(); }, true);
+            window.addEventListener('hashchange', function () {
+              scheduleRebrand();
+              scheduleProviderCheck();
+            });
+            window.addEventListener('popstate', function () {
+              scheduleRebrand();
+              scheduleProviderCheck();
+            });
+          }
+
+          applyTheme(currentDark);
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startObservers, { once: true });
+          } else {
+            startObservers();
+          }
+        })();
+        """;
+    }
+
     private async Task RestartEmbeddedDshAndReloadChatAsync()
     {
         if (_chatStarting) return;
         _chatStarting = true;
+        _chatAuthRetryAttempted = false;
+        _chatNeedsAuthRecovery = false;
         try
         {
             EnsureChatContainerCreated();
+            if (_chatSplashStartBtn is { IsDisposed: false })
+                _chatSplashStartBtn.Text = "🚀 Start AI Chat";
             if (_chatSplashPanel is not null) _chatSplashPanel.Visible = true;
             if (_chatWebView is not null) _chatWebView.Visible = false;
             SetChatSplashStatus("Reloading Embedded AI Chat & plugins…", startBtnEnabled: false);
@@ -656,7 +1189,7 @@ public sealed partial class MainForm
                 _dshNeedsRestart = false;
                 if (_chatSplashPanel is not null) _chatSplashPanel.Visible = false;
                 if (_chatWebView is not null) _chatWebView.Visible = true;
-                _statusBanner.ShowMessage("Embedded AI Chat reloaded cleanly with latest plugins & settings.", AppleBadgeTone.Green);
+                ShowChatDefaultBanner();
             }
         }
         finally
@@ -672,6 +1205,13 @@ public sealed partial class MainForm
         ApplePopupHelper.ToggleMenu(anchor, () =>
         {
             var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
+            var (activeProvider, activeModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+            bool isDeepSeekActive = !string.IsNullOrWhiteSpace(activeProvider) &&
+                                    activeProvider.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase);
+
+            // Section 1: Local Models (Strata — No Login Needed)
+            menu.Items.Add(new ToolStripMenuItem("● Local Models (Strata — No Login Needed)") { Enabled = false });
+
             var readyModels = _strataNativeState?.Catalog.Where(c => c.IsReady).ToList() ?? [];
 
             if (readyModels.Count > 0)
@@ -679,8 +1219,10 @@ public sealed partial class MainForm
                 foreach (var entry in readyModels)
                 {
                     var captured = entry;
-                    string prefix = entry.IsLoaded ? "● " : "   ";
-                    string suffix = entry.IsLoaded ? " (Loaded)" : "";
+                    string prefix = entry.IsLoaded ? (!isDeepSeekActive ? "✓ " : "● ") : "   ";
+                    string suffix = entry.IsLoaded
+                        ? (!isDeepSeekActive ? " (Active)" : " (In VRAM — Switch to Local)")
+                        : "";
                     var item = new ToolStripMenuItem($"{prefix}{entry.Label}{suffix}");
                     item.Click += async (_, _) => await LoadStrataModelAndSyncChatAsync(captured.ModelId, captured.Label);
                     menu.Items.Add(item);
@@ -691,20 +1233,50 @@ public sealed partial class MainForm
                 foreach (var m in _strataSnap.Models)
                 {
                     var captured = m;
-                    string prefix = m.IsCurrentlyLoaded ? "● " : "   ";
-                    var item = new ToolStripMenuItem($"{prefix}{m.DisplayName} ({m.QuantTag})");
+                    string prefix = m.IsCurrentlyLoaded ? (!isDeepSeekActive ? "✓ " : "● ") : "   ";
+                    string suffix = m.IsCurrentlyLoaded
+                        ? (!isDeepSeekActive ? " (Active)" : " (In VRAM — Switch to Local)")
+                        : "";
+                    var item = new ToolStripMenuItem($"{prefix}{m.DisplayName} ({m.QuantTag}){suffix}");
                     item.Click += async (_, _) => await LoadStrataModelAndSyncChatAsync(captured.ModelName, captured.DisplayName);
                     menu.Items.Add(item);
                 }
             }
             else
             {
-                var empty = new ToolStripMenuItem("No installed models yet — download one in Models") { Enabled = false };
+                var empty = new ToolStripMenuItem("   No installed local models yet — download one below") { Enabled = false };
                 menu.Items.Add(empty);
             }
 
+            // Section 2: DeepSeek Cloud (Optional) & DSH Engine Updates
             menu.Items.Add(new ToolStripSeparator());
-            var openModels = new ToolStripMenuItem("⬇ Download or Manage Models…");
+            menu.Items.Add(new ToolStripMenuItem("☁ DeepSeek Cloud (Optional)") { Enabled = false });
+
+            bool isDeepSeekChat = isDeepSeekActive &&
+                                  string.Equals(activeModel, "deepseek-chat", StringComparison.OrdinalIgnoreCase);
+            var dsChatItem = new ToolStripMenuItem(
+                (isDeepSeekChat ? "✓ " : "   ") + "Switch Chat to DeepSeek Cloud (deepseek-chat)");
+            dsChatItem.Click += async (_, _) =>
+                await SwitchChatToDeepSeekCloudAsync("deepseek-chat", "DeepSeek Cloud (deepseek-chat)");
+            menu.Items.Add(dsChatItem);
+
+            bool isDeepSeekReasoner = isDeepSeekActive &&
+                                      string.Equals(activeModel, "deepseek-reasoner", StringComparison.OrdinalIgnoreCase);
+            var dsReasonerItem = new ToolStripMenuItem(
+                (isDeepSeekReasoner ? "✓ " : "   ") + "Switch Chat to DeepSeek Reasoner (deepseek-reasoner)");
+            dsReasonerItem.Click += async (_, _) =>
+                await SwitchChatToDeepSeekCloudAsync("deepseek-reasoner", "DeepSeek Reasoner (deepseek-reasoner)");
+            menu.Items.Add(dsReasonerItem);
+
+            string updateLabel = IsDshUpdateAvailable()
+                ? $"⬆ Check for DeepSeek Harness Updates (v{_appsSnap.DshLatest!.Version} available)"
+                : "⬆ Check for DeepSeek Harness Updates";
+            var checkDshUpdateItem = new ToolStripMenuItem(updateLabel);
+            checkDshUpdateItem.Click += async (_, _) => await CheckOrUpdateDshFromChatAsync();
+            menu.Items.Add(checkDshUpdateItem);
+
+            menu.Items.Add(new ToolStripSeparator());
+            var openModels = new ToolStripMenuItem("⬇ Download or Manage Local Models…");
             openModels.Click += (_, _) =>
             {
                 _strataSubTabIndex = 4;
@@ -716,12 +1288,74 @@ public sealed partial class MainForm
         });
     }
 
+    private async Task SwitchChatToDeepSeekCloudAsync(string modelId, string displayLabel)
+    {
+        if (_isBusy) return;
+        SetBusy(true, $"Switching Chat to {displayLabel}…", indeterminate: true);
+        try
+        {
+            var res = await Task.Run(() =>
+                _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "deepseek", modelId));
+            AppendLog($"[Chat] {res.Message}");
+            UpdateChatActiveModelHeader();
+            _statusBanner.ShowMessage(
+                res.Success
+                    ? $"Switched Chat to {displayLabel} — sign in or set your API key in Chat Settings if not already signed in."
+                    : res.Message,
+                res.Success ? AppleBadgeTone.Blue : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task CheckOrUpdateDshFromChatAsync()
+    {
+        if (_isBusy) return;
+        if (!RequireOnline("DeepSeek Harness update check")) return;
+
+        await RefreshOnlineReleasesAsync(silent: true);
+        if (IsDisposed) return;
+
+        var latest = _appsSnap.DshLatest;
+        if (latest is null)
+        {
+            _statusBanner.ShowMessage("Could not fetch the latest DeepSeek Harness release right now.", AppleBadgeTone.Orange);
+            return;
+        }
+
+        if (_appsSnap.DshInstalled &&
+            !string.IsNullOrWhiteSpace(_appsSnap.DshVersion) &&
+            string.Equals(_appsSnap.DshVersion, latest.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            _statusBanner.ShowMessage($"DeepSeek Harness v{_appsSnap.DshVersion} is already up to date.", AppleBadgeTone.Green);
+            return;
+        }
+
+        await InstallOrUpdateDshAsync();
+        if (!IsDisposed && _mainTabs.SelectedIndex == 8)
+        {
+            UpdateChatActiveModelHeader();
+            ShowChatDefaultBanner();
+        }
+    }
+
     private async Task LoadStrataModelAndSyncChatAsync(string modelId, string displayName)
     {
         if (_isBusy) return;
         SetBusy(true, $"Loading {displayName} in Strata (Chat will auto-switch)…", indeterminate: true);
         try
         {
+            var (curProvider, curModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+            if (!string.Equals(curProvider, "strata", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(curModel, "lime-active-model", StringComparison.OrdinalIgnoreCase))
+            {
+                var swRes = await Task.Run(() =>
+                    _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model"));
+                AppendLog($"[Chat] {swRes.Message}");
+            }
+
             var up = await _strataHost.EnsureStartedAsync(AppendLog);
             if (!up.Success)
             {
@@ -729,12 +1363,27 @@ public sealed partial class MainForm
                 return;
             }
 
-            var res = await _strataHost.LoadModelAsync(modelId, unloadOthersFirst: true);
+            bool alreadyReady = _strataNativeState?.ActiveReadyInstance is { } ready &&
+                                (string.Equals(ready.Model, modelId, StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(ready.ApiModelId, modelId, StringComparison.OrdinalIgnoreCase));
+
+            OperationResult res;
+            if (alreadyReady)
+            {
+                res = new OperationResult(true, $"Switched Chat to Local Strata: {displayName} (no login required).");
+            }
+            else
+            {
+                res = await _strataHost.LoadModelAsync(modelId, unloadOthersFirst: true);
+            }
+
             _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(
                 res.Success
-                    ? $"Loading {displayName} — Chat automatically routes to it once ready!"
+                    ? (alreadyReady
+                        ? $"Switched Chat to Local Strata: {displayName} (No Login Required)."
+                        : $"Loading {displayName} — Chat automatically routes to Local Strata once ready!")
                     : res.Message,
                 res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }

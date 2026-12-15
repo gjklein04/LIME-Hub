@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\LimeHub.ico</ApplicationIcon>
     <AssemblyName>LIME Hub</AssemblyName>
     <RootNamespace>LocalAIStarterPack</RootNamespace>
-    <Version>4.1.0</Version>
+    <Version>4.1.1</Version>
     <AssemblyTitle>LIME Hub — Unified Local AI Suite</AssemblyTitle>
     <Product>LIME Hub</Product>
     <Description>LIME Hub (Local AI Model Environment) — Unified all-in-one Windows Local AI suite with embedded Strata engine/model manager, embedded DeepSeek Harness Chat tab, DSH Plugin Hub, Skills Hub, MCP Servers, and hardware-tuned 8GB–24GB Local AI optimization</Description>
