@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.1.1) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.2.0) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.1.1" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.0" }
           New-Item -ItemType Directory -Force -Path "dist\portable", "dist\lite", "dist\out" | Out-Null
 
           dotnet publish "LocalAIStarterPack\LocalAIStarterPack.csproj" `
@@ -73,22 +73,14 @@ jobs:
           $lSize = "{0:N1} MB" -f ((Get-Item $liteExe).Length / 1MB)
 
           $notes = @'
-          ## LIME Hub __TAG__ — Custom LIME Harness Embed, Instant Local Auth & Auto-Start Stack
+          ## LIME Hub __TAG__
 
-          ### What's New in __TAG__
-          - **Fixed `dsh web authentication required` Startup Race**:
-            - Enforces a strict port-matched `?token=` wait before loading the embedded harness and never falls back to a bare URL on HTTP 401.
-            - Adds a WebView2 auto-reconnect guard so the embedded chat recovers cleanly if the local harness restarts or drops auth.
-          - **Local-First No-Login Defaults**:
-            - Automatically skips the DeepSeek onboarding login wall when running local Strata models so you can chat offline right away.
-            - Preserves optional DeepSeek Cloud login, cloud models, and official DSH updates 100% intact.
-          - **Custom LIME Hub Embedded Harness Skin**:
-            - Obsidian & LIME green Dark/Light theme sync with LIME Hub shell branding injected cleanly at runtime with zero `app.asar` patching — official DSH updates never break.
-            - Adds a live **Local Strata vs. DeepSeek Cloud** indicator and switcher directly in the Chat tab.
-          - **Full Single-App Auto-Start & Minimal Expandable UI**:
-            - Auto-starts headless Strata, synced DSH (`lime-embedded`), and headless ComfyUI (`127.0.0.1:8000`) on launch with streamlined defaults and 1-click expandable drawers for advanced controls.
+          **New computer?** Choose the Unified win-x64 ZIP. Extract the whole folder and read START-HERE.txt. It includes .NET, Strata and DSH. WebView2, compatible hardware, chat models and optional ComfyUI setup are required for their respective features.
 
-          ---
+          - Chat follows a ready Strata model at startup and respects manual provider switches.
+          - The DSH sidebar opens on hover. Swarm adds a two-worker review plan and displays available turn activity.
+          - ComfyUI supports editing existing images, resizing, rotation, mirroring, slideshows, Wan video presets and an embedded workflow editor.
+          - Check & install offers optional model downloads. Models, user data and accounts are excluded from the archive.
 
           ### Downloads & SHA-256 Checksums
           | Asset | Size | SHA-256 | Recommended For |
@@ -123,7 +115,7 @@ jobs:
           $portableExe = "dist\out\LIME-Hub-$tag-Portable.exe"
           $portableZip = "dist\out\LIME-Hub-$tag-win-x64-Portable.zip"
           $liteExe = "dist\out\LIME-Hub-$tag-Lite.exe"
-          $title = "LIME Hub $tag — Custom LIME Harness Embed, Instant Local Auth & Auto-Start Stack"
+          $title = "LIME Hub $tag — Chat Studio, Swarm and Guided Media Setup"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
@@ -155,14 +147,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.1.1" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.0" }
           .\scripts\bundle-unified.ps1 -ZipPath "dist\LIME-Hub-$tag-Unified-win-x64.zip"
 
       - name: Upload Unified Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
           name: LIME-Hub-Unified-win-x64
-          path: dist/LIME-Hub-*-Unified-win-x64.zip
+          path: dist/LIME-Hub-*-Unified-win-x64.zip*
           retention-days: 14
 
       - name: Attach Unified Bundle to GitHub Release
@@ -174,5 +166,5 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $unifiedZip = "dist\LIME-Hub-$tag-Unified-win-x64.zip"
-          gh release upload $tag $unifiedZip --clobber
+          gh release upload $tag $unifiedZip "$unifiedZip.sha256" --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload unified failed" }

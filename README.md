@@ -4,6 +4,12 @@
 
 <h1 align="center">LIME Hub — Local AI Model Environment</h1>
 
+## Getting started on another Windows PC
+
+For Windows x64, choose the **Unified** ZIP from [Releases](https://github.com/synklein/LIME-Hub/releases). Extract the entire folder and keep `runtimes` beside `LIME Hub.exe`. This package includes .NET, Strata and DeepSeek Harness. Portable and Lite downloads have different prerequisites. See the [first-run checklist](docs/START-HERE.txt).
+
+In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. **Swarm** adds a review plan and displays available DSH activity. See [Chat tools](docs/chat-studio.md).
+
 <p align="center">
   <strong>An all-in-one Windows control center that installs, bridges, tunes, and manages your complete local AI workstation.</strong><br/>
   Built for <strong>Strata Desktop</strong> (local MoE model engine) and <strong>DeepSeek Harness</strong> (agentic coding &amp; tool workspace) — with 1-click setup, live <strong>DSH Plugin Hub</strong> (7,900+ plugins), <strong>Skills Hub</strong>, <strong>MCP Server Manager &amp; Discover Hub</strong>, DSH version switching with real SemVer compatibility checks, and hardware-aware <strong>Lossless Fast</strong> &amp; <strong>8 GB – 24 GB+ VRAM</strong> optimization.

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the unified all-in-one LIME Hub Windows x64 bundle containing:
       - LIME Hub.exe (self-contained .NET 10 WinForms + WebView2)
@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputDir = "dist\LIME-Hub-Unified-win-x64",
-    [string]$ZipPath = "dist\LIME-Hub-v4.1.1-Unified-win-x64.zip",
+    [string]$ZipPath = "dist\LIME-Hub-v4.2.0-Unified-win-x64.zip",
     [switch]$PreferLocalInstalls,
     [switch]$SkipZip
 )
@@ -34,9 +34,8 @@ function Find-7Zip {
 
 try {
     $FullOut = Join-Path $RepoRoot $OutputDir
-    $StageTmp = Join-Path $RepoRoot "dist\_stage_tmp"
-    if (Test-Path $FullOut) { Remove-Item -Recurse -Force $FullOut }
-    if (Test-Path $StageTmp) { Remove-Item -Recurse -Force $StageTmp }
+    $StageTmp = Join-Path $RepoRoot ("dist\_stage_" + [guid]::NewGuid().ToString("N"))
+    if (Test-Path -LiteralPath $FullOut) { throw "Choose a new -OutputDir to avoid mixing old files into the bundle." }
     New-Item -ItemType Directory -Force -Path $FullOut, $StageTmp | Out-Null
 
     Write-Host "[1/4] Publishing LIME Hub (.NET 10 self-contained win-x64)..." -ForegroundColor Green
@@ -132,16 +131,38 @@ try {
         Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination $FullOut -Force
     }
 
+    Copy-Item -LiteralPath "docs\chat-studio.md","docs\START-HERE.txt" -Destination $FullOut
+    foreach ($file in @("LIME Hub.exe","runtimes\strata\node\node.exe","runtimes\strata\host\server\index.mjs",
+        "runtimes\dsh\DeepSeek Harness.exe","runtimes\dsh\resources\app.asar","runtimes\dsh\resources\runtime\cli\bin\dsh.cmd")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $FullOut $file) -PathType Leaf)) { throw "Incomplete bundle, missing $file" }
+    }
     if (-not $SkipZip) {
         Write-Host "[4/4] Packaging unified portable archive: $ZipPath" -ForegroundColor Green
         $FullZip = Join-Path $RepoRoot $ZipPath
-        if (Test-Path $FullZip) { Remove-Item -Force $FullZip }
+        if (Test-Path -LiteralPath $FullZip) { throw "Choose a new -ZipPath to preserve the previous archive." }
         if ($SevenZip) {
-            & $SevenZip a -tzip $FullZip (Join-Path $FullOut "*") | Out-Null
+            Push-Location -LiteralPath $FullOut
+            try {
+                & $SevenZip a -tzip -mx=3 $FullZip "*" "-x!LIME Hub.pdb" "-x!Microsoft.Web.WebView2*.xml" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "7-Zip packaging failed." }
+            }
+            finally { Pop-Location }
+            & $SevenZip t $FullZip | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Archive integrity check failed." }
         }
         else {
             Compress-Archive -Path (Join-Path $FullOut "*") -DestinationPath $FullZip -Force
         }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($FullZip)
+        try {
+            foreach ($entry in @("LIME Hub.exe", "START-HERE.txt")) {
+                if (-not $archive.GetEntry($entry)) { throw "Missing at ZIP root: $entry" }
+            }
+        }
+        finally { $archive.Dispose() }
+        $hash = (Get-FileHash -LiteralPath $FullZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$hash  $([IO.Path]::GetFileName($FullZip))" | Set-Content -LiteralPath "$FullZip.sha256" -Encoding Ascii
         Write-Host "Done! Unified bundle ready at: $FullZip" -ForegroundColor Cyan
     }
     else {

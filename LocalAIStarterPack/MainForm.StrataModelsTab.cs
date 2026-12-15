@@ -19,6 +19,7 @@ public sealed partial class MainForm
         {
             var next = await _strataHost.GetNativeStateAsync(refresh: forceRefresh);
             _strataNativeState = next;
+            PreferReadyStrata();
             UpdateChatActiveModelHeader();
 
             if (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4 && !_isBusy)
