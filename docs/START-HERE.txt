@@ -1,13 +1,18 @@
-LIME Harness 4.2.1 | Windows x64
+LIME Harness 4.3.0 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
-   Keep the runtimes directory next to LIME Harness.exe. Launch LIME Harness.exe.
+   Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
    The Unified build includes .NET, Strata and DeepSeek Harness. If embedded
    chat reports a missing Microsoft Edge WebView2 Runtime, install it from
    https://developer.microsoft.com/microsoft-edge/webview2/ and relaunch.
 
 2. Open Models, choose a chat model that fits your memory and load it.
-   Open Chat. Switch Model lets you change the active provider. Unsloth
+   LIME restores the last loaded model by default. Change this in Settings.
+   Select Edit running model for the current configuration. Advanced settings
+   contains memory, CPU and drafting controls. For Qwen4-35B-A3B, the optional
+   Loop adapter is included. Turn it on under Loop (2 steps) and apply.
+   For repeated thinking use Loop recovery instead.
+   Open Chat. Models lets you change the active provider. Unsloth
    options appear only when configured locally. Swarm runs sequentially
    (one role at a time with Coordinator + specialist passes) on your current
    local model with zero parallel GPU contention.

@@ -898,6 +898,7 @@ public sealed class StrataService
                 if (StrataLoopAdapter.Matches(model, side)) return side;
             }
             if (StrataLoopAdapter.Matches(model, StrataLoopAdapter.CachePath)) return StrataLoopAdapter.CachePath;
+            if (StrataLoopAdapter.Matches(model, StrataLoopAdapter.BundledPath)) return StrataLoopAdapter.BundledPath;
         }
         return snap.DiscoveredLoopAdapters.FirstOrDefault(path =>
             (!model.IsQwen4 || Path.GetFileName(path).Equals(Qwen4LoopFileName, StringComparison.OrdinalIgnoreCase))
@@ -1422,32 +1423,36 @@ public sealed class StrataService
     }
 
     public static StrataModelConfig? MatchLoadedModel(List<StrataModelConfig> models, LoadedModelInfo loaded)
+        => MatchCatalogId(models, loaded.ModelId);
+
+    public static StrataModelConfig? MatchCatalogId(IEnumerable<StrataModelConfig> models, string? id)
     {
-        if (string.IsNullOrWhiteSpace(loaded.ModelId)) return null;
-        string target = loaded.ModelId.Trim();
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        string target = id.Trim();
+        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+        static string Normalize(string value) => value.Replace("-", "").Replace("_", "").Replace(".", "");
+        var normalized = Normalize(target);
 
-        // 1. Exact model_name match
-        var exact = models.FirstOrDefault(m => m.ModelName.Equals(target, StringComparison.OrdinalIgnoreCase));
-        if (exact is not null) return exact;
-
-        // 2. Config filename stem match (strata-<id>.json)
-        var byStem = models.FirstOrDefault(m =>
+        // Explicit IDs outrank aliases and abbreviated quantization names.
+        // A tie at the best rank is ambiguous. Never choose by directory order.
+        int best = 0;
+        StrataModelConfig? match = null;
+        foreach (var model in models)
         {
-            var stem = Path.GetFileNameWithoutExtension(m.FilePath);
-            if (stem.StartsWith("strata-", StringComparison.OrdinalIgnoreCase))
-                stem = stem["strata-".Length..];
-            return stem.Equals(target, StringComparison.OrdinalIgnoreCase);
-        });
-        if (byStem is not null) return byStem;
-
-        // 3. Alias match
-        var byAlias = models.FirstOrDefault(m => m.Aliases.Any(a => a.Equals(target, StringComparison.OrdinalIgnoreCase)));
-        if (byAlias is not null) return byAlias;
-
-        // 4. Partial match (e.g. "iq3_s" inside "qwen3.8-flash-next-iq3_s")
-        return models.FirstOrDefault(m =>
-            target.EndsWith("-" + Path.GetFileNameWithoutExtension(m.FilePath).Replace("strata-", "", StringComparison.OrdinalIgnoreCase), StringComparison.OrdinalIgnoreCase) ||
-            m.ModelName.Contains(target, StringComparison.OrdinalIgnoreCase));
+            if (model.IsVirtualCatalogProfile) continue;
+            string stem = Path.GetFileNameWithoutExtension(model.FilePath);
+            if (stem.StartsWith("strata-", comparison)) stem = stem[7..];
+            int rank = model.ModelName.Equals(target, comparison) || stem.Equals(target, comparison) ? 4
+                : model.Aliases.Any(alias => alias.Equals(target, comparison)) ? 3
+                : Normalize(model.ModelName).Equals(normalized, comparison) || Normalize(stem).Equals(normalized, comparison) ? 2
+                : model.ModelName.EndsWith("-" + target, comparison) || model.ModelName.EndsWith("_" + target, comparison)
+                    || (stem.Length > 0 && target.EndsWith("-" + stem, comparison)) ? 1
+                : 0;
+            if (rank < best) continue;
+            match = rank > best ? model : null;
+            best = rank;
+        }
+        return match;
     }
 
     private static StrataModelConfig? ParseModelConfig(string filePath)

@@ -506,17 +506,17 @@ public sealed partial class MainForm
         if (_chatMoreBtn is not null)
         {
             _chatMoreBtn.Location = new Point(right - _chatMoreBtn.Width, y);
-            right = _chatMoreBtn.Left - 6;
+            right = _chatMoreBtn.Left - 10;
         }
         if (_chatUnloadBtn is not null && _chatUnloadBtn.Visible)
         {
             _chatUnloadBtn.Location = new Point(right - _chatUnloadBtn.Width, y);
-            right = _chatUnloadBtn.Left - 6;
+            right = _chatUnloadBtn.Left - 10;
         }
         if (_chatSwitchModelBtn is not null)
         {
             _chatSwitchModelBtn.Location = new Point(right - _chatSwitchModelBtn.Width, y);
-            right = _chatSwitchModelBtn.Left - 6;
+            right = _chatSwitchModelBtn.Left - 10;
         }
         if (_chatQualityBtn is not null)
         {
@@ -685,35 +685,35 @@ public sealed partial class MainForm
         }
         else if (!string.IsNullOrWhiteSpace(loadedName) && isLoading)
         {
-            _chatModelBadge.Text = $"Local · Loading {loadedName}…";
+            _chatModelBadge.Text = $"Strata · Loading {loadedName}…";
             _chatModelBadge.Tone = AppleBadgeTone.Blue;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
             tooltipText = $"Loading local Strata model ({loadedName}) — Chat will use it automatically once ready.";
         }
         else if (!string.IsNullOrWhiteSpace(loadedName))
         {
-            _chatModelBadge.Text = $"Local · {loadedName}{vramPart}";
+            _chatModelBadge.Text = $"Strata · {loadedName}{vramPart}";
             _chatModelBadge.Tone = AppleBadgeTone.Green;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = true;
             tooltipText = $"Auto-synced with running Strata model: {loadedName}{vramPart}. Click to switch models or use Unsloth.";
         }
         else if (isLoading)
         {
-            _chatModelBadge.Text = "Local · Loading Model…";
+            _chatModelBadge.Text = "Strata · Loading Model…";
             _chatModelBadge.Tone = AppleBadgeTone.Blue;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
             tooltipText = "Loading local Strata model (no login needed)…";
         }
         else if (_liveTelemetry.StrataApiOnline || _strataHost.IsOwnedByLimeHub)
         {
-            _chatModelBadge.Text = "Local · Choose a model";
+            _chatModelBadge.Text = "Strata · Choose a model";
             _chatModelBadge.Tone = AppleBadgeTone.Orange;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
             tooltipText = "Local Strata engine is ready — click to pick a local model (no login needed).";
         }
         else
         {
-            _chatModelBadge.Text = "Local · Engine Stopped";
+            _chatModelBadge.Text = "Strata · Engine Stopped";
             _chatModelBadge.Tone = AppleBadgeTone.Neutral;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
             tooltipText = "Strata engine is stopped — click to load a local model or switch provider.";
@@ -994,21 +994,13 @@ public sealed partial class MainForm
                 }
                 else
                 {
-                    _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
-                    // Auto-load the first ready model if nothing is loaded yet
-                    if (_strataNativeState.ActiveOrLoadingInstance is null &&
-                        _strataNativeState.Instances.Count == 0 &&
-                        _strataNativeState.Catalog.FirstOrDefault(c => c.IsReady) is { } firstReady)
-                    {
-                        SetChatSplashStatus($"Starting Strata, Embedded AI Chat & background services…\nLoading {firstReady.Label} into Strata…", startBtnEnabled: false);
-                        await _strataHost.LoadModelAsync(firstReady.ModelId, unloadOthersFirst: false);
-                        _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
-                    }
+                    await RestoreStrataSessionAsync();
                 }
             }
             else if (await _strataHost.IsHostReachableAsync())
             {
                 _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+                RememberReadyStrataModel();
             }
 
             // 2. Ensure auto-model bridge (lime-active-model) is wired into the active DSH profile
@@ -1795,6 +1787,8 @@ public sealed partial class MainForm
                     : "↩ Follow Strata automatically (Default)";
                 menu.Items.Add(returnLabel, null, async (_, _) => await ReturnChatToStrataDefaultAsync());
             }
+            if (_strataNativeState?.ActiveOrLoadingInstance is not null)
+                menu.Items.Add("Edit running Strata model…", null, (_, _) => EditRunningModel());
             menu.Items.Add("Browse and download models…", null, (_, _) => OpenModelSection(4));
             void Filter()
             {
@@ -1932,7 +1926,7 @@ public sealed partial class MainForm
             return;
         }
 
-        if (_strataNativeState?.Catalog.FirstOrDefault(c => c.IsInstalled && c.IsReady) is { } firstReady)
+        if (_strataNativeState?.StartupModel(_prefs) is { } firstReady)
         {
             await LoadStrataModelAndSyncChatAsync(firstReady.ModelId, firstReady.Label);
             return;
@@ -2029,6 +2023,7 @@ public sealed partial class MainForm
                     _lastObservedChatRoute = ("strata", "lime-active-model");
             }
             _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+            RememberReadyStrataModel();
             SyncChatDefaultToRunningStrata(forceDefaultToStrata: true);
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(

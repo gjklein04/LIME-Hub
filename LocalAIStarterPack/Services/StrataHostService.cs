@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 
 namespace LocalAIStarterPack.Services;
 
-public sealed class StrataNativeCatalogSize
+public sealed record StrataNativeCatalogSize
 {
     public string FamilyId { get; set; } = "";
     public string FamilyName { get; set; } = "";
@@ -24,7 +24,7 @@ public sealed class StrataNativeCatalogSize
     public string? LoadedStatus { get; set; }
 }
 
-public sealed class StrataNativeInstanceInfo
+public sealed record StrataNativeInstanceInfo
 {
     public string Id { get; set; } = "";
     public string Model { get; set; } = "";
@@ -37,7 +37,7 @@ public sealed class StrataNativeInstanceInfo
     public string? Error { get; set; }
 }
 
-public sealed class StrataNativeJobInfo
+public sealed record StrataNativeJobInfo
 {
     public string Id { get; set; } = "";
     public string Kind { get; set; } = "";
@@ -76,6 +76,28 @@ public sealed class StrataNativeStateSnapshot
         ActiveReadyInstance
         ?? Instances.FirstOrDefault(i => i.IsDefault && i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase))
         ?? Instances.FirstOrDefault(i => i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase));
+
+    public bool SameLibraryAs(StrataNativeStateSnapshot other) =>
+        HostReachable == other.HostReachable && Checking == other.Checking &&
+        EngineVersion == other.EngineVersion && EngineBackend == other.EngineBackend &&
+        AutoLoadEnabled == other.AutoLoadEnabled && PromptCacheSpreadEnabled == other.PromptCacheSpreadEnabled &&
+        DownloadDirectory == other.DownloadDirectory && DownloadSource == other.DownloadSource &&
+        RamReserveGib == other.RamReserveGib && ActiveJob == other.ActiveJob &&
+        Instances.SequenceEqual(other.Instances) && Catalog.SequenceEqual(other.Catalog);
+
+    // Only use a catalog ID accepted by /api/native/load. Never substitute a
+    // different quantization when a previous installation has been removed.
+    public StrataNativeCatalogSize? StartupModel(UserPreferences preferences)
+    {
+        if (!preferences.AutoLoadLastStrataModel || !HostReachable || Checking ||
+            Instances.Count != 0 || ActiveJob is not null) return null;
+        var installed = Catalog.Where(m => m.IsInstalled && m.IsReady && !m.IsLoaded);
+        if (!string.IsNullOrWhiteSpace(preferences.LastReadyStrataModelId))
+            return installed.FirstOrDefault(m => string.Equals(m.ModelId,
+                preferences.LastReadyStrataModelId, StringComparison.OrdinalIgnoreCase));
+        var candidates = installed.Take(2).ToArray();
+        return candidates.Length == 1 ? candidates[0] : null;
+    }
 
     public StrataNativeJobInfo? ActiveJob =>
         Jobs.LastOrDefault(j => j.State.Equals("running", StringComparison.OrdinalIgnoreCase));

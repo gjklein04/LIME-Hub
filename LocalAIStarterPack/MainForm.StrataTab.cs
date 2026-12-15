@@ -24,9 +24,9 @@ public sealed partial class MainForm
     {
         if (_modelHeader is not { IsDisposed: false } header) return;
         var target = _strataSubTabIndex == 4
-            ? _strataSnap.Models.FirstOrDefault(IsSettingsExpandedForModel)
+            ? (IsSettingsExpandedForModel(_activeModel) ? _activeModel : null)
             : _activeModel;
-        string running = _strataSnap.LoadedModel?.ModelId ?? _strataNativeState?.ActiveReadyInstance?.Label ?? "None";
+        string running = _strataNativeState?.ActiveOrLoadingInstance?.Label ?? _strataSnap.LoadedModel?.ModelId ?? "None";
         header.Title = target is null ? LocalizationService.T("header.models", "Models")
             : $"{(target.IsVirtualCatalogProfile ? "Editing preset" : "Editing")} · {EditingLabel(target)}";
         header.Subtitle = target is null ? _librarySubtitle : $"Running · {running}     |     File · {target.FileName}";
@@ -34,12 +34,52 @@ public sealed partial class MainForm
     }
 
     // ==================== TAB 4: MODELS & STRATA ENGINE TWEAKS ====================
-    private void OpenModelSection(int tab)
+    private StrataModelConfig? RunningModelConfig()
     {
+        if (_strataNativeState?.ActiveOrLoadingInstance is { } instance)
+            return FindStrataModelConfigForCatalogId(instance.Model)
+                ?? FindStrataModelConfigForCatalogId(instance.ApiModelId);
+        return FindStrataModelConfigForCatalogId(_liveTelemetry.StrataApiModelId)
+            ?? _strataSnap.Models.FirstOrDefault(m => m.IsCurrentlyLoaded && !m.IsVirtualCatalogProfile);
+    }
+
+    private void EditRunningModel()
+    {
+        if (_isBusy) return;
+        if (RunningModelConfig() is { } target)
+            OpenModelSettingsForConfig(target);
+        else
+        {
+            OpenModelSection(4);
+            _statusBanner.ShowMessage("Select Edit next to an installed model to choose its settings.", AppleBadgeTone.Orange);
+        }
+    }
+
+    private bool SelectRunningForTuning()
+    {
+        if (!_prefs.AutoFollowLoadedModel) return true;
+        if (RunningModelConfig() is { } model) return TrySetEditingTarget(model);
+        if (_strataNativeState?.ActiveOrLoadingInstance == null && string.IsNullOrWhiteSpace(_liveTelemetry.StrataApiModelId)) return true;
+        _statusBanner.ShowMessage("Could not match the running model. Choose Edit next to the model you want.", AppleBadgeTone.Orange);
+        return false;
+    }
+
+    private void OpenModelSection(int tab, bool keepTarget = false)
+    {
+        if (tab == 4 && _expandedSettingsPath != null)
+        {
+            if (!ConfirmDiscardEngineDraft()) return;
+            CloseEngineEditor();
+        }
+        if (!keepTarget && tab != 4 && !SelectRunningForTuning()) return;
         _strataSubTabIndex = tab;
         _strataShowAdvancedTweaks = tab != 4;
         if (_mainTabs.SelectedIndex != 4) _mainTabs.SelectedIndex = 4;
-        else RebuildActiveMainTab();
+        else
+        {
+            RebuildActiveMainTab();
+            ShowDefaultBannerForActiveTab();
+        }
     }
 
     private void BuildStrataTweakerTab()
@@ -50,13 +90,7 @@ public sealed partial class MainForm
         if (!showAdvanced)
         {
             // Keep common troubleshooting actions visible outside advanced settings.
-            var activeInst = _strataNativeState?.ActiveReadyInstance;
-            bool hostOnline = _strataNativeState?.HostReachable == true || _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline;
-            string simpleSub = activeInst is not null
-                ? $"Active: {activeInst.Label}  •  Strata headless engine online (127.0.0.1:47831)"
-                : (hostOnline
-                    ? "Strata headless engine online  •  Start an installed model or download a new one below"
-                    : "Download, start, and manage local AI models on Strata");
+            const string simpleSub = "Load a model for Chat or edit its settings.";
 
             var btnAdvanced = new AppleButton
             {
@@ -64,25 +98,21 @@ public sealed partial class MainForm
                 Variant = AppleButtonVariant.Subtle,
                 CornerRadius = 8f,
                 FontSizePt = 8.0f,
-                Size = new Size(126, 30),
-                Location = new Point(CardWidth - 126, 12),
+                Size = new Size(136, 34),
+                Location = new Point(CardWidth - 136, 11),
                 Enabled = !_isBusy,
             };
-            btnAdvanced.Click += (_, _) =>
-            {
-                _strataShowAdvancedTweaks = true;
-                _strataSubTabIndex = 0;
-                RebuildActiveMainTab();
-            };
+            btnAdvanced.Click += (_, _) => OpenModelSection(0, keepTarget: _expandedSettingsPath != null);
 
+            bool editing = _expandedSettingsPath != null;
             var recovery = new AppleButton
             {
-                Text = "Loop recovery",
+                Text = editing ? "‹ All models" : "Loop recovery",
                 Variant = AppleButtonVariant.Secondary,
-                Bounds = new Rectangle(btnAdvanced.Left - 126, 12, 120, 30),
+                Bounds = new Rectangle(btnAdvanced.Left - 136, 11, 124, 34),
                 Enabled = !_isBusy,
             };
-            recovery.Click += (_, _) => OpenModelSection(2);
+            recovery.Click += (_, _) => OpenModelSection(editing ? 4 : 2);
             _contentHost.Controls.Add(recovery);
 
             var simpleHeader = new StudioPageHeaderControl
@@ -96,7 +126,7 @@ public sealed partial class MainForm
             _librarySubtitle = simpleSub;
             _contentHost.Controls.Add(simpleHeader);
             _contentHost.Controls.Add(btnAdvanced);
-            y += 62;
+            y += 70;
 
             _strataTabScroll = new ScrollableContentPanel
             {
@@ -111,7 +141,7 @@ public sealed partial class MainForm
             return;
         }
 
-        _librarySubtitle = "Choose Settings on a model to edit it.";
+        _librarySubtitle = "Choose Edit next to an installed model.";
         var btnCollapseTweaks = new AppleButton
         {
             Text = "Done",
@@ -135,10 +165,10 @@ public sealed partial class MainForm
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 8f,
             FontSizePt = 8.1f,
-            Size = new Size(102, 28),
+            Size = new Size(120, 32),
             Enabled = !_isBusy,
         };
-        btnSwitch.Location = new Point(btnCollapseTweaks.Left - btnSwitch.Width - 8, 13);
+        btnSwitch.Location = new Point(btnCollapseTweaks.Left - btnSwitch.Width - 12, 13);
         btnSwitch.Click += (_, _) => ShowStrataModelSwitcherMenu(btnSwitch);
 
         // 1. Page Header (sized strictly left of right-side controls so buttons are never occluded)
@@ -160,7 +190,7 @@ public sealed partial class MainForm
         var subTabs = new AppleSegmentedControl
         {
             Location = new Point(0, y),
-            Size = new Size(CardWidth, 32),
+            Size = new Size(CardWidth, 38),
             Items = ["Library", "Presets", "Loop & ESP", "Recovery", "Profiles"],
             SelectedIndex = selectedUiIndex,
         };
@@ -168,13 +198,21 @@ public sealed partial class MainForm
         {
             int idx = Math.Clamp(subTabs.SelectedIndex, 0, StrataSubTabOrder.Length - 1);
             _strataShowAdvancedTweaks = true;
+            if (idx == 0)
+            {
+                OpenModelSection(4);
+                return;
+            }
+            if (_strataSubTabIndex == 4 && _expandedSettingsPath == null && !SelectRunningForTuning())
+            {
+                RebuildActiveMainTab();
+                return;
+            }
             _strataSubTabIndex = StrataSubTabOrder[idx];
             RebuildActiveMainTab();
-            if (_strataSubTabIndex == 4)
-                _ = RefreshStrataNativeStateAsync(forceRefresh: true);
         };
         _contentHost.Controls.Add(subTabs);
-        y = subTabs.Bottom + 10;
+        y = subTabs.Bottom + 16;
 
         // 4. Full-height Scrollable Strata Sub-Tab Host
         _strataTabScroll = new ScrollableContentPanel
@@ -240,9 +278,7 @@ public sealed partial class MainForm
         {
             UpdateEditingHeader();
             _strataTabScroll.ResumeLayout(true);
-            if (_strataSubTabIndex == 4 && _scrollToExpandedSettingsPending)
-                ScrollExpandedModelSettingsIntoView(_strataTabScroll);
-            else if (savedScrollY > 0 && !_strataTabScroll.IsDisposed)
+            if (savedScrollY > 0 && !_strataTabScroll.IsDisposed)
                 _strataTabScroll.AutoScrollPosition = new Point(0, savedScrollY);
             _suppressEvents = false;
         }
@@ -573,6 +609,7 @@ public sealed partial class MainForm
         bool missing = string.IsNullOrEmpty(effectiveLoop);
         string loopSub = !loopSupported
             ? $"Unavailable for {model.FamilyBadge} on {model.Backend}"
+            : effectiveLoop == StrataLoopAdapter.BundledPath ? "Included with LIME · Qwen4-35B-A3B-Loop.safetensors"
             : !missing ? Path.GetFileName(effectiveLoop)!
             : model.IsVirtualCatalogProfile ? "Install this model before adding its adapter."
             : canInstall && NetworkGuard.OfflineMode ? "Choose Qwen4-35B-A3B-Loop.safetensors or leave offline mode."
@@ -587,7 +624,7 @@ public sealed partial class MainForm
             Size = new Size(w, 32),
             Enabled = !_isBusy,
         };
-        help.Click += (_, _) => OpenModelSection(2);
+        help.Click += (_, _) => OpenModelSection(2, keepTarget: true);
         host.Controls.Add(help);
         y += 42;
 
@@ -631,7 +668,7 @@ public sealed partial class MainForm
             };
             browse.Click += async (_, _) => await PickLoopAdapterForActiveModelAsync();
             loopCard.Controls.Add(browse);
-            if (canInstall)
+            if (canInstall && (missing || !NetworkGuard.OfflineMode))
             {
                 var install = new AppleButton
                 {
@@ -654,7 +691,7 @@ public sealed partial class MainForm
                 var reveal = new AppleButton
                 {
                     Text = "Show folder", Variant = AppleButtonVariant.Subtle,
-                    Bounds = new Rectangle(canInstall ? 330 : 132, ly + 5, 104, 28),
+                    Bounds = new Rectangle(canInstall && !NetworkGuard.OfflineMode ? 330 : 132, ly + 5, 104, 28),
                 };
                 reveal.Click += (_, _) => OpenFolderSafe(Path.GetDirectoryName(effectiveLoop));
                 _toolTip.SetToolTip(reveal, effectiveLoop);
@@ -1011,8 +1048,8 @@ public sealed partial class MainForm
         {
             Location = new Point(0, 4),
             Size = new Size(w, autoRowH),
-            Title = "Auto-follow currently loaded model in Strata Desktop",
-            Subtitle = "Detects live Strata model (all tweaks stay staged until you press '✓ Apply & Save')",
+            Title = "Open tuning for the running Strata model",
+            Subtitle = "You can still select a different model with Change model.",
             Enabled = !_isBusy,
         };
         cbFollow.SetCheckedSilent(_prefs.AutoFollowLoadedModel);
@@ -1316,6 +1353,13 @@ public sealed partial class MainForm
 
     private void ShowStrataDefaultBanner()
     {
+        if (_strataSubTabIndex == 4 && _expandedSettingsPath == null)
+        {
+            _statusBanner.ShowMessage(_prefs.AutoLoadLastStrataModel
+                ? "Strata will restore your last model on startup."
+                : "Auto-load is off. Choose a model to load.", AppleBadgeTone.Blue);
+            return;
+        }
         var model = _activeModel;
         if (model is null)
         {
@@ -1564,7 +1608,8 @@ public sealed partial class MainForm
             if (res.Success)
             {
                 _strataNeedsRestart = false;
-                _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+                _restoredStrataSession = false;
+                await RestoreStrataSessionAsync();
             }
             RefreshAllState(showToast: false, allowAutoSelect: true);
             UpdateChatActiveModelHeader();
@@ -1692,8 +1737,12 @@ public sealed partial class MainForm
             }
             if (model.IsQwen4 && (path == null || !await StrataLoopAdapter.VerifyAsync(path, cancel.Token)))
             {
-                if (install == null) throw new InvalidDataException("This is not Strata’s Qwen4-35B Loop adapter. Use Download or Verify / repair.");
-                path = await StrataLoopAdapter.InstallAsync(UpdateProgressSafe, cancel.Token);
+                if (File.Exists(StrataLoopAdapter.BundledPath) &&
+                    await StrataLoopAdapter.VerifyAsync(StrataLoopAdapter.BundledPath, cancel.Token))
+                    path = StrataLoopAdapter.BundledPath;
+                else if (install != null)
+                    path = await StrataLoopAdapter.InstallAsync(UpdateProgressSafe, cancel.Token);
+                else throw new InvalidDataException("Qwen4-35B Loop verification failed. Choose the official adapter or use Verify / repair.");
             }
             if (!StrataLoopAdapter.Matches(model, path))
                 throw new InvalidDataException("This adapter does not match the selected model. Check the file and model family.");
@@ -1705,7 +1754,7 @@ public sealed partial class MainForm
             draft.Flags["loop_direct_t1"] = model.IsQwen4;
             draft.LoopPasses = "2";
             draft.LoopCoda = "auto";
-            _statusBanner.ShowMessage($"Loop ready for {model.DisplayName}. Apply & Save to enable.", AppleBadgeTone.Green);
+            _statusBanner.ShowMessage($"Loop ready for {model.DisplayName}. Apply the change to enable it.", AppleBadgeTone.Green);
         }
         catch (OperationCanceledException) { _statusBanner.ShowMessage("Download canceled or timed out.", AppleBadgeTone.Orange); }
         catch (Exception ex)

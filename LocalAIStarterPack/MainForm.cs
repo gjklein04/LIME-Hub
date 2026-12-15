@@ -732,6 +732,7 @@ public sealed partial class MainForm : Form
         var entries = new List<CommandPaletteEntry>
         {
             new("Open Embedded Chat (DeepSeek Harness)", "Chat with your loaded Strata model & all DSH plugins inside LIME Harness", "Navigate", VectorIconKind.MessageSquare, () => _mainTabs.SelectedIndex = 8),
+            new("Edit running model", "Open settings for the active Strata model", "Navigate", VectorIconKind.Sliders, EditRunningModel),
             new("Download or Start Strata Models", "Browse Strata catalog, download models, load/unload & global settings", "Navigate", VectorIconKind.Download, () => OpenModelSection(4)),
             new("Go to Setup", "Installers, Launch Stack, Doctor & Profile Share", "Navigate", VectorIconKind.Sparkles, () => _mainTabs.SelectedIndex = 0),
             new("Go to Plugins & Hub", "Manage Starter Pack, Update All & 7,900+ Hub plugins", "Navigate", VectorIconKind.Blocks, () => _mainTabs.SelectedIndex = 1),
@@ -748,9 +749,9 @@ public sealed partial class MainForm : Form
             new("Run 10s Local Speed Test", "Benchmark live Strata TTFT & decode tok/s on 127.0.0.1:47831", "Action", VectorIconKind.Zap, async () => { _mainTabs.SelectedIndex = 4; await RunStrataSpeedTestAsync(); }),
             new("Run Stack Doctor (Health Check)", "Check Strata API, bridge YAML, MCP runtimes & plugin compat", "Action", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 0; await RunDoctorCheckAsync(); }),
             new("Launch Local AI Stack (Strata + Chat + ComfyUI)", "Starts headless Strata, embedded AI Chat & background ComfyUI right inside LIME Harness", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
-            new("Stage Lossless Fast Preset", "All lossless Strata speedups ON, zero routing approximation", "Preset", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyLosslessFastToActiveModelAsync(); }),
-            new("Stage Auto-Optimize for Small Cards", "Tight 6–8 GB VRAM Strata preset for small GPUs", "Preset", VectorIconKind.Rocket, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); }),
-            new("Stage Best for My PC Preset", $"Hardware-tuned Strata preset for {_hardware.PrimaryGpu.Name}", "Preset", VectorIconKind.Sparkles, async () => { _mainTabs.SelectedIndex = 4; _strataSubTabIndex = 0; RebuildActiveMainTab(); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); }),
+            new("Stage Lossless Fast Preset", "All lossless Strata speedups ON, zero routing approximation", "Preset", VectorIconKind.Shield, async () => { if (!SelectRunningForTuning()) return; OpenModelSection(0, keepTarget: true); await ApplyLosslessFastToActiveModelAsync(); }),
+            new("Stage Auto-Optimize for Small Cards", "Tight 6–8 GB VRAM Strata preset for small GPUs", "Preset", VectorIconKind.Rocket, async () => { if (!SelectRunningForTuning()) return; OpenModelSection(0, keepTarget: true); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); }),
+            new("Stage Best for My PC Preset", $"Hardware-tuned Strata preset for {_hardware.PrimaryGpu.Name}", "Preset", VectorIconKind.Sparkles, async () => { if (!SelectRunningForTuning()) return; OpenModelSection(0, keepTarget: true); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); }),
             new("Customize LIME Style UI Theme", "Change accent color, wordmark or logo on dsh-claude-style", "Theme", VectorIconKind.Blocks, () => OpenLimeThemeCustomizer()),
             new("Export Shareable Setup (.limeprofile.zip)", "Export plugins, scrubbed MCPs, Strata presets & skills for friends", "Share", VectorIconKind.Download, () => ExportProfileBundleWithUi()),
             new("Toggle Dark / Light Theme", "Switch LIME Harness appearance", "UI", AppleTheme.Current.IsDark ? VectorIconKind.Sun : VectorIconKind.Moon, () =>

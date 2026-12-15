@@ -9,7 +9,8 @@ public static class StrataLoopAdapter
     // and terminal/data/qwen4-sources.json. This is the sidecar, never the weights.
     public const long Bytes = 147_355_424;
     private const string Digest = "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2";
-    private const string Source = "https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/main/";
+    private const string Source = "https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/7075570aadec5c33168c9295521d032bc2b83c48/";
+    public static string BundledPath => Path.Combine(AppContext.BaseDirectory, "Adapters", StrataService.Qwen4LoopFileName);
     public static string CachePath => Path.Combine(Path.GetDirectoryName(UserPrefsService.PrefsFilePath)!,
         "Adapters", Digest[..12], StrataService.Qwen4LoopFileName);
 

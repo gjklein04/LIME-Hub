@@ -15,3 +15,6 @@ When built with `scripts/bundle-unified.ps1` (or when running with bundled runti
 ## 3. Microsoft Edge WebView2 SDK (`Microsoft.Web.WebView2`)
 - **License:** Microsoft Software License Terms (WebView2 SDK)
 - **Usage:** Hosts the embedded DeepSeek Harness Chat workspace inside LIME Hub's native Windows desktop frame.
+
+## 4. Qwen4-35B-A3B Loop adapter
+Unified builds include the unmodified [Strata Loop adapter](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/tree/7075570aadec5c33168c9295521d032bc2b83c48) for Alibaba Qwen's Qwen4-35B-A3B under the Apache License 2.0. The license is included in `Adapters/Qwen4-Loop-Apache-2.0.txt` in the bundle and `docs/licenses` in this repository.

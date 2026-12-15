@@ -5,6 +5,47 @@ using System.Text.Json.Nodes;
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    var prefs = new UserPreferences();
+    Check(prefs.AutoLoadLastStrataModel, "restore enabled by default");
+    var nativeState = new StrataNativeStateSnapshot { HostReachable = true };
+    nativeState.Catalog.Add(new() { ModelId = "Qwen3.8", IsReady = true, IsInstalled = true });
+    Check(nativeState.StartupModel(prefs)?.ModelId == "Qwen3.8", "single installed model on first use");
+    nativeState.Catalog.Add(new() { ModelId = "35B", IsReady = true, IsInstalled = true });
+    Check(nativeState.StartupModel(prefs) is null, "do not guess between installed models");
+    prefs.LastReadyStrataModelId = "35B";
+    Check(nativeState.StartupModel(prefs)?.ModelId == "35B", "restore last used instead of first");
+    prefs.AutoLoadLastStrataModel = false;
+    Check(nativeState.StartupModel(prefs) is null, "respect opt-out");
+    prefs.AutoLoadLastStrataModel = true;
+    nativeState.Catalog[1].IsReady = false;
+    Check(nativeState.StartupModel(prefs) is null, "do not substitute another model");
+    nativeState.Catalog[1].IsReady = true;
+    var next = new StrataNativeStateSnapshot { HostReachable = true };
+    next.Catalog.AddRange(nativeState.Catalog.Select(c => c with { }));
+    Check(nativeState.SameLibraryAs(next), "no redraw on identical poll");
+    nativeState.Instances.Add(new() { Status = "loading", Model = "Qwen3.8" });
+    Check(!nativeState.SameLibraryAs(next) && nativeState.StartupModel(prefs) is null, "preserve ongoing load");
+    nativeState.Instances[0].Status = "ready";
+    nativeState.Instances.Add(new() { Status = "ready", IsDefault = true, Model = "35B" });
+    Check(nativeState.StartupModel(prefs) is null && nativeState.ActiveReadyInstance?.Model == "35B", "prefer running default");
+    StrataModelConfig[] configs = [
+        new() { ModelName = "qwen3.8-balanced", FilePath = "strata-qwen3.8-balanced.json" },
+        new() { ModelName = "qwen4-35b-balanced", FilePath = "strata-qwen4-35b-balanced.json" }
+    ];
+    Check(StrataService.MatchCatalogId(configs, "balanced") is null, "ambiguous suffix cannot select a file");
+    Check(StrataService.MatchCatalogId(configs, "Qwen4-35B-balanced") == configs[1], "exact running model");
+    Check(StrataService.MatchCatalogId(configs, "qwen4_35b_balanced") == configs[1], "normalized catalog ID");
+    var installer = new AppInstallerService();
+    var patch = Path.Combine(dir.FullName, "cordis.patch.yml");
+    const string unsloth = "      unsloth:\n        models:\n          - id: manual";
+    File.WriteAllText(patch, "- id: agent-default-model\n  config:\n    provider: strata\n    model: lime-active-model\n" +
+        "- id: llm-pi-ai\n  config:\n    providers:\n      strata:\n        baseURL: http://127.0.0.1:47831/v1\n" +
+        "        models:\n          - id: old\n" + unsloth + "\n");
+    for (int pass = 0; pass < 2; pass++)
+        Check(installer.EnsureStrataDshBridge(dir.FullName, []).Success, "upgrade DSH profile");
+    var repaired = File.ReadAllText(patch);
+    Check(repaired.Contains(unsloth) && repaired.Split("- id: lime-active-model").Length == 2,
+        "register active alias exactly once and preserve Unsloth");
     var engine = new StrataService();
     var snap = new StrataEnvironmentSnapshot();
     var invalid = Path.Combine(dir.FullName, StrataService.Qwen4LoopFileName);

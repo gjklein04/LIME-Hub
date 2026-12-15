@@ -920,7 +920,12 @@ public sealed class AppInstallerService
 
             bool hasStrataProvider = existing.Contains("127.0.0.1:47831", StringComparison.OrdinalIgnoreCase) &&
                                      existing.Contains("strata:", StringComparison.OrdinalIgnoreCase);
-            bool hasAutoModel = existing.Contains("lime-active-model", StringComparison.OrdinalIgnoreCase);
+            // A default-model reference alone does not register a model in the provider catalog.
+            var strataModels = Regex.Match(existing,
+                @"(?m)^      strata:[ \t]*\r?\n(?:^        [^\n]*\n)*?^        models:[ \t]*\r?\n");
+            bool hasAutoModel = strataModels.Success && Regex.IsMatch(
+                existing[(strataModels.Index + strataModels.Length)..],
+                """\A(?:          [^\n]*\n)*?          - id: ["']?lime-active-model["']?(?:\s|$)""");
 
             if (hasStrataProvider && hasAutoModel)
             {
@@ -937,10 +942,10 @@ public sealed class AppInstallerService
             // right into providers.strata.models so chats automatically follow the active loaded model!
             if (hasStrataProvider && !hasAutoModel)
             {
-                var updated = Regex.Replace(
-                    existing,
-                    @"(\bmodels:\s*\r?\n)",
-                    "$1          - id: lime-active-model\r\n" +
+                if (!strataModels.Success)
+                    return new OperationResult(false, "Could not locate the Strata model list in the DSH profile.");
+                var updated = existing.Insert(strataModels.Index + strataModels.Length,
+                    "          - id: lime-active-model\r\n" +
                     "            name: Auto (Active Loaded Strata Model)\r\n" +
                     "            contextWindow: 131072\r\n" +
                     "            input:\r\n" +
@@ -950,8 +955,7 @@ public sealed class AppInstallerService
                     "              off: null\r\n" +
                     "              low: low\r\n" +
                     "              medium: medium\r\n" +
-                    "              high: high\r\n",
-                    RegexOptions.Multiline);
+                    "              high: high\r\n");
                 File.WriteAllText(patchPath, updated, new UTF8Encoding(false));
                 EnsureLocalNoLoginDefaults(patchPath);
                 onLog?.Invoke($"[Bridge] Upgraded {patchPath} with lime-active-model auto-routing.");

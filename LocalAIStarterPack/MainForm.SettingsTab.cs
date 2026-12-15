@@ -9,11 +9,50 @@ public sealed partial class MainForm
 {
     private bool _settingsShowAdvanced;
 
+    private AppleCheckBox CreateRestoreModelToggle(Rectangle bounds)
+    {
+        var toggle = new AppleCheckBox
+        {
+            Bounds = bounds, Title = "Auto-load last used model",
+            Subtitle = "Restore the last model that finished loading when Strata starts.",
+            Enabled = !_isBusy,
+        };
+        void RefreshToggle()
+        {
+            toggle.SetCheckedSilent(_prefs.AutoLoadLastStrataModel);
+            toggle.BadgeText = toggle.Checked ? "ON" : "OFF";
+            toggle.BadgeTone = toggle.Checked ? AppleBadgeTone.Green : AppleBadgeTone.Neutral;
+        }
+        RefreshToggle();
+        toggle.CheckedChanged += async (_, _) =>
+        {
+            if (_suppressEvents) return;
+            bool enabled = toggle.Checked;
+            toggle.Enabled = false;
+            if (_strataNativeState?.HostReachable == true || _strataHost.IsOwnedByLimeHub)
+            {
+                var result = await _strataHost.SaveAutoLoadAsync(enabled);
+                if (!result.Success)
+                {
+                    _statusBanner.ShowMessage(result.Message, AppleBadgeTone.Red);
+                    if (!toggle.IsDisposed) { RefreshToggle(); toggle.Enabled = true; }
+                    return;
+                }
+                if (_strataNativeState != null) _strataNativeState.AutoLoadEnabled = enabled;
+            }
+            _prefs.AutoLoadLastStrataModel = enabled;
+            UserPrefsService.Save(_prefs);
+            if (!toggle.IsDisposed) { RefreshToggle(); toggle.Enabled = true; }
+            _statusBanner.ShowMessage(enabled ? "Strata will restore your last model." : "Choose a model manually on startup.", AppleBadgeTone.Green);
+        };
+        return toggle;
+    }
+
     // ==================== TAB 7: SETTINGS (AUTOMATION, APPEARANCE, LANGUAGE & ADVANCED) ====================
     private void BuildSettingsTab()
     {
         var scroll = CreateScrollHost(_contentHost.Height);
-        int estH = 62 + 22 + 124 + 16 + 22 + 134 + 16 + 98 + 48 + (_settingsShowAdvanced ? 342 : 16);
+        int estH = 62 + 22 + 192 + 16 + 22 + 134 + 16 + 98 + 48 + (_settingsShowAdvanced ? 342 : 16);
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
 
@@ -37,7 +76,7 @@ public sealed partial class MainForm
         var autoCard = new AppleCardPanel
         {
             Location = new Point(0, y),
-            Size = new Size(w, 120),
+            Size = new Size(w, 188),
             DrawRowDividers = true,
             DividerLeftInset = 16,
         };
@@ -45,7 +84,7 @@ public sealed partial class MainForm
         var cbAutoStartStack = new AppleCheckBox
         {
             Location = new Point(4, 4),
-            Size = new Size(w - 8, 56),
+            Size = new Size(w - 8, 60),
             Title = LocalizationService.T("settings.autostart_stack_title", "Start chat on launch"),
             Subtitle = LocalizationService.T("settings.autostart_stack_sub", "Open Chat and start Strata and DeepSeek Harness when LIME launches."),
             BadgeText = _prefs.AutoStartStackOnLaunch ? "ON" : "OFF",
@@ -66,10 +105,12 @@ public sealed partial class MainForm
         };
         autoCard.Controls.Add(cbAutoStartStack);
 
+        autoCard.Controls.Add(CreateRestoreModelToggle(new Rectangle(4, 64, w - 8, 60)));
+
         var cbAutoStartComfy = new AppleCheckBox
         {
-            Location = new Point(4, 60),
-            Size = new Size(w - 8, 56),
+            Location = new Point(4, 124),
+            Size = new Size(w - 8, 60),
             Title = LocalizationService.T("settings.autostart_comfy_title", "Auto-start headless ComfyUI"),
             Subtitle = LocalizationService.T("settings.autostart_comfy_sub", "Automatically start ComfyUI silently on 127.0.0.1:8000 when installed (no separate window)."),
             BadgeText = _prefs.AutoStartComfyUi ? "ON" : "OFF",

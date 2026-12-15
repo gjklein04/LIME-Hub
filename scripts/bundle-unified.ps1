@@ -4,6 +4,7 @@
       - LIME Harness.exe (self-contained .NET 10 WinForms + WebView2)
       - runtimes\strata\  (headless Strata Node host, control, and runtime resources)
       - runtimes\dsh\     (headless DeepSeek Harness CLI & primary runtime; preserves all ~/.dsh plugins!)
+      - Adapters\       (verified Qwen4-35B-A3B Loop adapter and license)
       - THIRD_PARTY_NOTICES.md
 
 .DESCRIPTION
@@ -123,7 +124,21 @@ try {
         Set-Content -Path (Join-Path $DshDest "version.txt") -Value $dshVer -Encoding UTF8
     }
 
-    # Include MIT attribution notices
+    # Pin the published Strata sidecar, separate from ESP and the model weights.
+    $adapterName = "Qwen4-35B-A3B-Loop.safetensors"
+    $adapterHash = "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2"
+    $adapterDir = Join-Path $FullOut "Adapters"
+    New-Item -ItemType Directory -Force -Path $adapterDir | Out-Null
+    $adapterPath = Join-Path $adapterDir $adapterName
+    $adapterUri = "https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/7075570aadec5c33168c9295521d032bc2b83c48/$adapterName"
+    Write-Host "      Staging Qwen4 35B Loop adapter (147 MB)"
+    Invoke-WebRequest -Uri $adapterUri -OutFile $adapterPath -MaximumRetryCount 3 -RetryIntervalSec 5
+    if ((Get-FileHash -LiteralPath $adapterPath -Algorithm SHA256).Hash -ne $adapterHash) {
+        throw "Unexpected Qwen4 35B adapter checksum. The bundle will not be published."
+    }
+    Copy-Item -LiteralPath "docs\licenses\Qwen4-Loop-Apache-2.0.txt" -Destination $adapterDir
+
+    # Include third-party notices
     if (Test-Path (Join-Path $RepoRoot "THIRD_PARTY_NOTICES.md")) {
         Copy-Item -Path (Join-Path $RepoRoot "THIRD_PARTY_NOTICES.md") -Destination $FullOut -Force
     }
@@ -158,7 +173,7 @@ try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [IO.Compression.ZipFile]::OpenRead($FullZip)
         try {
-            foreach ($entry in @("LIME Harness.exe", "START-HERE.txt")) {
+            foreach ($entry in @("LIME Harness.exe", "START-HERE.txt", "Adapters/$adapterName", "Adapters/Qwen4-Loop-Apache-2.0.txt")) {
                 if (-not $archive.GetEntry($entry)) { throw "Missing at ZIP root: $entry" }
             }
         }
