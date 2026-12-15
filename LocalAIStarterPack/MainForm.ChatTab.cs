@@ -945,6 +945,10 @@ public sealed partial class MainForm
 
     private static string BuildLimeHarnessEmbedScript(bool isDark)
     {
+        using var logo = typeof(MainForm).Assembly.GetManifestResourceStream("LimeHub.png")!;
+        using var buffer = new MemoryStream();
+        logo.CopyTo(buffer);
+        string limeIcon = Convert.ToBase64String(buffer.ToArray());
         string initialDark = isDark ? "true" : "false";
         return $$"""
         (function () {
@@ -1041,6 +1045,14 @@ public sealed partial class MainForm
             '  --accent: #16A34A;',
             '  --ring: #16A34A;',
             '}',
+            // Use the desktop app mark in DSH's brand slots, keeping its sidebar toggle intact.
+            ':root { --lime-mark: url("data:image/png;base64,{{limeIcon}}"); }',
+            '[data-slot="sidebar.brand.mark"] > svg, [data-slot="conversation.hero.brand.mark"] > svg { display:none !important; }',
+            '[data-slot="sidebar.brand.mark"]::before, [data-slot="conversation.hero.brand.mark"]::before { content:""; display:inline-block; width:26px; height:26px; background:var(--lime-mark) center/contain no-repeat; vertical-align:middle; }',
+            '[data-slot="conversation.hero.brand.mark"]::before { width:40px; height:40px; }',
+            '[class*="_headline"]:has([data-slot="conversation.hero.brand.mark"]) [class*="_titleGroup"] > span { display:none; }',
+            '[class*="_headline"]:has([data-slot="conversation.hero.brand.mark"]) [class*="_titleGroup"]::before { content:"LIME Harness"; font-weight:600; }',
+            '[data-composer-card] button[aria-label="Send message"] { background:var(--lime-action) !important; color:var(--lime-action-text) !important; }',
             // Bind the DSH and bundled skin palettes to the host's live theme.
             ':root[data-lime-theme="dark"] { --lime-link:#67e996; --lime-action:#4ade80; --lime-action-hover:#86efac; --lime-action-text:#082711; }',
             ':root[data-lime-theme="light"] { --lime-link:#116633; --lime-action:#15783c; --lime-action-hover:#116633; --lime-action-text:#fff; }',
