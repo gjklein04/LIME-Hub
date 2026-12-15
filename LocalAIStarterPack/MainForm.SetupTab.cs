@@ -479,14 +479,14 @@ public sealed partial class MainForm
         scroll.Controls.Add(coreCard);
         y = coreCard.Bottom + 14;
 
-        // 5. Collapsible Drawer 1: Advanced Setup, Profiles & Add-ons
+        // 5. Collapsible Drawer 1: Profiles & add-ons
         string activeProf = string.IsNullOrWhiteSpace(_prefs.ActiveSetupProfile) ? "default" : _prefs.ActiveSetupProfile;
         string activeProfDisplay = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
             ? "Max Speed"
             : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase) ? "Default" : activeProf);
 
         var advToggle = CreateCollapsibleSectionToggle(
-            "Advanced Setup, Profiles & Add-ons",
+            "Profiles & add-ons",
             $"Profile: {activeProfDisplay}  •  Bridge, Starter Pack ({_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount}), MCP ({_mcpSnap.ActiveCount}), Skills ({_installedSkills.Count}) & 3D Pack",
             _setupShowAdvanced,
             w,
@@ -558,6 +558,21 @@ public sealed partial class MainForm
             profileCard.Controls.Add(btnNewSetupProfile);
             rightCursor = btnNewSetupProfile.Left - 8;
 
+            if (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase))
+            {
+                var reset = new AppleButton
+                {
+                    Text = "Reset defaults",
+                    Variant = AppleButtonVariant.Secondary,
+                    Size = new Size(112, 28),
+                    Location = new Point(rightCursor - 112, 16),
+                    Enabled = !_isBusy,
+                };
+                reset.Click += async (_, _) => await SwitchSetupProfileByKeyAsync("default");
+                profileCard.Controls.Add(reset);
+                rightCursor = reset.Left - 8;
+            }
+
             var pillSetupProfile = new AppleOptionPill
             {
                 LabelPrefix = "Profile",
@@ -586,7 +601,7 @@ public sealed partial class MainForm
                 string desc = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
                     ? "Max Speed — Strata Max Speed, DSH Minimal context & speed-safe plugins only."
                     : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase)
-                        ? "Default — All shipped plugins + DSH Standard mode & saved Strata settings."
+                        ? "Stock Strata settings and standard DSH mode."
                         : $"Custom profile '{activeProf}' — stores its own Strata tweaks, plugins & DSH context.");
                 TextRenderer.DrawText(g, desc, sf, new Rectangle(16, 31, maxW, 18), p.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -1780,7 +1795,7 @@ public sealed partial class MainForm
         }
         else if (isDefault)
         {
-            summary.Add("Strata → Restore saved Default model settings");
+            summary.Add("Strata → Reset tuning for all installed models and clear catalog presets. Custom profiles are kept.");
             summary.Add("DeepSeek Harness → Use native Standard mode (no Qwen38 override)");
             summary.Add(toEnable.Count > 0
                 ? $"Plugins → Enable all {toEnable.Count} shipped starter plugin(s)"
@@ -1803,6 +1818,8 @@ public sealed partial class MainForm
             return;
         }
 
+        if (!ConfirmDiscardEngineDraft()) return;
+        CloseEngineEditor();
         SetBusy(true, $"Applying {targetDisplay} profile…", indeterminate: true);
         try
         {
@@ -1817,13 +1834,30 @@ public sealed partial class MainForm
                     var hwRes = _strataService.ApplyHardwareOptimalSettings(model, _hardware, _strataSnap);
                     AppendLog($"[Max Speed Profile] {hwRes.Message}");
 
-                    var maxState = model.CurrentState.Clone();
+                    var maxState = _strataService.BuildMaxSpeedState(model, HardwareAdvisorService.BuildOptimalTweakState(
+                        _strataService, model, _hardware, model.CurrentState));
                     foreach (var feat in StrataService.AllFeatures.Where(f => f.Tab == FeatureTab.Speed && _strataService.IsFeatureSupported(f, model)))
                         maxState.Flags[feat.Id] = true;
 
                     var twRes = _strataService.ApplyTweakState(model, maxState, _strataSnap);
                     AppendLog($"[Max Speed Profile] {twRes.Message}");
                 }
+            }
+            else if (isDefault)
+            {
+                foreach (var model in _strataSnap.Models.Where(m => !m.IsVirtualCatalogProfile))
+                {
+                    var stock = _strataService.BuildStockState(model);
+                    var result = _strataService.ApplyTweakState(model, stock, _strataSnap, resetOverrides: true);
+                    AppendLog($"[Default Profile] {result.Message}");
+                    if (!result.Success)
+                    {
+                        RefreshAllState(showToast: false, allowAutoSelect: false);
+                        _statusBanner.ShowMessage($"Reset incomplete. {result.Message}", AppleBadgeTone.Orange);
+                        return;
+                    }
+                }
+                _prefs.SavedCatalogPresets.Clear();
             }
             else if (_prefs.AppProfiles.TryGetValue(targetKey, out var savedSnap) && savedSnap.StrataModelConfigs.Count > 0)
             {
@@ -1884,7 +1918,7 @@ public sealed partial class MainForm
                 isMaxSpeed
                     ? $"Max Speed active — Strata Max Speed, DSH 'minimal' context & {toDisable.Count} slow plugin(s) off."
                     : (isDefault
-                        ? $"Default active — Qwen38 context + all shipped plugins enabled & Default Strata restored."
+                        ? $"Default active — stock Strata settings and standard DSH mode."
                         : $"Switched to custom profile '{targetDisplay}'."),
                 AppleBadgeTone.Green);
         }

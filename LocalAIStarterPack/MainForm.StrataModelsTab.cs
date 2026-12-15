@@ -13,9 +13,25 @@ public sealed partial class MainForm
     private bool _refreshingStrataNative;
     private bool _strataShowEngineSettings;
     private bool? _strataShowInstallCatalog;
-    private string? _expandedSettingsModelId;
+    private string? _expandedSettingsPath;
+    private bool _engineDraftChanged;
+
+    private bool ConfirmDiscardEngineDraft() =>
+        !_engineDraftChanged || MessageBox.Show(this,
+            $"Discard unsaved settings for {Path.GetFileName(_expandedSettingsPath)}?",
+            "Unsaved model settings", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+    private void CloseEngineEditor()
+    {
+        _expandedSettingsPath = null;
+        _strataEditingEngineSettings = null;
+        _strataEditingEngineSettingsPath = null;
+        _engineDraftChanged = false;
+    }
+
     private StrataModelEngineSettings? _strataEditingEngineSettings;
-    private string? _strataEditingEngineSettingsModelId;
+    private string? _strataEditingEngineSettingsPath;
     private bool _scrollToExpandedSettingsPending;
     private Control? _expandedSettingsScrollTarget;
 
@@ -39,7 +55,7 @@ public sealed partial class MainForm
 
             if (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4 && !_isBusy)
             {
-                if (!wasOnline && next.HostReachable && !string.IsNullOrWhiteSpace(_expandedSettingsModelId))
+                if (!wasOnline && next.HostReachable && !string.IsNullOrWhiteSpace(_expandedSettingsPath))
                     _scrollToExpandedSettingsPending = true;
                 RebuildStrataSubTabContent(preserveScroll: true);
             }
@@ -89,7 +105,7 @@ public sealed partial class MainForm
 
         bool hasInstalled = online ? installedEntries.Count > 0 : installedRealModels.Count > 0;
         bool showInstallCatalog = _strataShowInstallCatalog ?? !hasInstalled;
-        bool hasAnyExpanded = !string.IsNullOrWhiteSpace(_expandedSettingsModelId);
+        bool hasAnyExpanded = !string.IsNullOrWhiteSpace(_expandedSettingsPath);
 
         int estH = 76
             + (state?.ActiveJob is not null ? 76 : 0)
@@ -778,7 +794,7 @@ public sealed partial class MainForm
         {
             var captured = entry;
             var matchingCfg = FindStrataModelConfigForCatalogId(captured.ModelId);
-            bool isExpanded = matchingCfg is not null && IsSettingsExpandedForModel(captured.ModelId, matchingCfg);
+            bool isExpanded = matchingCfg is not null && IsSettingsExpandedForModel(matchingCfg);
 
             var itemGroup = new DoubleBufferedPanel
             {
@@ -843,7 +859,7 @@ public sealed partial class MainForm
                         Location = new Point(btnRight - sw, 15),
                         Enabled = !_isBusy,
                     };
-                    btnSettings.Click += (_, _) => ToggleInlineModelSettings(matchingCfg, captured.ModelId);
+                    btnSettings.Click += (_, _) => ToggleInlineModelSettings(matchingCfg);
                     rowPanel.Controls.Add(btnSettings);
                     btnRight = btnSettings.Left - 8;
                 }
@@ -881,7 +897,7 @@ public sealed partial class MainForm
                         Location = new Point(btnRight - sw, 15),
                         Enabled = !_isBusy,
                     };
-                    btnSettings.Click += (_, _) => ToggleInlineModelSettings(matchingCfg, captured.ModelId);
+                    btnSettings.Click += (_, _) => ToggleInlineModelSettings(matchingCfg);
                     rowPanel.Controls.Add(btnSettings);
                     btnRight = btnSettings.Left - 6;
                 }
@@ -900,8 +916,8 @@ public sealed partial class MainForm
                 {
                     if (MessageBox.Show(this, $"Delete downloaded files for {captured.Label}?", "Remove Strata Model",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-                    if (IsSettingsExpandedForModel(captured.ModelId, matchingCfg))
-                        _expandedSettingsModelId = null;
+                    if (IsSettingsExpandedForModel(matchingCfg))
+                        CloseEngineEditor();
                     var res = await _strataHost.RemoveModelAsync(captured.ModelId);
                     _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Orange : AppleBadgeTone.Red);
                     await RefreshStrataNativeStateAsync(forceRefresh: true);
@@ -993,7 +1009,7 @@ public sealed partial class MainForm
         foreach (var cfg in installedRealModels)
         {
             var capturedCfg = cfg;
-            bool isExpanded = IsSettingsExpandedForModel(null, capturedCfg);
+            bool isExpanded = IsSettingsExpandedForModel(capturedCfg);
 
             var itemGroup = new DoubleBufferedPanel
             {
@@ -1021,7 +1037,7 @@ public sealed partial class MainForm
                 Location = new Point(btnRight - sw, 15),
                 Enabled = !_isBusy,
             };
-            btnSettings.Click += (_, _) => ToggleInlineModelSettings(capturedCfg, null);
+            btnSettings.Click += (_, _) => ToggleInlineModelSettings(capturedCfg);
             rowPanel.Controls.Add(btnSettings);
             btnRight = btnSettings.Left - 8;
 
@@ -1073,39 +1089,32 @@ public sealed partial class MainForm
         return listCard.Bottom + 14;
     }
 
-    private bool IsSettingsExpandedForModel(string? catalogModelId, StrataModelConfig? cfg)
-    {
-        if (string.IsNullOrWhiteSpace(_expandedSettingsModelId)) return false;
-        string target = _expandedSettingsModelId.Trim();
-        if (cfg is not null && target.Equals(cfg.ModelName, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (!string.IsNullOrWhiteSpace(catalogModelId) && target.Equals(catalogModelId.Trim(), StringComparison.OrdinalIgnoreCase))
-            return true;
-        return false;
-    }
+    private bool IsSettingsExpandedForModel(StrataModelConfig? cfg) =>
+        cfg is not null && string.Equals(_expandedSettingsPath, cfg.FilePath, StringComparison.OrdinalIgnoreCase);
 
-    private void ToggleInlineModelSettings(StrataModelConfig cfg, string? catalogModelId)
+    private void ToggleInlineModelSettings(StrataModelConfig cfg)
     {
-        if (IsSettingsExpandedForModel(catalogModelId, cfg))
+        if (IsSettingsExpandedForModel(cfg))
         {
-            _expandedSettingsModelId = null;
+            if (!ConfirmDiscardEngineDraft()) return;
+            CloseEngineEditor();
             _scrollToExpandedSettingsPending = false;
             RebuildStrataSubTabContent(preserveScroll: true);
             return;
         }
 
-        _expandedSettingsModelId = cfg.ModelName;
+        if (!TrySetEditingTarget(cfg)) return;
+        _expandedSettingsPath = cfg.FilePath;
         _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(cfg);
-        _strataEditingEngineSettingsModelId = cfg.ModelName;
+        _strataEditingEngineSettingsPath = cfg.FilePath;
         _scrollToExpandedSettingsPending = true;
         RebuildStrataSubTabContent(preserveScroll: false);
     }
 
     private void OpenModelSettingsForConfig(StrataModelConfig cfg)
     {
-        _expandedSettingsModelId = cfg.ModelName;
-        _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(cfg);
-        _strataEditingEngineSettingsModelId = cfg.ModelName;
+        if (!TrySetEditingTarget(cfg)) return;
+        _expandedSettingsPath = cfg.FilePath;
         _scrollToExpandedSettingsPending = true;
 
         if (_mainTabs.SelectedIndex != 4)
@@ -1294,10 +1303,10 @@ public sealed partial class MainForm
     private Control BuildInlineModelSettingsSubCard(StrataModelConfig targetModel, int w)
     {
         if (_strataEditingEngineSettings is null ||
-            !string.Equals(_strataEditingEngineSettingsModelId, targetModel.ModelName, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(_strataEditingEngineSettingsPath, targetModel.FilePath, StringComparison.OrdinalIgnoreCase))
         {
             _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(targetModel);
-            _strataEditingEngineSettingsModelId = targetModel.ModelName;
+            _strataEditingEngineSettingsPath = targetModel.FilePath;
         }
 
         var draft = _strataEditingEngineSettings;
@@ -1338,7 +1347,7 @@ public sealed partial class MainForm
 
             // Header bar inside attached sub-card
             using var hf = AppleTheme.MakeFont(8.0f, FontStyle.Bold);
-            string hdrText = $"MODEL SETTINGS  •  {targetModel.FileName}";
+            string hdrText = $"EDITING   {EditingLabel(targetModel)}   •   {targetModel.FileName}";
             TextRenderer.DrawText(g, hdrText, hf, new Rectangle(16, 4, subCard.Width - 32, hdrH - 4), p.AccentBlue,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -1380,6 +1389,7 @@ public sealed partial class MainForm
             pill.Location = new Point(w - pill.Width - 14, (rowH - pill.Height) / 2);
             pill.ValueSelected += (_, val) =>
             {
+                _engineDraftChanged = true;
                 onSelected(val);
                 RebuildStrataSubTabContent(preserveScroll: true);
             };
@@ -1574,6 +1584,7 @@ public sealed partial class MainForm
         };
         btnResetAuto.Click += (_, _) =>
         {
+            _engineDraftChanged = true;
             _strataEditingEngineSettings = new StrataModelEngineSettings
             {
                 SupportsVisionConfig = draft.SupportsVisionConfig,
@@ -1589,8 +1600,8 @@ public sealed partial class MainForm
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             var p = AppleTheme.Current;
             int maxW = Math.Max(110, btnResetAuto.Left - 24);
-            using var sf = AppleTheme.MakeFont(7.5f, FontStyle.Regular);
-            TextRenderer.DrawText(g, "Saves with .bak backup & reloads headlessly if active.", sf,
+            using var sf = AppleTheme.MakeFont(8.5f, FontStyle.Bold);
+            TextRenderer.DrawText(g, $"Saving to   {EditingLabel(targetModel)}", sf,
                 new Rectangle(16, 0, maxW, footerH), p.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
@@ -1602,6 +1613,10 @@ public sealed partial class MainForm
     private async Task SaveModelEngineSettingsAndReloadAsync(StrataModelConfig targetModel, StrataModelEngineSettings draft)
     {
         if (_isBusy) return;
+        if (!IsSettingsExpandedForModel(targetModel) || !ConfirmApplyAndRestart(
+            $"Save settings for {EditingLabel(targetModel)}?",
+            [targetModel.FilePath, "A backup will be saved. The model will reload if running."],
+            affectsStrata: targetModel.IsCurrentlyLoaded, affectsDsh: false, confirmButtonText: "Save settings")) return;
         SetBusy(true, $"Saving engine settings for {targetModel.DisplayName}…", indeterminate: true);
         try
         {
@@ -1613,6 +1628,7 @@ public sealed partial class MainForm
                 return;
             }
 
+            _engineDraftChanged = false;
             bool syncedCtx = false;
             if (!string.IsNullOrWhiteSpace(draft.MaxContext) &&
                 int.TryParse(draft.MaxContext.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ctxVal) &&
@@ -1627,10 +1643,10 @@ public sealed partial class MainForm
 
             _strataSnap = _strataService.ScanEnvironment();
             var refreshedCfg = _strataSnap.Models.FirstOrDefault(m =>
-                !m.IsVirtualCatalogProfile && m.ModelName.Equals(targetModel.ModelName, StringComparison.OrdinalIgnoreCase))
+                !m.IsVirtualCatalogProfile && m.FilePath.Equals(targetModel.FilePath, StringComparison.OrdinalIgnoreCase))
                 ?? targetModel;
             _strataEditingEngineSettings = _strataService.ReadModelEngineSettings(refreshedCfg);
-            _strataEditingEngineSettingsModelId = refreshedCfg.ModelName;
+            _strataEditingEngineSettingsPath = refreshedCfg.FilePath;
 
             string? loadedModelId = FindLoadedCatalogModelIdForConfig(refreshedCfg);
             if (!string.IsNullOrWhiteSpace(loadedModelId) && (_strataHost.IsOwnedByLimeHub || _strataNativeState?.HostReachable == true))

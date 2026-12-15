@@ -28,18 +28,17 @@ public sealed class StudioSidebarControl : Control
         (2, "nav.skills",   "Skills Hub",    VectorIconKind.Layers),
         (3, "nav.mcp",      "MCP Servers",   VectorIconKind.Server),
         (5, "nav.hardware", "Hardware",      VectorIconKind.Cpu),
-        (6, "nav.guide",    "Guide",         VectorIconKind.Info),
     ];
 
     private int _selectedIndex;
     private bool _advancedExpanded;
-    // 0..3 primary nav, 50 = Advanced Tools toggle, 10..14 advanced nav, 100 = cmd card, 101 = github card, 102 = version card
+    // 0..3 primary nav, 50 = Advanced Tools toggle, 10..13 advanced nav, 100 = cmd card, 101 = github card, 102 = version card
     private int _hoverZone = -1;
 
     private RectangleF _brandDragRect;
     private readonly RectangleF[] _primaryRects = new RectangleF[4];
     private RectangleF _advToggleRect;
-    private readonly RectangleF[] _advRects = new RectangleF[5];
+    private readonly RectangleF[] _advRects = new RectangleF[4];
     private RectangleF _cmdCardRect;
     private RectangleF _githubCardRect;
     private RectangleF _versionCardRect;
@@ -64,7 +63,7 @@ public sealed class StudioSidebarControl : Control
         Cursor = Cursors.Default;
     }
 
-    private static bool IsAdvancedTab(int tabIdx) => tabIdx is 1 or 2 or 3 or 5 or 6;
+    private static bool IsAdvancedTab(int tabIdx) => tabIdx is 1 or 2 or 3 or 5;
 
     protected override void WndProc(ref Message m)
     {
@@ -351,7 +350,7 @@ public sealed class StudioSidebarControl : Control
             }
         }
 
-        // === EXPANDABLE ADVANCED TOOLS ITEMS (Plugins, Skills, MCP, Hardware, Guide) ===
+        // === EXPANDABLE ADVANCED TOOLS ITEMS (Plugins, Skills, MCP, Hardware) ===
         if (_advancedExpanded)
         {
             // Subtle vertical guide rail connecting indented advanced items

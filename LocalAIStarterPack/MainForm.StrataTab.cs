@@ -14,6 +14,25 @@ public sealed partial class MainForm
     // Display order for the expanded Strata sub-tab bar (maps UI index -> internal _strataSubTabIndex)
     private static readonly int[] StrataSubTabOrder = [4, 0, 1, 2, 3];
 
+    private StudioPageHeaderControl? _modelHeader;
+    private string _librarySubtitle = "";
+
+    private static string EditingLabel(StrataModelConfig model) =>
+        string.IsNullOrWhiteSpace(model.QuantTag) ? model.DisplayName : $"{model.DisplayName} · {model.QuantTag}";
+
+    private void UpdateEditingHeader()
+    {
+        if (_modelHeader is not { IsDisposed: false } header) return;
+        var target = _strataSubTabIndex == 4
+            ? _strataSnap.Models.FirstOrDefault(IsSettingsExpandedForModel)
+            : _activeModel;
+        string running = _strataSnap.LoadedModel?.ModelId ?? _strataNativeState?.ActiveReadyInstance?.Label ?? "None";
+        header.Title = target is null ? LocalizationService.T("header.models", "Models")
+            : $"{(target.IsVirtualCatalogProfile ? "Editing preset" : "Editing")} · {EditingLabel(target)}";
+        header.Subtitle = target is null ? _librarySubtitle : $"Running · {running}     |     File · {target.FileName}";
+        header.Invalidate();
+    }
+
     // ==================== TAB 4: MODELS & STRATA ENGINE TWEAKS ====================
     private void BuildStrataTweakerTab()
     {
@@ -33,7 +52,7 @@ public sealed partial class MainForm
 
             var btnAdvanced = new AppleButton
             {
-                Text = "⚙ Advanced Engine Tweaks ▸",
+                Text = "Presets & tuning →",
                 Variant = AppleButtonVariant.Subtle,
                 CornerRadius = 8f,
                 FontSizePt = 8.0f,
@@ -44,6 +63,7 @@ public sealed partial class MainForm
             btnAdvanced.Click += (_, _) =>
             {
                 _strataShowAdvancedTweaks = true;
+                _strataSubTabIndex = 0;
                 RebuildActiveMainTab();
             };
 
@@ -54,6 +74,8 @@ public sealed partial class MainForm
                 Title = LocalizationService.T("header.models", "Models"),
                 Subtitle = simpleSub,
             };
+            _modelHeader = simpleHeader;
+            _librarySubtitle = simpleSub;
             _contentHost.Controls.Add(simpleHeader);
             _contentHost.Controls.Add(btnAdvanced);
             y += 62;
@@ -71,63 +93,10 @@ public sealed partial class MainForm
             return;
         }
 
-        // Expanded Advanced Engine Tweaks mode: full model switcher, hero benchmark strip, and 5-tab bar
-        var model = _activeModel;
-        string headerTitle, headerSub;
-        if (_strataSubTabIndex == 4)
-        {
-            headerTitle = LocalizationService.T("header.models", "Models");
-            headerSub = "Models, engine tweaks, ESP, loop adapters & full Strata model presets";
-        }
-        else if (model is null)
-        {
-            headerTitle = "Strata Tweaks";
-            headerSub = "Open All Models sub-tab to pre-configure any Strata model";
-        }
-        else if (model.IsVirtualCatalogProfile)
-        {
-            headerTitle = $"{model.DisplayName} (Preset)";
-            headerSub = $"Catalog Preset  •  {model.FamilyBadge}  •  Saves for when you install it";
-        }
-        else
-        {
-            headerTitle = $"{model.DisplayName} ({model.QuantTag})";
-            string verSuffix = !string.IsNullOrEmpty(model.VersionNote) ? $"  •  {model.VersionNote}" : "";
-            string liveSuffix = model.IsCurrentlyLoaded ? "  •  Active in Strata" : "";
-            headerSub = $"{model.FileName}  •  {model.FamilyBadge}{verSuffix}{liveSuffix}";
-        }
-
-        string badgeText;
-        AppleBadgeTone badgeTone;
-        if (model is { IsVirtualCatalogProfile: true } && _strataSubTabIndex != 4)
-        {
-            badgeText = "Catalog Preset";
-            badgeTone = AppleBadgeTone.Orange;
-        }
-        else if (model is { IsCurrentlyLoaded: true })
-        {
-            badgeText = string.Equals(model.LoadedState, "loading", StringComparison.OrdinalIgnoreCase) ? "Loading…" : "Loaded Live";
-            badgeTone = AppleBadgeTone.Green;
-        }
-        else if (_strataSnap.LoadedModel is not null)
-        {
-            badgeText = "Other Loaded";
-            badgeTone = AppleBadgeTone.Blue;
-        }
-        else if (_strataSnap.IsDesktopRunning || _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline)
-        {
-            badgeText = "Strata Online";
-            badgeTone = AppleBadgeTone.Green;
-        }
-        else
-        {
-            badgeText = "Strata Stopped";
-            badgeTone = AppleBadgeTone.Neutral;
-        }
-
+        _librarySubtitle = "Choose Settings on a model to edit it.";
         var btnCollapseTweaks = new AppleButton
         {
-            Text = "⚙ Tweaks ▾",
+            Text = "Done",
             Variant = AppleButtonVariant.Subtle,
             CornerRadius = 8f,
             FontSizePt = 7.9f,
@@ -142,24 +111,16 @@ public sealed partial class MainForm
             RebuildActiveMainTab();
         };
 
-        var badge = new AppleBadge
-        {
-            Text = badgeText,
-            Tone = badgeTone,
-            ShowDot = true,
-        };
-        badge.Location = new Point(btnCollapseTweaks.Left - badge.Width - 8, 16);
-
         var btnSwitch = new AppleButton
         {
-            Text = $"Models ({_strataSnap.Models.Count}) ▾",
+            Text = "Change model ▾",
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 8f,
             FontSizePt = 8.1f,
             Size = new Size(102, 28),
             Enabled = !_isBusy,
         };
-        btnSwitch.Location = new Point(badge.Left - btnSwitch.Width - 8, 13);
+        btnSwitch.Location = new Point(btnCollapseTweaks.Left - btnSwitch.Width - 8, 13);
         btnSwitch.Click += (_, _) => ShowStrataModelSwitcherMenu(btnSwitch);
 
         // 1. Page Header (sized strictly left of right-side controls so buttons are never occluded)
@@ -167,12 +128,10 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(Math.Max(160, btnSwitch.Left - 12), 56),
-            Title = headerTitle,
-            Subtitle = headerSub,
         };
         _contentHost.Controls.Add(pageHeader);
         _contentHost.Controls.Add(btnSwitch);
-        _contentHost.Controls.Add(badge);
+        _modelHeader = pageHeader;
         _contentHost.Controls.Add(btnCollapseTweaks);
         y += 60;
 
@@ -200,7 +159,7 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(CardWidth, 32),
-            Items = ["↓ Models", "⚡ Speed & Config", "✦ ESP & Loop", "⚙ Hidden Options", "❖ All Models"],
+            Items = ["Library", "Presets", "Adapters", "Recovery & Server", "Model Profiles"],
             SelectedIndex = selectedUiIndex,
         };
         subTabs.SelectedIndexChanged += (_, _) =>
@@ -278,6 +237,7 @@ public sealed partial class MainForm
         }
         finally
         {
+            UpdateEditingHeader();
             _strataTabScroll.ResumeLayout(true);
             if (_strataSubTabIndex == 4 && _scrollToExpandedSettingsPending)
                 ScrollExpandedModelSettingsIntoView(_strataTabScroll);
@@ -300,8 +260,8 @@ public sealed partial class MainForm
         int y = 0;
 
         int activeSpeed = speedFeatures.Count(f => _strataService.IsFeatureSupported(f, model) && _workingState.GetFlag(f.Id));
-        string stagedTag = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $"  •  STAGED: {_pendingStrataPresetName.ToUpperInvariant()} (PRESS APPLY)" : (HasPendingStrataChanges() ? "  •  UNSAVED" : "");
-        var lblHeader = CreateSectionLabel($"QUICK PRESETS & THROUGHPUT ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", Math.Max(220, w - 130));
+        string stagedTag = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $"  •  STAGED: {_pendingStrataPresetName.ToUpperInvariant()}" : (HasPendingStrataChanges() ? "  •  UNSAVED" : "");
+        var lblHeader = CreateSectionLabel($"PRESETS ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", Math.Max(220, w - 130));
         lblHeader.Location = new Point(4, y + 3);
         host.Controls.Add(lblHeader);
 
@@ -894,8 +854,33 @@ public sealed partial class MainForm
         int w = InnerWidthFor(host, estH);
         int y = 0;
 
+        if (!model.IsVirtualCatalogProfile)
+        {
+            var recover = new AppleButton
+            {
+                Text = "Repeated thinking?  Turn off thinking and the loop adapter",
+                Variant = AppleButtonVariant.Secondary,
+                Size = new Size(w, 32),
+                Location = new Point(0, y),
+                Enabled = !_isBusy && _pendingStrataPresetName != "Stock",
+            };
+            recover.Click += async (_, _) =>
+            {
+                _pendingStrataPresetName = "Direct answers";
+                _pendingStrataHwProfile = null;
+                _workingState.Flags["reasoning_loop_recovery"] = true;
+                _workingState.Flags["reasoning_close_retry"] = true;
+                _workingState.Flags["loop_enabled"] = false;
+                _workingState.Flags["loop_cd_thinking"] = false;
+                _workingState.Flags["loop_direct_t1"] = false;
+                await CommitStrataWorkingStateAsync("Direct answers staged • Thinking and effort off");
+            };
+            host.Controls.Add(recover);
+            y += 44;
+        }
+
         int activeCount = hiddenFeatures.Count(f => _workingState.GetFlag(f.Id));
-        var lblHidden = CreateSectionLabel($"HIDDEN SERVER & AGENT TWEAKS ({activeCount} OF {hiddenFeatures.Count} ON)", 440);
+        var lblHidden = CreateSectionLabel($"RECOVERY & SERVER ({activeCount} OF {hiddenFeatures.Count} ON)", 440);
         lblHidden.Location = new Point(6, y);
         host.Controls.Add(lblHidden);
         y += 20;
@@ -1034,8 +1019,6 @@ public sealed partial class MainForm
                 row.Click += (_, _) =>
                 {
                     SelectStrataModel(captured);
-                    _strataSubTabIndex = 0;
-                    RebuildActiveMainTab();
                 };
                 instCard.Controls.Add(row);
                 iy += rowH;
@@ -1094,8 +1077,6 @@ public sealed partial class MainForm
                     _prefs.SavedCatalogPresets.TryGetValue(capturedEntry.CatalogKey, out var existingPreset);
                     SelectStrataModel(_strataService.CreateVirtualCatalogModel(capturedEntry, existingPreset));
                 }
-                _strataSubTabIndex = 0;
-                RebuildActiveMainTab();
             };
             catCard.Controls.Add(row);
             cy += rowH;
@@ -1107,6 +1088,9 @@ public sealed partial class MainForm
     // ==================== STRATA INTERACTION HELPERS ====================
     private void SyncActiveStrataModel(bool allowAutoSelect)
     {
+        if (!_isBusy && HasPendingStrataChanges()) return;
+        if (_expandedSettingsPath != null || (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex != 4))
+            allowAutoSelect = false;
         string? prevFilePath = _activeModel is { IsVirtualCatalogProfile: false } ? _activeModel.FilePath : null;
         string? prevCatalogKey = _activeModel is { IsVirtualCatalogProfile: true } ? _activeModel.CatalogKey : null;
 
@@ -1162,19 +1146,41 @@ public sealed partial class MainForm
         _workingState = chosen.CurrentState.Clone();
     }
 
-    private void SelectStrataModel(StrataModelConfig model, bool resetRestartFlag = true)
+    private void SelectStrataModel(StrataModelConfig model)
     {
+        if (!TrySetEditingTarget(model)) return;
+        if (_strataSubTabIndex is 3 or 4)
+        {
+            _strataSubTabIndex = 0;
+            _strataShowAdvancedTweaks = true;
+        }
+        RebuildActiveMainTab();
+        UpdateBottomBar();
+        ShowStrataDefaultBanner();
+    }
+
+    private bool TrySetEditingTarget(StrataModelConfig model)
+    {
+        if (_activeModel is { } current)
+        {
+            if (current.IsVirtualCatalogProfile == model.IsVirtualCatalogProfile &&
+                string.Equals(model.IsVirtualCatalogProfile ? current.CatalogKey : current.FilePath,
+                    model.IsVirtualCatalogProfile ? model.CatalogKey : model.FilePath, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!ConfirmDiscardEngineDraft()) return false;
+            if (HasPendingStrataChanges() && MessageBox.Show(this,
+                $"Discard pending changes for {EditingLabel(current)} and edit {EditingLabel(model)}?",
+                "Change model", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return false;
+        }
+        CloseEngineEditor();
         _activeModel = model;
         _workingState = model.CurrentState.Clone();
         _pendingStrataHwProfile = null;
         _pendingStrataPresetName = null;
-        if (resetRestartFlag) _strataNeedsRestart = false;
-        if (_mainTabs.SelectedIndex == 4)
-        {
-            RebuildActiveMainTab();
-            UpdateBottomBar();
-            ShowStrataDefaultBanner();
-        }
+        _strataNeedsRestart = false;
+        UpdateBottomBar();
+        return true;
     }
 
     private bool HasUnsavedStrataChanges()
@@ -1187,7 +1193,7 @@ public sealed partial class MainForm
     private void UpdateStrataBottomBar()
     {
         var model = _activeModel;
-        bool unsaved = HasUnsavedStrataChanges();
+        bool unsaved = HasPendingStrataChanges();
         bool isVirtual = model is { IsVirtualCatalogProfile: true };
 
         _btnBottomLeft1.Visible = true;
@@ -1237,7 +1243,7 @@ public sealed partial class MainForm
         var model = _activeModel;
         if (model is null)
         {
-            _statusBanner.ShowMessage("No Strata models found yet. Open All Models to configure presets.", AppleBadgeTone.Orange);
+            _statusBanner.ShowMessage("No Strata models found yet. Open Model Profiles to configure presets.", AppleBadgeTone.Orange);
             return;
         }
 
@@ -1325,12 +1331,12 @@ public sealed partial class MainForm
         _pendingStrataPresetName = maxSpeed ? "Max Speed" : "Stock";
         _workingState = maxSpeed
             ? _strataService.BuildMaxSpeedState(model, _workingState)
-            : _strataService.BuildStockSpeedState(model, _workingState);
+            : _strataService.BuildStockState(model);
 
         if (model.IsVirtualCatalogProfile && model.Family == StrataModelFamily.Qwen4Strata)
             model.UsesMainEngineRoute = _workingState.GetFlag("speed_qwen4_on_main");
 
-        return CommitStrataWorkingStateAsync(maxSpeed ? "Staged ⚡ Max Speed preset" : "Staged Stock speed defaults");
+        return CommitStrataWorkingStateAsync(maxSpeed ? "Staged ⚡ Max Speed preset" : "Stock staged • Apply to reset all tuning for this model");
     }
 
     private Task ApplyHardwareBestToActiveModelAsync(bool use8GbTurbo = false)
@@ -1684,10 +1690,12 @@ public sealed partial class MainForm
                 matched.LoadedState = nowLoadedInfo!.State;
                 _strataSnap.LoadedModelConfigPath = matched.FilePath;
 
-                if (_prefs.AutoFollowLoadedModel && !string.Equals(_lastAutoFollowedLoadedId, nowLoadedInfo.ModelId, StringComparison.OrdinalIgnoreCase))
+                if (_prefs.AutoFollowLoadedModel && !HasPendingStrataChanges() && _expandedSettingsPath is null &&
+                    (_mainTabs.SelectedIndex != 4 || _strataSubTabIndex == 4) && !string.Equals(_lastAutoFollowedLoadedId, nowLoadedInfo.ModelId, StringComparison.OrdinalIgnoreCase))
                 {
                     _lastAutoFollowedLoadedId = nowLoadedInfo.ModelId;
-                    SelectStrataModel(matched, resetRestartFlag: true);
+                    TrySetEditingTarget(matched);
+                    if (_mainTabs.SelectedIndex == 4) RebuildActiveMainTab();
                     if (_mainTabs.SelectedIndex == 4)
                         _statusBanner.ShowMessage($"Auto-selected loaded model: {matched.DisplayName} ({matched.QuantTag}).", AppleBadgeTone.Green);
                     return;

@@ -802,20 +802,17 @@ public sealed class StrataService
             next.TailSkipRank = "7";
         if (string.IsNullOrWhiteSpace(next.InklingTurboMode))
             next.InklingTurboMode = "turbo";
+        next.Flags["reasoning_loop_recovery"] = true;
+        next.Flags["reasoning_close_retry"] = true;
         return next;
     }
 
-    public ModelTweakState BuildStockSpeedState(StrataModelConfig model, ModelTweakState current)
+    public ModelTweakState BuildStockState(StrataModelConfig model)
     {
-        var next = current.Clone();
-        foreach (var feat in AllFeatures.Where(f => f.Tab == FeatureTab.Speed && IsFeatureSupported(f, model)))
-        {
-            // Keep native HY-4 DFly2 enabled by default as stock, turn all opt-in speed flags off
-            next.Flags[feat.Id] = feat.Id == "hy4_dfly2";
-        }
-        next.TailSkipRank = "7";
-        next.InklingTurboMode = "turbo";
-        return next;
+        var stock = new ModelTweakState();
+        if (model.Family == StrataModelFamily.Hy4Flash)
+            stock.Flags["hy4_dfly2"] = true;
+        return stock;
     }
 
     public StrataModelConfig CreateVirtualCatalogModel(StrataCatalogEntry entry, ModelTweakState? savedPreset)
@@ -1965,7 +1962,9 @@ public sealed class StrataService
     public OperationResult ApplyTweakState(
         StrataModelConfig model,
         ModelTweakState desired,
-        StrataEnvironmentSnapshot snap)
+        StrataEnvironmentSnapshot snap,
+        bool resetOverrides = false,
+        bool directAnswers = false)
     {
         if (model.IsVirtualCatalogProfile)
             return new OperationResult(true, $"Saved catalog preset for {model.DisplayName}.");
@@ -2035,6 +2034,42 @@ public sealed class StrataService
             {
                 if (enabled) root[key] = true;
                 else root.Remove(key);
+            }
+
+            if (resetOverrides)
+            {
+                // Clear tuning from both sources, including stale main-engine flags
+                // when a Qwen model has since switched back to its native route.
+                SetCliFeature(new(StringComparer.OrdinalIgnoreCase)
+                {
+                    "--vram-reserve-mib", "--pool-workers", "--kv", "--kv-resident",
+                    "--max-context", "--prefill", "--spec", "--vram-experts-gb",
+                    "--kv-grow", "--coupled-draft", "--no-coupled-draft", "--mtp-q4",
+                    "--prompt-cache-tail", "--ple-io", "--skip-tau", "--vision-reader"
+                }, null, false);
+                SetCliFeature(CvecFlags, null, false);
+                SetCliFeature(AllLoopFlags, null, false);
+                SetCliFeature(LoopCdFlags, null, false);
+                foreach (string key in new[] { "vram_reserve_mib", "ui_reserve_applied", "ui_resource_profile",
+                    "ui_context_chosen", "thinking", "ui_thinking_written", "effort", "drafting",
+                    "qwen4_loop", "loop_direct_t1", "ui_vision_enabled", "ui_vision_chosen" })
+                    root.Remove(key);
+                if (root["vision"] is JsonObject vision)
+                {
+                    vision.Remove("threads");
+                    vision.Remove("gpu");
+                }
+                foreach (string key in new[] { "STRATA_ADAPT_ASYNC", "STRATA_ADAPT_FETCH",
+                    "STRATA_KVA", "STRATA_ROUTE_PRIOR", "STRATA_ROUTE_TAIL_SKIP" })
+                    SetEnvKey(key, null);
+            }
+
+            if (directAnswers)
+            {
+                root["thinking"] = "off";
+                root["ui_thinking_written"] = "off";
+                root["effort"] = "off";
+                SetCliFeature(LoopCdFlags, null, false);
             }
 
             // === 1. SPEED SWITCHES (ENV & CLI) ===

@@ -78,13 +78,6 @@ internal static class Program
                 case "hardware" or "logs" or "5":
                     mainTabIndex = 5;
                     break;
-                case "guide" or "help" or "docs" or "6":
-                    mainTabIndex = 6;
-                    break;
-                case "comfy-models" or "models-guide":
-                    mainTabIndex = 6;
-                    subTabIndex = 3;
-                    break;
                 case "settings" or "lang" or "language" or "7":
                     mainTabIndex = 7;
                     break;
