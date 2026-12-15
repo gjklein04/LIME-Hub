@@ -1,4 +1,4 @@
-# Automatic Strata Active-Model Sync for LIME Hub
+# LIME Harness Core Strata Sync & Quality Suite
 - insert:
     - id: lime-strata-sync
       name: dsh-lime-strata-sync
@@ -8,3 +8,8 @@
         autoSyncDefaultModel: true
         autoLoadLastModelWhenIdle: true
         pollIntervalMs: 4000
+        effortMode: "auto"
+        samplingPreset: "balanced"
+        autoVerifyOnEdit: true
+        projectMemoryEnabled: true
+        toolOutputPrunerEnabled: true

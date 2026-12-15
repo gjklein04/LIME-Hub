@@ -115,7 +115,7 @@ public sealed partial class MainForm
         int w = InnerWidthFor(scroll, estH);
         int cy = 0;
 
-        var lblBuiltIn = CreateSectionLabel("STUDIO & GAME ENGINE SERVERS", w - 200);
+        var lblBuiltIn = CreateSectionLabel("STUDIO, GAME ENGINE & AI QUALITY SERVERS", w - 200);
         lblBuiltIn.Location = new Point(6, cy + 5);
         scroll.Controls.Add(lblBuiltIn);
 
@@ -616,6 +616,9 @@ public sealed partial class MainForm
             "roblox_studio" or "roblox" => ("RB", Color.FromArgb(0, 162, 255)),
             "unreal" or "unrealengine" => ("UE", Color.FromArgb(56, 189, 248)),
             "fastsh" => ("⚡", p.Green),
+            "context7" => ("C7", Color.FromArgb(20, 184, 166)),
+            "serena" => ("AS", Color.FromArgb(139, 92, 246)),
+            "playwright" => ("PW", Color.FromArgb(34, 197, 94)),
             _ => ("⬡", p.Green),
         };
     }

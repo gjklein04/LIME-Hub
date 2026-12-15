@@ -23,6 +23,11 @@ public sealed class UserPreferences
     public bool MinimizeToTray { get; set; }
     public bool AutoStartStackOnLaunch { get; set; } = true;
     public bool AutoStartComfyUi { get; set; } = false;
+    public string ChatEffortMode { get; set; } = "auto"; // "auto" | "off" | "low" | "medium" | "high"
+    public string ChatSamplingPreset { get; set; } = "balanced"; // "code" | "balanced" | "creative"
+    public bool ChatAutoVerifyOnEdit { get; set; } = true;
+    public bool ChatProjectMemoryEnabled { get; set; } = true;
+    public bool ChatToolOutputPrunerEnabled { get; set; } = true;
     public Dictionary<string, AppProfileSettings> AppProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, ModelTweakState> SavedCatalogPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, McpServerConfig> SavedMcpServers { get; set; } = new(StringComparer.OrdinalIgnoreCase);

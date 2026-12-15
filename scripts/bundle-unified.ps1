@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputDir = "dist\LIME-Harness-Unified-win-x64",
-    [string]$ZipPath = "dist\LIME-Harness-v4.2.2-Unified-win-x64.zip",
+    [string]$ZipPath = "dist\LIME-Harness-v4.3.0-Unified-win-x64.zip",
     [switch]$PreferLocalInstalls,
     [switch]$SkipZip
 )

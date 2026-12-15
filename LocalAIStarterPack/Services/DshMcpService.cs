@@ -192,6 +192,39 @@ public sealed class DshMcpService
                 Command = File.Exists(fastshExe) ? fastshExe : "fastsh",
                 Args = ["mcp"],
             },
+            new McpServerConfig
+            {
+                Id = "mcp-context7",
+                ServerName = "context7",
+                DisplayName = "Context7 Live Docs MCP",
+                Description = "Pulls exact versioned library & framework docs on demand — stops stale-API hallucinations on local models",
+                Category = "AI Quality",
+                Transport = "stdio",
+                Command = "cmd.exe",
+                Args = ["/c", "npx", "-y", "@upstash/context7-mcp"],
+            },
+            new McpServerConfig
+            {
+                Id = "mcp-serena",
+                ServerName = "serena",
+                DisplayName = "Serena AST Code Intelligence MCP",
+                Description = "Semantic AST symbol outline, find-references & surgical edits — cuts prefill token bloat by 80%+",
+                Category = "AI Quality",
+                Transport = "stdio",
+                Command = "uvx",
+                Args = ["--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "ide-assistant"],
+            },
+            new McpServerConfig
+            {
+                Id = "mcp-playwright",
+                ServerName = "playwright",
+                DisplayName = "Playwright Visual Verifier MCP",
+                Description = "Headless browser DOM, layout & console-error verification for web/UI projects",
+                Category = "AI Quality",
+                Transport = "stdio",
+                Command = "cmd.exe",
+                Args = ["/c", "npx", "-y", "@playwright/mcp@latest", "--headless"],
+            },
         ];
     }
 

@@ -20,6 +20,7 @@ public sealed partial class MainForm
     private int _chatModelBadgePreferredWidth;
     private AppleBadge? _chatComfyBadge;
     private AppleButton? _chatSwitchModelBtn;
+    private AppleButton? _chatQualityBtn;
     private AppleButton? _chatUnloadBtn;
     private AppleButton? _chatMoreBtn;
     private WebView2? _chatWebView;
@@ -262,6 +263,19 @@ public sealed partial class MainForm
         _chatSwitchModelBtn.Click += (_, _) => ShowChatModelPickerMenu(_chatSwitchModelBtn);
         _chatTopBar.Controls.Add(_chatSwitchModelBtn);
 
+        _chatQualityBtn = new AppleButton
+        {
+            Text = "⚡ Auto · Balanced ▾",
+            Variant = AppleButtonVariant.Subtle,
+            CornerRadius = 14f,
+            FontSizePt = 8.4f,
+            Size = new Size(144, 30),
+        };
+        _chatQualityBtn.Click += (_, _) => ShowChatQualityMenu(_chatQualityBtn);
+        _toolTip.SetToolTip(_chatQualityBtn, "Adaptive Effort (pairs with Strata Loop bypass), Sampling Preset, Auto-Verify, Project Memory & Log Pruner");
+        _chatTopBar.Controls.Add(_chatQualityBtn);
+        UpdateChatQualityButtonLabel();
+
         _chatTopBar.Resize += (_, _) => LayoutChatTopBar();
 
         // Embedded WebView2 host for full DeepSeek Harness UI + all installed Cordis plugins
@@ -321,6 +335,142 @@ public sealed partial class MainForm
         LayoutChatSplash();
     }
 
+    private void UpdateChatQualityButtonLabel()
+    {
+        if (_chatQualityBtn is null || _chatQualityBtn.IsDisposed) return;
+        string effortLabel = (_prefs.ChatEffortMode ?? "auto").Trim().ToLowerInvariant() switch
+        {
+            "off" => "Fast",
+            "low" => "Low",
+            "medium" => "Med",
+            "high" => "Deep",
+            _ => "Auto",
+        };
+        string samplingLabel = (_prefs.ChatSamplingPreset ?? "balanced").Trim().ToLowerInvariant() switch
+        {
+            "code" => "Code",
+            "creative" => "Creative",
+            _ => "Balanced",
+        };
+        string text = $"⚡ {effortLabel} · {samplingLabel} ▾";
+        _chatQualityBtn.Text = text;
+        using var f = AppleTheme.MakeFont(8.4f, FontStyle.Bold);
+        int measured = TextRenderer.MeasureText(text, f).Width + 24;
+        _chatQualityBtn.Width = Math.Clamp(measured, 118, 168);
+        LayoutChatTopBar();
+    }
+
+    private void ApplyChatQualityPrefs(string? toastMessage = null)
+    {
+        UserPrefsService.Save(_prefs);
+        UpdateChatQualityButtonLabel();
+        var res = _dshHost.ApplyChatQualitySettings(
+            _prefs.PreferredDshProfile,
+            _prefs.ChatEffortMode,
+            _prefs.ChatSamplingPreset,
+            _prefs.ChatAutoVerifyOnEdit,
+            _prefs.ChatProjectMemoryEnabled,
+            _prefs.ChatToolOutputPrunerEnabled);
+        AppendLog($"[Quality] {res.Message}");
+        if (!string.IsNullOrEmpty(toastMessage))
+        {
+            _statusBanner.ShowMessage(
+                res.Success ? toastMessage : res.Message,
+                res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Orange);
+        }
+    }
+
+    private void ShowChatQualityMenu(Control anchor)
+    {
+        ApplePopupHelper.ToggleMenu(anchor, () =>
+        {
+            var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
+            string curEffort = (_prefs.ChatEffortMode ?? "auto").Trim().ToLowerInvariant();
+            string curSampling = (_prefs.ChatSamplingPreset ?? "balanced").Trim().ToLowerInvariant();
+
+            void AddHeader(string title) => menu.Items.Add(new ToolStripMenuItem(title) { Enabled = false });
+
+            AddHeader("THINKING EFFORT (STRATA LOOP BYPASS)");
+            (string Key, string Label)[] efforts =
+            [
+                ("auto", "Auto — Adaptive (Fast Q&A · Deep Code)"),
+                ("off", "Off — Instant Single-Pass (Loop Bypass)"),
+                ("low", "Low — Quick Reasoning"),
+                ("medium", "Medium — Balanced"),
+                ("high", "High — Deep Reasoning"),
+            ];
+            foreach (var (key, label) in efforts)
+            {
+                string captured = key;
+                var item = new ToolStripMenuItem(label) { Checked = curEffort == key };
+                item.Click += (_, _) =>
+                {
+                    _prefs.ChatEffortMode = captured;
+                    ApplyChatQualityPrefs($"Reasoning effort set to {label.Split('—')[0].Trim()}.");
+                };
+                menu.Items.Add(item);
+            }
+
+            menu.Items.Add(new ToolStripSeparator());
+            AddHeader("SAMPLING PRESET (ZERO LATENCY COST)");
+            (string Key, string Label)[] samplings =
+            [
+                ("code", "Code — Temp 0.2 (Sharp & Deterministic)"),
+                ("balanced", "Balanced — Temp 0.6 (General & Chat)"),
+                ("creative", "Creative — Temp 0.85 (Writing & Ideas)"),
+            ];
+            foreach (var (key, label) in samplings)
+            {
+                string captured = key;
+                var item = new ToolStripMenuItem(label) { Checked = curSampling == key };
+                item.Click += (_, _) =>
+                {
+                    _prefs.ChatSamplingPreset = captured;
+                    ApplyChatQualityPrefs($"Sampling preset set to {label.Split('—')[0].Trim()}.");
+                };
+                menu.Items.Add(item);
+            }
+
+            menu.Items.Add(new ToolStripSeparator());
+            AddHeader("QUALITY ACCELERATORS (BUILT-IN)");
+
+            var verifyItem = new ToolStripMenuItem("Auto-Verify Edits (/verify via fastsh)") { Checked = _prefs.ChatAutoVerifyOnEdit };
+            verifyItem.Click += (_, _) =>
+            {
+                _prefs.ChatAutoVerifyOnEdit = !_prefs.ChatAutoVerifyOnEdit;
+                ApplyChatQualityPrefs($"Auto-Verify Edits {(_prefs.ChatAutoVerifyOnEdit ? "enabled" : "disabled")}.");
+            };
+            menu.Items.Add(verifyItem);
+
+            var memItem = new ToolStripMenuItem("Local Project Memory (/memory · BM25)") { Checked = _prefs.ChatProjectMemoryEnabled };
+            memItem.Click += (_, _) =>
+            {
+                _prefs.ChatProjectMemoryEnabled = !_prefs.ChatProjectMemoryEnabled;
+                ApplyChatQualityPrefs($"Local Project Memory {(_prefs.ChatProjectMemoryEnabled ? "enabled" : "disabled")}.");
+            };
+            menu.Items.Add(memItem);
+
+            var pruneItem = new ToolStripMenuItem("Log Pruner & JSON/<think> Repair") { Checked = _prefs.ChatToolOutputPrunerEnabled };
+            pruneItem.Click += (_, _) =>
+            {
+                _prefs.ChatToolOutputPrunerEnabled = !_prefs.ChatToolOutputPrunerEnabled;
+                ApplyChatQualityPrefs($"Log Pruner & JSON Repair {(_prefs.ChatToolOutputPrunerEnabled ? "enabled" : "disabled")}.");
+            };
+            menu.Items.Add(pruneItem);
+
+            menu.Items.Add(new ToolStripSeparator());
+            var openMcps = new ToolStripMenuItem("⬡ AI Quality MCPs (Context7 · Serena AST · Playwright)…");
+            openMcps.Click += (_, _) =>
+            {
+                _mcpSubTabIndex = 0;
+                _mainTabs.SelectedIndex = 3;
+            };
+            menu.Items.Add(openMcps);
+
+            return menu;
+        });
+    }
+
     private void UpdateChatTheme()
     {
         if (_chatPersistentContainer is null || _chatPersistentContainer.IsDisposed) return;
@@ -366,7 +516,12 @@ public sealed partial class MainForm
         if (_chatSwitchModelBtn is not null)
         {
             _chatSwitchModelBtn.Location = new Point(right - _chatSwitchModelBtn.Width, y);
-            right = _chatSwitchModelBtn.Left - 10;
+            right = _chatSwitchModelBtn.Left - 6;
+        }
+        if (_chatQualityBtn is not null)
+        {
+            _chatQualityBtn.Location = new Point(right - _chatQualityBtn.Width, y);
+            right = _chatQualityBtn.Left - 10;
         }
 
         if (_chatModelBadge is not null)
@@ -863,6 +1018,13 @@ public sealed partial class MainForm
             // Default Chat automatically to whichever model is running/loading in Strata before DSH starts
             // (respecting any explicit manual Unsloth/other override the user already selected this session).
             SyncChatDefaultToRunningStrata(forceDefaultToStrata: !_chatManualProviderOverride);
+            _dshHost.ApplyChatQualitySettings(
+                _prefs.PreferredDshProfile,
+                _prefs.ChatEffortMode,
+                _prefs.ChatSamplingPreset,
+                _prefs.ChatAutoVerifyOnEdit,
+                _prefs.ChatProjectMemoryEnabled,
+                _prefs.ChatToolOutputPrunerEnabled);
 
             // 3. Start headless DeepSeek Harness server for the active profile (loads ALL installed DSH plugins!)
             SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n3/3 Opening Embedded AI Chat…", startBtnEnabled: false);
@@ -1506,6 +1668,13 @@ public sealed partial class MainForm
 
             _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
             SyncChatDefaultToRunningStrata(forceDefaultToStrata: !_chatManualProviderOverride);
+            _dshHost.ApplyChatQualitySettings(
+                _prefs.PreferredDshProfile,
+                _prefs.ChatEffortMode,
+                _prefs.ChatSamplingPreset,
+                _prefs.ChatAutoVerifyOnEdit,
+                _prefs.ChatProjectMemoryEnabled,
+                _prefs.ChatToolOutputPrunerEnabled);
             var res = await _dshHost.RestartAsync(_prefs.PreferredDshProfile, AppendLog);
             if (!res.Success || string.IsNullOrEmpty(_dshHost.CurrentUrl))
             {

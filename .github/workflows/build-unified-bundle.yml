@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.2.2) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.3.0) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -31,7 +31,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.2" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.3.0" }
           New-Item -ItemType Directory -Force -Path "dist\out" | Out-Null
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -50,18 +50,26 @@ jobs:
           $setupSize = if ($setupLen -ge 1MB) { "{0:N1} MB" -f ($setupLen / 1MB) } else { "{0:N0} KB" -f ([Math]::Ceiling($setupLen / 1KB)) }
 
           $notes = @'
-          ## LIME Harness __TAG__
+          ## LIME Harness __TAG__ — AI Quality-with-Speed Suite
 
           **Recommended (1-click install):** Download and run **`LIME-Harness-__TAG__-Setup.exe`**. The lightweight Windows web installer downloads and SHA-256 verifies the latest Unified release from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, creates Start Menu & Desktop shortcuts, and launches LIME Harness Setup.
 
           **Offline / manual install?** Choose the Unified win-x64 ZIP (`LIME-Harness-__TAG__-Unified-win-x64.zip`). Extract the whole folder and read `START-HERE.txt`. It includes .NET, Strata, and DeepSeek Harness. WebView2, compatible hardware, chat models, and optional ComfyUI setup are required for their respective features.
 
           ### Highlights in __TAG__
-          - **Automatic Default to Running Strata Model**: LIME Chat now automatically selects and follows whichever model is currently running or loading in Strata (`strata / lime-active-model`) across startup, chat reloads, and external Strata switches — and updates `lime-active-model`'s display label and context window live in embedded Chat.
-          - **Manual Unsloth Override & 1-Click Return to Default**: Switching to Unsloth (from LIME's `Models ▾` picker or inside embedded Chat) sets a session manual override so background sync never pulls you off Unsloth, with a 1-click **Return to Strata Default** option in the picker whenever you want to snap back.
-          - **LIME Chat Branding, Palette Sync & Readable Drawers**: Embedded Chat now carries the LIME Harness brand mark, stays synchronized with the host Dark/Light palette, keeps Swarm and ComfyUI drawers readable, and reliably sends guided Swarm and ComfyUI prompts.
-          - **Strata Recovery, Resets & Verified Loop Downloads**: Surfaced Repeated-Thinking recovery and Loop (2 steps) controls directly from model settings, pinned model editing targets to avoid unexpected switches, verified Strata Loop adapter downloads, and simplified setup, recovery, and search.
-          - **1-Click Web Installer (`Setup.exe`) & Resumable Unified Downloads**: Lightweight native Windows installer with SHA-256 verification and automatic Start Menu/Desktop shortcuts.
+          - **Adaptive Effort & Sampling Pill in Chat Top Bar (`⚡ Auto · Balanced ▾`)**:
+            - Switch reasoning effort (`Auto`, `Off` for instant single-pass with Strata's `loop_direct_t1` bypass, `Low`, `Medium`, `High`) and task sampling presets (`Code · 0.2`, `Balanced · 0.6`, `Creative · 0.85`) in 1 click, live-synced to DSH via `cordis.patch.yml`.
+          - **Embedded `dsh-lime-strata-sync v2.0.0` Quality & Speed Suite**:
+            - **Adaptive Effort Router (`lime_route_effort`, `/effort`)**: Classifies prompt complexity in <1 ms so simple Q&A stays instant while deep debugging gets full reasoning.
+            - **Fast Local Repo AST/Symbol Map (`lime_repo_map`, `/repomap`)**: Pure-Node <30 ms workspace outline across C#, TS/JS, Python, Go, Rust, GDScript & C++ to slash prefill bloat.
+            - **Fast Auto-Verifier (`lime_verify_workspace`, `/verify`)**: Auto-detects `dotnet build`, `tsc --noEmit`, `ruff`, `go vet`, or `cargo check` (using `fastsh` when available) and returns only concise errors.
+            - **Local BM25 Project Memory (`lime_memory_save`, `lime_memory_search`, `/memory`)**: Sub-2 ms workspace recall from `.lime/memory.json` + `LIME.md`/`CLAUDE.md` without invalidating Strata's KV prefix cache.
+            - **Log Pruner & Malformed Tool-Call / `<think>` JSON Repair (`lime_prune_log`)**: Collapses noisy build/test logs while preserving errors & stack traces, and repairs common local-LLM JSON/tag glitches.
+          - **3 New 1-Click AI Quality MCP Presets (MCP Servers Tab)**:
+            - **Context7 Live Docs MCP** (exact versioned framework/library docs on demand — eliminates stale API hallucinations)
+            - **Serena AST Code Intelligence MCP** (semantic symbol outline, find-references & surgical edits)
+            - **Playwright Visual Verifier MCP** (headless browser DOM, layout & console error inspection)
+          - **Automatic Default to Running Strata Model + Manual Unsloth Override**: Keeps LIME Chat defaulted to whichever model is running in Strata while respecting explicit Unsloth overrides with a 1-click return to Strata default.
 
           ### Downloads & SHA-256 Checksums
           | Asset | Size | SHA-256 | Recommended For |
@@ -90,7 +98,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
-          $title = "LIME Harness $tag — Auto-Default Strata Sync, LIME Chat Recovery & Polish"
+          $title = "LIME Harness $tag — AI Quality-with-Speed Suite (Adaptive Effort, Repo Map, Auto-Verify, Memory & Quality MCPs)"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
@@ -131,7 +139,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.2.2" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.3.0" }
           $unifiedZip = "dist\LIME-Harness-$tag-Unified-win-x64.zip"
           .\scripts\bundle-unified.ps1 -ZipPath $unifiedZip
 

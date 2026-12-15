@@ -183,9 +183,9 @@ public sealed class DshPluginService
             "Live context dashboard & pruning insights so long sessions stay fast without bloating KV cache",
             "Speed", DshPluginKind.DshBundle, "dsh-context-", "0.92.0", "0.92.0"),
 
-        new("lime-strata-sync", "dsh-lime-strata-sync", "LIME Strata Auto-Model Sync",
-            "Automatically keeps DeepSeek Harness pointed at whichever model is currently loaded in LIME Harness's embedded Strata engine (+ /strata command)",
-            "Core Bridge", DshPluginKind.DshBundle, "dsh-lime-strata-sync-", "1.0.0", "1.0.0", LocalArchiveOnly: true, PreferLocalArchive: true),
+        new("lime-strata-sync", "dsh-lime-strata-sync", "LIME Strata Sync & Quality Suite",
+            "Auto-tracks running Strata model + Adaptive Effort Router (/effort), fast AST Repo Map (/repomap), fastsh Auto-Verify (/verify), BM25 Project Memory (/memory) & Log Pruner",
+            "Core Bridge", DshPluginKind.DshBundle, "dsh-lime-strata-sync-", "2.0.0", "2.0.0", LocalArchiveOnly: true, PreferLocalArchive: true),
 
         new("comfyui-bridge", "dsh-comfyui-bridge", "DSH ComfyUI Bridge (Local Image & 3D AI)",
             "Auto-launches ComfyUI, TRELLIS.2 (4B Full PBR) + Hunyuan3D 2.1 (512^3), auto 3D plugin priority, floor-shadow cleaner & Strata Native VRAM handoff",

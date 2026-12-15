@@ -457,6 +457,168 @@ public sealed class DshHostService : IDisposable
         }
     }
 
+    private static readonly Regex ReasoningEffortReplaceRegex = new(
+        @"(?m)^([ \t]+)reasoningEffort:[ \t]*[^\r\n]*",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex LimeSyncHeaderRegex = new(
+        @"(?m)^-\s+id:\s*['""]?lime-strata-sync['""]?[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Persists LIME Chat's Effort mode, Sampling preset, Auto-Verify, Local Project Memory, and Log Pruner
+    /// settings into both the source DSH profile and the embedded runtime profile (`patchReload: live`).
+    /// </summary>
+    public OperationResult ApplyChatQualitySettings(
+        string sourceProfile,
+        string effortMode,
+        string samplingPreset,
+        bool autoVerifyOnEdit,
+        bool projectMemoryEnabled,
+        bool toolOutputPrunerEnabled)
+    {
+        string rawEffort = (effortMode ?? "auto").Trim().ToLowerInvariant();
+        string normEffort = rawEffort is "off" or "low" or "medium" or "high" ? rawEffort : "auto";
+        string rawSampling = (samplingPreset ?? "balanced").Trim().ToLowerInvariant();
+        string normSampling = rawSampling is "code" or "creative" ? rawSampling : "balanced";
+        string agentEffort = normEffort == "auto" ? "medium" : normEffort;
+
+        string srcProfile = string.IsNullOrWhiteSpace(sourceProfile)
+            ? (string.IsNullOrWhiteSpace(ActiveProfile) ? "desktop" : ActiveProfile)
+            : sourceProfile.Trim();
+        string runtimeProfile = ResolveRuntimeProfileName(srcProfile);
+
+        try
+        {
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string profilesRoot = Path.Combine(userProfile, ".dsh", "profiles");
+            string srcDir = Path.Combine(profilesRoot, srcProfile);
+            string rtDir = Path.Combine(profilesRoot, runtimeProfile);
+            Directory.CreateDirectory(srcDir);
+            Directory.CreateDirectory(rtDir);
+
+            string srcPatch = Path.Combine(srcDir, "cordis.patch.yml");
+            string rtPatch = Path.Combine(rtDir, "cordis.patch.yml");
+            string markerPath = Path.Combine(rtDir, ".lime-sync-utc.txt");
+
+            lock (PatchFileLock)
+            {
+                if (File.Exists(srcPatch) && File.Exists(rtPatch) &&
+                    !srcPatch.Equals(rtPatch, StringComparison.OrdinalIgnoreCase))
+                {
+                    SyncCordisPatchUnlocked(srcDir, rtDir);
+                }
+
+                ApplyQualityToPatchFile(srcPatch, agentEffort, normEffort, normSampling, autoVerifyOnEdit, projectMemoryEnabled, toolOutputPrunerEnabled);
+                if (!srcPatch.Equals(rtPatch, StringComparison.OrdinalIgnoreCase) && File.Exists(rtPatch))
+                {
+                    ApplyQualityToPatchFile(rtPatch, agentEffort, normEffort, normSampling, autoVerifyOnEdit, projectMemoryEnabled, toolOutputPrunerEnabled);
+                    try
+                    {
+                        var syncedAt = File.GetLastWriteTimeUtc(rtPatch);
+                        File.WriteAllText(markerPath, syncedAt.ToString("O", CultureInfo.InvariantCulture), new UTF8Encoding(false));
+                    }
+                    catch { /* Best-effort */ }
+                }
+            }
+
+            return new OperationResult(true, $"Applied Chat Quality settings (Effort: {normEffort}, Sampling: {normSampling}).");
+        }
+        catch (Exception ex)
+        {
+            return new OperationResult(false, $"Could not apply Chat Quality settings: {ex.Message}");
+        }
+    }
+
+    private static void ApplyQualityToPatchFile(
+        string patchPath,
+        string agentEffort,
+        string effortMode,
+        string samplingPreset,
+        bool autoVerifyOnEdit,
+        bool projectMemoryEnabled,
+        bool toolOutputPrunerEnabled)
+    {
+        if (!File.Exists(patchPath)) return;
+        string yaml = File.ReadAllText(patchPath, Encoding.UTF8);
+        string nl = yaml.Contains("\r\n") ? "\r\n" : "\n";
+        string updated = yaml;
+
+        // 1. Update reasoningEffort inside agent-default-model block
+        var dmMatch = AgentDefaultModelHeaderRegex.Match(updated);
+        if (dmMatch.Success)
+        {
+            int blockStart = dmMatch.Index;
+            int searchFrom = dmMatch.Index + dmMatch.Length;
+            var nextMatch = searchFrom < updated.Length ? NextTopLevelItemRegex.Match(updated, searchFrom) : Match.Empty;
+            int blockEnd = nextMatch.Success ? nextMatch.Index : updated.Length;
+            string block = updated[blockStart..blockEnd];
+
+            if (ReasoningEffortReplaceRegex.IsMatch(block))
+            {
+                block = ReasoningEffortReplaceRegex.Replace(block, m => $"{m.Groups[1].Value}reasoningEffort: {agentEffort}", 1);
+            }
+            else
+            {
+                var cfgMatch = ConfigHeaderRegex.Match(block);
+                if (cfgMatch.Success)
+                {
+                    string indent = cfgMatch.Groups[1].Value + "  ";
+                    int insertAt = cfgMatch.Index + cfgMatch.Length;
+                    string prefix = block[..insertAt];
+                    if (!prefix.EndsWith('\n')) prefix += nl;
+                    block = prefix + $"{indent}reasoningEffort: {agentEffort}{nl}" + block[insertAt..];
+                }
+            }
+
+            updated = updated[..blockStart] + block + updated[blockEnd..];
+        }
+
+        // 2. Update lime-strata-sync plugin config keys if entry exists
+        var syncMatch = LimeSyncHeaderRegex.Match(updated);
+        if (syncMatch.Success)
+        {
+            int blockStart = syncMatch.Index;
+            int searchFrom = syncMatch.Index + syncMatch.Length;
+            var nextMatch = searchFrom < updated.Length ? NextTopLevelItemRegex.Match(updated, searchFrom) : Match.Empty;
+            int blockEnd = nextMatch.Success ? nextMatch.Index : updated.Length;
+            string block = updated[blockStart..blockEnd];
+
+            var cfgMatch = ConfigHeaderRegex.Match(block);
+            if (cfgMatch.Success)
+            {
+                string indent = cfgMatch.Groups[1].Value + "  ";
+                block = UpsertBlockYamlKey(block, cfgMatch, indent, "effortMode", FormatYamlScalar(effortMode), nl);
+                cfgMatch = ConfigHeaderRegex.Match(block);
+                block = UpsertBlockYamlKey(block, cfgMatch, indent, "samplingPreset", FormatYamlScalar(samplingPreset), nl);
+                cfgMatch = ConfigHeaderRegex.Match(block);
+                block = UpsertBlockYamlKey(block, cfgMatch, indent, "autoVerifyOnEdit", autoVerifyOnEdit ? "true" : "false", nl);
+                cfgMatch = ConfigHeaderRegex.Match(block);
+                block = UpsertBlockYamlKey(block, cfgMatch, indent, "projectMemoryEnabled", projectMemoryEnabled ? "true" : "false", nl);
+                cfgMatch = ConfigHeaderRegex.Match(block);
+                block = UpsertBlockYamlKey(block, cfgMatch, indent, "toolOutputPrunerEnabled", toolOutputPrunerEnabled ? "true" : "false", nl);
+                updated = updated[..blockStart] + block + updated[blockEnd..];
+            }
+        }
+
+        if (!string.Equals(updated, yaml, StringComparison.Ordinal))
+        {
+            File.WriteAllText(patchPath, updated, new UTF8Encoding(false));
+        }
+    }
+
+    private static string UpsertBlockYamlKey(string block, Match cfgMatch, string indent, string key, string formattedValue, string nl)
+    {
+        var rx = new Regex($@"(?m)^([ \t]+){Regex.Escape(key)}:[ \t]*[^\r\n]*", RegexOptions.IgnoreCase);
+        if (rx.IsMatch(block))
+            return rx.Replace(block, m => $"{m.Groups[1].Value}{key}: {formattedValue}", 1);
+
+        int insertAt = cfgMatch.Index + cfgMatch.Length;
+        string prefix = block[..insertAt];
+        if (!prefix.EndsWith('\n')) prefix += nl;
+        return prefix + $"{indent}{key}: {formattedValue}{nl}" + block[insertAt..];
+    }
+
     private static readonly System.Net.Http.HttpClient ModelCatalogClient = new(
         new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
         { Timeout = TimeSpan.FromSeconds(2), MaxResponseContentBufferSize = 1024 * 1024 };
