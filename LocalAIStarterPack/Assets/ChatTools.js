@@ -361,26 +361,26 @@
         line-height:1.45;
         color:var(--dsw-alias-label-primary,var(--lime-text,#eceef2));
         --bg-base:var(--dsw-alias-bg-base,transparent);
-        --bg-panel:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-1,var(--lime-surface,#1b1e26)));
+        --bg-panel:var(--lime-surface,#12151a);
         --bg-layer:var(--dsw-alias-bg-layer-2,var(--lime-input,#22252d));
-        --bg-subtle:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-1,rgba(128,128,128,.08)));
+        --bg-subtle:var(--lime-input,#191d24);
         --bg-input:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-2,var(--lime-input,#22252d)));
         --bg-hover:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));
-        --bg-active:var(--dsw-alias-button-ghost-active-fill,var(--dsw-alias-interactive-bg-active,rgba(128,128,128,.2)));
+        --bg-active:var(--lime-accent-soft,rgba(34,197,94,.16));
         --line:var(--dsw-alias-border-l3,var(--lime-border,rgba(255,255,255,.1)));
         --line-strong:var(--dsw-alias-border-l2,var(--dsw-alias-border-l3,var(--lime-border,rgba(255,255,255,.14))));
         --active-line:var(--dsw-alias-button-ghost-active-border,var(--line-strong));
         --fg:var(--dsw-alias-label-primary,var(--lime-text,#eceef2));
         --fg-2:var(--dsw-alias-label-secondary,var(--lime-text-muted,#9aa3b2));
         --fg-3:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-caption,var(--fg-2)));
-        --accent:var(--dsw-alias-brand-primary,var(--dsw-alias-button-primary-fill,var(--lime-accent,#22c55e)));
-        --accent-hover:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary,var(--lime-accent-bright,#4ade80)));
-        --accent-fg:var(--dsw-alias-label-primary-foreground,#fff);
+        --accent:var(--lime-action,#16803e);
+        --accent-hover:var(--lime-action-hover,#116633);
+        --accent-fg:var(--lime-action-text,#fff);
         --sel-fill:var(--dsw-alias-appearance-selected-fill,var(--bg-active));
         --sel-line:var(--dsw-alias-appearance-selected-border,var(--accent));
         --r-sm:var(--dsw-radius-sm,6px);
         --r-md:var(--dsw-radius-md,8px);
-        --r-lg:var(--dsw-radius-panel,var(--dsw-radius-lg,12px));
+        --r-lg:14px;
         --shadow:var(--dsw-elevation-panel,0 10px 30px rgba(0,0,0,.32));
         --focus:var(--dsw-focus-ring-color,var(--accent));
       }
@@ -397,7 +397,7 @@
         padding:0 9px;
         border:0;
         border-radius:var(--r-md);
-        background:var(--dsw-alias-button-tool-bar-fill,transparent);
+        background:var(--bg-subtle);
         color:var(--fg-2);
         font:inherit;
         font-size:13px;
@@ -411,7 +411,7 @@
       }
       nav button:hover,nav button:focus-visible{
         color:var(--fg);
-        background:var(--dsw-alias-button-tool-bar-hover,var(--bg-hover));
+        background:var(--bg-hover);
         outline:none;
       }
       nav button[aria-expanded=true]{

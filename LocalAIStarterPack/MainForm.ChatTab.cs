@@ -1042,8 +1042,8 @@ public sealed partial class MainForm
             '  --ring: #16A34A;',
             '}',
             // Bind the DSH and bundled skin palettes to the host's live theme.
-            ':root[data-lime-theme="dark"] { --lime-link:#67e996; }',
-            ':root[data-lime-theme="light"] { --lime-link:#116633; }',
+            ':root[data-lime-theme="dark"] { --lime-link:#67e996; --lime-action:#4ade80; --lime-action-hover:#86efac; --lime-action-text:#082711; }',
+            ':root[data-lime-theme="light"] { --lime-link:#116633; --lime-action:#15783c; --lime-action-hover:#116633; --lime-action-text:#fff; }',
             ':root[data-lime-theme], :root[data-lime-theme] body, :root[data-lime-theme] body #root {',
             '  --dsw-alias-bg-base: var(--lime-canvas) !important;',
             '  --dsh-claude-canvas: var(--lime-canvas) !important;',
