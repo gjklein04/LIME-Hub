@@ -28,10 +28,13 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\LimeHub.png" LogicalName="LimeHub.png" />
+    <Content Include="Assets\Qwen4-35B-A3B-experimental-speed-projection.gguf"
+             Link="Adapters\Qwen4-35B-A3B-experimental-speed-projection.gguf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <EmbeddedResource Include="Assets\ChatTools.js" LogicalName="ChatTools.js" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-claude-style-0.23.0-lime.zip" LogicalName="EmbeddedPlugin:dsh-claude-style-0.23.0-lime.zip" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-comfyui-bridge-2.3.0.zip" LogicalName="EmbeddedPlugin:dsh-comfyui-bridge-2.3.0.zip" />
-    <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-lime-strata-sync-2.0.0.zip" LogicalName="EmbeddedPlugin:dsh-lime-strata-sync-2.0.0.zip" />
+    <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-lime-strata-sync-2.1.0.zip" LogicalName="EmbeddedPlugin:dsh-lime-strata-sync-2.1.0.zip" />
   </ItemGroup>
 
 </Project>

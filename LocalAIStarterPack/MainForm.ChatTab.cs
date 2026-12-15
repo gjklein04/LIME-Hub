@@ -380,6 +380,19 @@ public sealed partial class MainForm
         }
     }
 
+    private void SetDirectReplies(bool enabled)
+    {
+        _prefs.ChatDirectReplies = enabled;
+        UserPrefsService.Save(_prefs);
+        var bridge = _dshSnap.Plugins.FirstOrDefault(p => p.PackageName == "dsh-lime-strata-sync");
+        bool ready = bridge is { IsInstalled: true, IsEnabled: true } &&
+            Version.TryParse(bridge.InstalledVersion?.TrimStart('v', '^', '~'), out var version) && version >= new Version(2, 1);
+        _statusBanner.ShowMessage(!enabled ? "Direct replies off." : ready
+            ? "Direct replies on for Strata chats. Model responses may vary."
+            : "Preference saved. Install or update LIME Strata Sync to 2.1 in Plugins, then reload Chat.",
+            enabled && !ready ? AppleBadgeTone.Orange : AppleBadgeTone.Green);
+    }
+
     private void ShowChatQualityMenu(Control anchor)
     {
         ApplePopupHelper.ToggleMenu(anchor, () =>
@@ -433,6 +446,10 @@ public sealed partial class MainForm
 
             menu.Items.Add(new ToolStripSeparator());
             AddHeader("QUALITY ACCELERATORS (BUILT-IN)");
+
+            var direct = new ToolStripMenuItem("Direct replies · All Strata models") { Checked = _prefs.ChatDirectReplies };
+            direct.Click += (_, _) => SetDirectReplies(!_prefs.ChatDirectReplies);
+            menu.Items.Add(direct);
 
             var verifyItem = new ToolStripMenuItem("Auto-Verify Edits (/verify via fastsh)") { Checked = _prefs.ChatAutoVerifyOnEdit };
             verifyItem.Click += (_, _) =>

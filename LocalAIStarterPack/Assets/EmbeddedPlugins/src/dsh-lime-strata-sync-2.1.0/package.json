@@ -1,6 +1,6 @@
 {
   "name": "dsh-lime-strata-sync",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "LIME Harness Core Quality & Speed Suite: automatic Strata active-model sync, adaptive reasoning effort router, fast local AST repo map, fastsh auto-verifier, local BM25 project memory, and tool-output pruning / JSON repair.",
   "type": "module",
   "main": "lib/index.js",

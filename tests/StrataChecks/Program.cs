@@ -48,6 +48,41 @@ try
         "register active alias exactly once and preserve Unsloth");
     var engine = new StrataService();
     var snap = new StrataEnvironmentSnapshot();
+    var cv = StrataService.InspectControlVectorGguf(StrataService.Qwen4VectorPath);
+    Check(cv.IsValidControlVector && cv.ModelHint == "qwen4exp" && cv.EmbeddingDim == 2048 &&
+        cv.MinLayer == 1 && cv.MaxLayer == 39 && cv.TensorCount == 39, "Qwen4 GGUF format");
+    var partial = Path.Combine(dir.FullName, "partial.gguf");
+    File.WriteAllBytes(partial, File.ReadAllBytes(cv.FilePath)[..^1000]);
+    Check(!StrataService.InspectControlVectorGguf(partial).IsValidControlVector, "truncated vector");
+    var light = new StrataModelConfig { Family = StrataModelFamily.Qwen4Strata, Backend = "cuda",
+        FilePath = Path.Combine(dir.FullName, "test-vector.json") };
+    File.WriteAllText(light.FilePath, """{"args":["--model","Qwen4.strata"]}""");
+    Check(engine.ResolveEffectiveVectorPath(light, snap) == cv.FilePath, "included Qwen4 projection");
+    Check(engine.ResolveEffectiveVectorPath(light, snap, Path.Combine(dir.FullName, "missing-custom.gguf")) == null,
+        "never substitute a refusal projection for a missing custom file");
+    var steering = new ModelTweakState();
+    steering.Flags["esp"] = true;
+    Check(!engine.ApplyTweakState(light, steering, snap).Success, "no vector on standalone Qwen4 engine");
+    steering.Flags["speed_qwen4_on_main"] = true;
+    Check(engine.ApplyTweakState(light, steering, snap).Success, "stage Qwen4 engine and vector together");
+    var projected = JsonNode.Parse(File.ReadAllText(light.FilePath));
+    Check(projected["env"]["STRATA_QWEN4_ON_MAIN"].ToString() == "1" &&
+        projected["user_args"].ToJsonString().Contains("\"12\",\"29\"") &&
+        projected["args"].ToJsonString().Contains("project"), "projection range and main engine");
+    light.CurrentState.Flags["esp"] = true;
+    Check(engine.ApplyTweakState(light, new ModelTweakState(), snap).Success &&
+        !File.ReadAllText(light.FilePath).Contains("--control-vector"), "remove vector");
+    light.Backend = "metal";
+    Check(!light.CanApplyVector(steering), "Metal has no projection implementation");
+    snap.DiscoveredVectors.Add(cv);
+    foreach (var family in Enum.GetValues<StrataModelFamily>())
+    {
+        var model = new StrataModelConfig { Family = family };
+        if (!model.IsQwen4)
+            Check(engine.ResolveEffectiveVectorPath(model, snap) == null && StrataService.VectorIssue(model, cv) != null,
+                $"no Qwen4 vector reused on {family}");
+    }
+    Console.WriteLine("Qwen4 projection, engine selection, removal and model isolation passed");
     var invalid = Path.Combine(dir.FullName, StrataService.Qwen4LoopFileName);
     File.WriteAllText(invalid, "incomplete download");
     var q4 = new StrataModelConfig { Family = StrataModelFamily.Qwen4Gguf, ModelDirectory = dir.FullName };

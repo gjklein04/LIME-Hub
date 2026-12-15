@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../LocalAIStarterPack/Assets/Qwen4-35B-A3B-experimental-speed-projection.gguf"
+             Link="Adapters/Qwen4-35B-A3B-experimental-speed-projection.gguf" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="LIME Harness">
       <HintPath>../../LocalAIStarterPack/bin/$(Configuration)/net10.0-windows/win-x64/LIME Harness.dll</HintPath>
     </Reference>

@@ -27,6 +27,7 @@ public sealed class UserPreferences
     public bool AutoStartComfyUi { get; set; } = false;
     public string ChatEffortMode { get; set; } = "auto"; // "auto" | "off" | "low" | "medium" | "high"
     public string ChatSamplingPreset { get; set; } = "balanced"; // "code" | "balanced" | "creative"
+    public bool ChatDirectReplies { get; set; }
     public bool ChatAutoVerifyOnEdit { get; set; } = true;
     public bool ChatProjectMemoryEnabled { get; set; } = true;
     public bool ChatToolOutputPrunerEnabled { get; set; } = true;

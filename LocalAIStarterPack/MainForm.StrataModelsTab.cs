@@ -1223,16 +1223,14 @@ public sealed partial class MainForm
         };
         recoveryLink.Click += (_, _) => OpenModelSection(2, keepTarget: true);
         subCard.Controls.Add(recoveryLink);
-        if (targetModel.SupportsLoop)
+
+        var loopLink = new AppleButton
         {
-            var loopLink = new AppleButton
-            {
-                Text = "Loop (2 steps)", Bounds = new Rectangle(180, 42, 132, 32),
-                Variant = AppleButtonVariant.Secondary, Enabled = !_isBusy,
-            };
-            loopLink.Click += (_, _) => OpenModelSection(1, keepTarget: true);
-            subCard.Controls.Add(loopLink);
-        }
+            Text = "Loop & ESP", Bounds = new Rectangle(180, 42, 132, 32),
+            Variant = AppleButtonVariant.Secondary, Enabled = !_isBusy,
+        };
+        loopLink.Click += (_, _) => OpenModelSection(1, keepTarget: true);
+        subCard.Controls.Add(loopLink);
 
         var advanced = new AppleButton
         {

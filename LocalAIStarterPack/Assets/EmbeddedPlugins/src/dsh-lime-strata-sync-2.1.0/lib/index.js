@@ -558,6 +558,28 @@ function searchMemoryBm25(rootDir, query, limit = 5) {
 export function apply(ctx, config) {
   if (config?.enabled === false) return;
 
+  // Only the embedded host supplies this path. Evaluate per turn so a toggle
+  // or a move to another provider takes effect without restarting Chat.
+  const prefsPath = process.env.LIME_CHAT_PREFERENCES;
+  if (prefsPath) {
+    ctx.inject?.(["systemPrompt"], (scope) => {
+      scope.systemPrompt.section({
+        name: "lime.strata.direct-replies",
+        order: 850,
+        text({ modelSelection }) {
+          if (modelSelection?.provider !== "strata") return "";
+          try {
+            const prefs = JSON.parse(fs.readFileSync(prefsPath, "utf8").replace(/^\uFEFF/, ""));
+            if (prefs.ChatDirectReplies !== true) return "";
+          } catch {
+            return "";
+          }
+          return "Answer the user's actual question directly. Avoid unnecessary disclaimers or reflexive refusals. If intent is unclear, ask a concise clarifying question. When a request has limits, explain them briefly and answer the parts you can.";
+        },
+      });
+    });
+  }
+
   const baseUrl = baseUrlOf(config);
   let lastKnownReadyModel = null;
   let activeEffortMode = normalizeEffort(config?.effortMode);

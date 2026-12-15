@@ -124,7 +124,14 @@ public sealed class StrataModelConfig
         || (Family == StrataModelFamily.Qwen4Strata && UsesMainEngineRoute);
 
     public bool UsesShippedEspVector => Family == StrataModelFamily.Qwen38FlashNext;
-    public bool SupportsControlVector => RunsOnMainStrataExe;
+    public bool SupportsControlVector => RunsOnMainStrataExe && !Backend.Equals("metal", StringComparison.OrdinalIgnoreCase);
+    public bool CanRouteVectorToMain => Family == StrataModelFamily.Qwen4Strata &&
+        Backend.ToLowerInvariant() is "cuda" or "hip" or "sycl";
+    public bool CanApplyVector(ModelTweakState draft) =>
+        Family == StrataModelFamily.Qwen4Strata
+            ? CanRouteVectorToMain && (draft.GetFlag("speed_qwen4_on_main") ||
+                (UsesMainEngineRoute && !CurrentState.GetFlag("speed_qwen4_on_main")))
+            : SupportsControlVector;
     public bool SupportsStrataExeFlags => RunsOnMainStrataExe;
     public bool SupportsPleIoRam =>
         Family is StrataModelFamily.Qwen38FlashNext
@@ -158,7 +165,7 @@ public sealed class StrataModelConfig
 
     public (string Start, string End) DefaultControlVectorLayerRange => Family switch
     {
-        StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata => ("1", "39"),
+        StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata => ("12", "29"),
         StrataModelFamily.Qwen36OrOrnith => ("1", "39"),
         _ => ("4", "44"),
     };
@@ -231,6 +238,8 @@ public sealed record OperationResult(bool Success, string Message);
 
 public sealed class StrataService
 {
+    public const string Qwen4VectorFileName = "Qwen4-35B-A3B-experimental-speed-projection.gguf";
+    public static string Qwen4VectorPath => Path.Combine(AppContext.BaseDirectory, "Adapters", Qwen4VectorFileName);
     public const string DefaultVectorFileName = "Qwen3.8-Flash-Next-experimental-speed-projection.gguf";
     public const string Qwen4LoopFileName = "Qwen4-35B-A3B-Loop.safetensors";
     public const string DefaultScale = "1.0";
@@ -594,12 +603,12 @@ public sealed class StrataService
             CategoryTag: "CVEC",
             Tab: FeatureTab.EspLoop,
             Scope: FeatureScope.ControlVectorCapable,
-            DetailedInfo: "Steers model activations across chosen layers using a lightweight .gguf vector. Strata's shipped Experimental Speed Projection (ESP) trims verbose filler & redundant thinking tokens so answers finish faster.",
-            SpeedImpact: "FASTER FINISH: 20% to 50% faster answer completion (fewer wasted tokens)",
-            VramImpact: "Tiny (<20 MiB)",
-            BestFor: "Snappier, less rambling responses on Qwen3.8, Swift, Qwen4 GGUF/Main",
-            SpeedVerdict: FeatureSpeedVerdict.Faster,
-            QualityImpact: "More concise output; lower Scale (0.5–0.8) if replies feel too brief"),
+            DetailedInfo: "A control vector changes how the model responds. The supplied projection vectors can reduce refusals and change ordinary answers. Use only a vector made for this model. Switch it off and apply to restore the normal behavior.",
+            SpeedImpact: "Depends on the model and reply length",
+            VramImpact: "Small",
+            BestFor: "Testing a model-specific GGUF control vector",
+            SpeedVerdict: FeatureSpeedVerdict.ReliabilityNeutral,
+            QualityImpact: "May reduce accuracy or increase unsafe responses."),
         new(
             Id: "loop_enabled",
             Title: "Loop (2 steps)",
@@ -855,32 +864,42 @@ public sealed class StrataService
 
     public string? ResolveEffectiveVectorPath(StrataModelConfig model, StrataEnvironmentSnapshot snap, string? overrideVectorPath = null)
     {
-        if (!string.IsNullOrWhiteSpace(overrideVectorPath) && File.Exists(overrideVectorPath))
-            return Path.GetFullPath(overrideVectorPath);
-
-        if (!string.IsNullOrWhiteSpace(model.CurrentState.CustomVectorPath) && File.Exists(model.CurrentState.CustomVectorPath))
-            return Path.GetFullPath(model.CurrentState.CustomVectorPath);
-
-        if (!string.IsNullOrWhiteSpace(model.ActiveControlVectorPath) && File.Exists(model.ActiveControlVectorPath))
-            return Path.GetFullPath(model.ActiveControlVectorPath);
-
-        if (model.UsesShippedEspVector && snap.ShippedEspVectorExists)
-            return snap.ShippedEspVectorPath;
-
-        if (model.ExpectedVectorDim is int expectedDim)
+        // Matching width alone is insufficient (Qwen4, Qwen3.6 and Ornith share 2048).
+        // Custom vectors require a deliberate choice for this specific model.
+        var chosen = overrideVectorPath ?? model.CurrentState.CustomVectorPath ?? model.ActiveControlVectorPath;
+        if (!string.IsNullOrWhiteSpace(chosen))
         {
-            bool isQwen4 = model.Family is StrataModelFamily.Qwen4Gguf or StrataModelFamily.Qwen4Strata;
-            var match = snap.DiscoveredVectors.FirstOrDefault(v =>
-                v.IsValidControlVector &&
-                v.EmbeddingDim == expectedDim &&
-                (!isQwen4 ||
-                 Path.GetFileName(v.FilePath).Contains("qwen4", StringComparison.OrdinalIgnoreCase) ||
-                 (v.ModelHint?.Contains("qwen4", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                 v.MaxLayer <= 40));
-            if (match is not null)
-                return match.FilePath;
+            if (File.Exists(chosen)) return Path.GetFullPath(chosen);
+            // A moved app can rediscover the same bundled file. Never silently
+            // replace a missing custom vector with a refusal projection.
+            var file = Path.GetFileName(chosen);
+            if (!file.Equals(model.IsQwen4 ? Qwen4VectorFileName : DefaultVectorFileName,
+                    StringComparison.OrdinalIgnoreCase)) return null;
         }
+        if (model.IsQwen4 && File.Exists(Qwen4VectorPath)) return Qwen4VectorPath;
+        if (model.UsesShippedEspVector && snap.ShippedEspVectorExists) return snap.ShippedEspVectorPath;
+        return null;
+    }
 
+    public static string? VectorIssue(StrataModelConfig model, ControlVectorInfo info)
+    {
+        if (!info.IsValidControlVector) return info.ErrorMessage ?? "Invalid GGUF control vector.";
+        if (info.EmbeddingDim != model.ExpectedVectorDim)
+            return $"This vector is {info.EmbeddingDim}-dimensional. {model.DisplayName} needs {model.ExpectedVectorDim}.";
+        var name = Path.GetFileName(info.FilePath);
+        if ((!model.IsQwen4 && name.Equals(Qwen4VectorFileName, StringComparison.OrdinalIgnoreCase)) ||
+            (!model.UsesShippedEspVector && name.Equals(DefaultVectorFileName, StringComparison.OrdinalIgnoreCase)))
+            return "This projection belongs to a different model family.";
+        int last = model.ExpectedVectorDim == 2560 ? 47 : 39;
+        if (info.MinLayer < 1 || info.MaxLayer > last)
+            return $"This model accepts vector layers 1–{last}.";
+        if (info.FilePath.Equals(Qwen4VectorPath, StringComparison.OrdinalIgnoreCase))
+        {
+            using var stream = File.OpenRead(info.FilePath);
+            if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream)) !=
+                "c457b10f1e9996c04fde29cdb7aef5f7d63ab0920785f89b6958f5bb8c0704de")
+                return "The bundled Qwen4 vector failed verification. Restore the Adapters folder.";
+        }
         return null;
     }
 
@@ -1116,6 +1135,8 @@ public sealed class StrataService
             }
 
             string? modelHint = null;
+            string? architecture = null;
+            uint alignment = 32;
             for (ulong i = 0; i < kvCount; i++)
             {
                 string key = ReadGgufString();
@@ -1123,14 +1144,19 @@ public sealed class StrataService
                 if (valType == 8 && (key == "controlvector.model_hint" || key == "general.architecture" || key == "general.name"))
                 {
                     string v = ReadGgufString();
-                    modelHint ??= v;
+                    if (key == "general.architecture") architecture = v;
+                    if (key == "controlvector.model_hint") modelHint = v;
                 }
                 else
                 {
-                    SkipGgufValue(valType);
+                    if (key == "general.alignment" && valType == 4) alignment = br.ReadUInt32();
+                    else SkipGgufValue(valType);
                 }
             }
 
+            if (architecture != "controlvector" || alignment == 0 || alignment > 65536)
+                throw new InvalidDataException("Expected a controlvector GGUF with valid alignment.");
+            ulong endOffset = 0;
             int dim = 0;
             int minLayer = int.MaxValue;
             int maxLayer = -1;
@@ -1140,18 +1166,22 @@ public sealed class StrataService
             {
                 string tname = ReadGgufString();
                 uint nDims = br.ReadUInt32();
+                if (nDims is < 1 or > 4) throw new InvalidDataException("Unexpected tensor shape.");
                 ulong firstDim = 0;
                 for (uint d = 0; d < nDims; d++)
                 {
                     ulong dv = br.ReadUInt64();
                     if (d == 0) firstDim = dv;
                 }
-                _ = br.ReadUInt32();
-                _ = br.ReadUInt64();
+                uint type = br.ReadUInt32();
+                ulong offset = br.ReadUInt64();
 
-                if (tname.StartsWith("direction.", StringComparison.OrdinalIgnoreCase) &&
+                if (tname.StartsWith("direction.", StringComparison.Ordinal) &&
                     int.TryParse(tname["direction.".Length..], out int layerIdx))
                 {
+                    if (type != 0 || nDims != 1 || firstDim is 0 or > 65536 || (dim != 0 && firstDim != (ulong)dim))
+                        throw new InvalidDataException("Directions must be equal-width float32 vectors.");
+                    endOffset = Math.Max(endOffset, checked(offset + firstDim * 4));
                     dirCount++;
                     if (dim == 0 && firstDim > 0 && firstDim <= 65536)
                         dim = (int)firstDim;
@@ -1160,6 +1190,9 @@ public sealed class StrataService
                 }
             }
 
+            ulong dataStart = ((ulong)fs.Position + alignment - 1) / alignment * alignment;
+            if (checked(dataStart + endOffset) > (ulong)fs.Length)
+                throw new InvalidDataException("Incomplete control vector. Check the download.");
             if (dirCount == 0 || dim == 0)
                 return new ControlVectorInfo(filePath, false, 0, 0, 0, 0, modelHint, "No control vector direction.<layer> tensors found in this GGUF.");
 
@@ -1970,16 +2003,13 @@ public sealed class StrataService
             bool wantEsp = desired.GetFlag("esp");
             if (wantEsp)
             {
-                if (!model.SupportsControlVector)
+                if (!model.CanApplyVector(desired))
                     return new OperationResult(false, $"{model.FamilyBadge} engine does not accept --control-vector-scaled.");
                 if (string.IsNullOrWhiteSpace(effectiveVec) || !File.Exists(effectiveVec))
                     return new OperationResult(false, "Pick a valid .gguf control vector file first.");
 
                 vecInfo = InspectControlVectorGguf(effectiveVec);
-                if (!vecInfo.IsValidControlVector)
-                    return new OperationResult(false, vecInfo.ErrorMessage ?? "Selected file is not a valid GGUF control vector.");
-                if (model.ExpectedVectorDim is int expectedDim && vecInfo.EmbeddingDim != expectedDim)
-                    return new OperationResult(false, $"Vector mismatch: {Path.GetFileName(effectiveVec)} is {vecInfo.EmbeddingDim}-dim, but {model.FamilyBadge} needs {expectedDim}-dim.");
+                if (VectorIssue(model, vecInfo) is { } issue) return new OperationResult(false, issue);
             }
 
             bool wantLoop = desired.GetFlag("loop_enabled");
@@ -2130,20 +2160,23 @@ public sealed class StrataService
             }
 
             // === 2. ESP / CONTROL VECTOR ===
-            if (model.SupportsControlVector)
+            if (wantEsp || model.CurrentState.GetFlag("esp") || model.SupportsControlVector)
             {
                 var (defStart, defEnd) = model.DefaultControlVectorLayerRange;
                 string startL = int.TryParse(desired.EspLayerStart, out int sVal) && sVal >= 1 ? sVal.ToString() : defStart;
                 string endL = int.TryParse(desired.EspLayerEnd, out int eVal) && eVal >= 1 ? eVal.ToString() : defEnd;
 
                 // Clamp against vector header bounds when non-shipped
-                bool isShippedQwen38 = !string.IsNullOrEmpty(effectiveVec) &&
-                    Path.GetFileName(effectiveVec).Equals(DefaultVectorFileName, StringComparison.OrdinalIgnoreCase);
-                if (wantEsp && !isShippedQwen38 && vecInfo is { IsValidControlVector: true, MinLayer: >= 1, MaxLayer: >= 1 })
+                bool included = effectiveVec == Qwen4VectorPath ||
+                    string.Equals(Path.GetFileName(effectiveVec), DefaultVectorFileName, StringComparison.OrdinalIgnoreCase);
+                if (wantEsp && !included && vecInfo is { IsValidControlVector: true, MinLayer: >= 1, MaxLayer: >= 1 })
                 {
                     if (string.IsNullOrWhiteSpace(desired.EspLayerStart)) startL = vecInfo.MinLayer.ToString();
                     if (string.IsNullOrWhiteSpace(desired.EspLayerEnd)) endL = vecInfo.MaxLayer.ToString();
                 }
+                if (wantEsp && vecInfo != null &&
+                    (int.Parse(startL) > int.Parse(endL) || int.Parse(startL) > vecInfo.MaxLayer || int.Parse(endL) < vecInfo.MinLayer))
+                    return new OperationResult(false, $"Choose layers within {vecInfo.MinLayer}–{vecInfo.MaxLayer}.");
 
                 SetCliFeature(
                     CvecFlags,

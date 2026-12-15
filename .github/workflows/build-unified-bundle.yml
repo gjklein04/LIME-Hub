@@ -59,7 +59,7 @@ jobs:
           ### Highlights in __TAG__
           - **Adaptive Effort & Sampling Pill in Chat Top Bar (`⚡ Auto · Balanced ▾`)**:
             - Switch reasoning effort (`Auto`, `Off` for instant single-pass with Strata's `loop_direct_t1` bypass, `Low`, `Medium`, `High`) and task sampling presets (`Code · 0.2`, `Balanced · 0.6`, `Creative · 0.85`) in 1 click, live-synced to DSH via `cordis.patch.yml`.
-          - **Embedded `dsh-lime-strata-sync v2.0.0` Quality & Speed Suite**:
+          - **Embedded `dsh-lime-strata-sync v2.1.0` Quality & Speed Suite**:
             - **Adaptive Effort Router (`lime_route_effort`, `/effort`)**: Classifies prompt complexity in <1 ms so simple Q&A stays instant while deep debugging gets full reasoning.
             - **Fast Local Repo AST/Symbol Map (`lime_repo_map`, `/repomap`)**: Pure-Node <30 ms workspace outline across C#, TS/JS, Python, Go, Rust, GDScript & C++ to slash prefill bloat.
             - **Fast Auto-Verifier (`lime_verify_workspace`, `/verify`)**: Auto-detects `dotnet build`, `tsc --noEmit`, `ruff`, `go vet`, or `cargo check` (using `fastsh` when available) and returns only concise errors.

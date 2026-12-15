@@ -1,4 +1,4 @@
-# dsh-lime-strata-sync v2.0.0 (LIME Harness Quality & Speed Suite)
+# dsh-lime-strata-sync v2.1.0 (LIME Harness Quality & Speed Suite)
 
 Built-in LIME Harness plugin for DeepSeek Harness that boosts local AI output quality while keeping inference fast:
 

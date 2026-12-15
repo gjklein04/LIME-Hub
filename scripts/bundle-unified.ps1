@@ -129,6 +129,11 @@ try {
     $adapterHash = "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2"
     $adapterDir = Join-Path $FullOut "Adapters"
     New-Item -ItemType Directory -Force -Path $adapterDir | Out-Null
+    $vectorName = "Qwen4-35B-A3B-experimental-speed-projection.gguf"
+    $vectorPath = Join-Path $adapterDir $vectorName
+    if ((Get-FileHash -LiteralPath $vectorPath -Algorithm SHA256).Hash -ne "c457b10f1e9996c04fde29cdb7aef5f7d63ab0920785f89b6958f5bb8c0704de") {
+        throw "Qwen4 projection checksum mismatch."
+    }
     $adapterPath = Join-Path $adapterDir $adapterName
     $adapterUri = "https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/7075570aadec5c33168c9295521d032bc2b83c48/$adapterName"
     Write-Host "      Staging Qwen4 35B Loop adapter (147 MB)"
@@ -173,7 +178,7 @@ try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [IO.Compression.ZipFile]::OpenRead($FullZip)
         try {
-            foreach ($entry in @("LIME Harness.exe", "START-HERE.txt", "Adapters/$adapterName", "Adapters/Qwen4-Loop-Apache-2.0.txt")) {
+            foreach ($entry in @("LIME Harness.exe", "START-HERE.txt", "Adapters/$adapterName", "Adapters/$vectorName", "Adapters/Qwen4-Loop-Apache-2.0.txt")) {
                 if (-not $archive.GetEntry($entry)) { throw "Missing at ZIP root: $entry" }
             }
         }

@@ -588,9 +588,9 @@ public sealed partial class MainForm
     // --- STRATA SUB-TAB 1: ESP & LOOP ---
     private void BuildStrataEspAndLoopSubTab(ScrollableContentPanel host, StrataModelConfig model)
     {
-        const int rowH = 44;
-        const int stripH = 40;
-        int estH = 20 + (rowH + stripH + 8) + 14 + 20 + (rowH + stripH + 2 * rowH + 8) + 24;
+        const int rowH = 54;
+        const int stripH = 46;
+        int estH = 210 + (rowH + stripH + 8) + 14 + 20 + (rowH + stripH + 2 * rowH + 8) + 24;
         int w = InnerWidthFor(host, estH);
         int y = 0;
 
@@ -778,30 +778,29 @@ public sealed partial class MainForm
         host.Controls.Add(loopCard);
         y = loopCard.Bottom + 14;
 
-        var lblEsp = CreateSectionLabel("CONTROL VECTOR & SPEED PROJECTION (ESP)", 420);
+        var lblEsp = CreateSectionLabel("CONTROL VECTOR   /   THIS MODEL", 420);
         lblEsp.Location = new Point(6, y);
         host.Controls.Add(lblEsp);
         y += 20;
 
         var espFeat = StrataService.AllFeatures.First(f => f.Id == "esp");
-        bool espSupported = model.SupportsControlVector;
+        bool espSupported = model.CanApplyVector(_workingState) || model.CanRouteVectorToMain;
         bool espOn = _workingState.GetFlag("esp");
         string? effectiveVec = _strataService.ResolveEffectiveVectorPath(model, _strataSnap, _workingState.CustomVectorPath);
-        ControlVectorInfo? vecInfo = !string.IsNullOrEmpty(effectiveVec) ? StrataService.InspectControlVectorGguf(effectiveVec) : null;
-
-        string espTitle = model.UsesShippedEspVector ? "Experimental Speed Projection (ESP)" : "Control Vector / Speed Projection (ESP)";
+        bool bundled = effectiveVec == StrataService.Qwen4VectorPath || (effectiveVec != null && effectiveVec == _strataSnap.ShippedEspVectorPath);
+        string espTitle = bundled ? "Reduce refusals (ESP)" : "Custom control vector";
         string espSub = !espSupported
-            ? (model.Family == StrataModelFamily.Qwen4Strata
-                ? "Enable 'Use Main Strata Engine' under Presets to use ESP"
-                : $"Not supported by {model.FamilyBadge}'s native shape engine")
-            : (!string.IsNullOrEmpty(effectiveVec)
-                ? $"{Path.GetFileName(effectiveVec)}{(vecInfo is { IsValidControlVector: true } ? $" • {vecInfo.EmbeddingDim}-dim" : "")}"
-                : $"Click Pick .gguf to choose a {(model.ExpectedVectorDim is int d ? $"{d}-dim " : "")}{model.FamilyBadge} control vector");
+            ? "This engine has no native vector support. Direct replies is available below."
+            : effectiveVec == null ? $"Choose a {model.ExpectedVectorDim}-dimensional GGUF vector trained for this model."
+            : bundled ? (model.CanApplyVector(_workingState)
+                ? "Included · May change accuracy and weaken safety behavior."
+                : "Included · Enabling also selects the main Strata engine. May reduce accuracy.")
+            : Path.GetFileName(effectiveVec);
 
         var espCard = new AppleCardPanel
         {
             Location = new Point(0, y),
-            Size = new Size(w, espSupported ? (rowH + stripH + 8) : (rowH + 8)),
+            Size = new Size(w, rowH + 8 + (espSupported && espOn ? stripH : 0)),
             DrawRowDividers = true,
             DividerLeftInset = 14,
         };
@@ -814,8 +813,8 @@ public sealed partial class MainForm
             Subtitle = espSub,
             BadgeText = espSupported ? (espOn ? "ON" : "OFF") : "N/A",
             BadgeTone = !espSupported ? AppleBadgeTone.Orange : (espOn ? AppleBadgeTone.Green : AppleBadgeTone.Neutral),
-            RightExtraPadding = espSupported ? 76 : 0,
-            Enabled = espSupported && !_isBusy,
+            RightExtraPadding = espSupported ? 122 : 0,
+            Enabled = (espOn || espSupported) && !_isBusy,
         };
         cbEsp.SetCheckedSilent(espOn);
         cbEsp.CheckedChanged += (_, _) => OnStrataFeatureToggled(espFeat, cbEsp);
@@ -827,26 +826,21 @@ public sealed partial class MainForm
         {
             var btnPickVec = new AppleButton
             {
-                Text = "Pick .gguf",
+                Text = "Choose GGUF…",
                 Variant = AppleButtonVariant.Secondary,
                 CornerRadius = 6f,
                 FontSizePt = 7.7f,
-                Size = new Size(64, 22),
-                Location = new Point(w - 14 - 52 - 64, 4 + (rowH - 22) / 2),
+                Size = new Size(108, 30),
+                Location = new Point(w - 184, 4 + (rowH - 30) / 2),
                 Enabled = !_isBusy,
             };
             btnPickVec.Click += async (_, _) => await PickVectorForActiveModelAsync();
-            btnPickVec.MouseUp += async (_, me) =>
-            {
-                if (me.Button == MouseButtons.Right && model.UsesShippedEspVector && _strataSnap.ShippedEspVectorExists)
-                {
-                    _workingState.CustomVectorPath = _strataSnap.ShippedEspVectorPath;
-                    await CommitStrataWorkingStateAsync("Reset ESP vector to default");
-                }
-            };
+            if (effectiveVec != null) _toolTip.SetToolTip(btnPickVec, effectiveVec);
             espCard.Controls.Add(btnPickVec);
             btnPickVec.BringToFront();
-
+        }
+        if (espSupported && espOn)
+        {
             var strip = new Panel { Location = new Point(0, 4 + rowH), Size = new Size(w, stripH), BackColor = Color.Transparent };
             int sx = 14;
             int sy = (stripH - 24) / 2;
@@ -879,6 +873,7 @@ public sealed partial class MainForm
             string curRange = $"{(string.IsNullOrWhiteSpace(_workingState.EspLayerStart) ? defS : _workingState.EspLayerStart)}-{(string.IsNullOrWhiteSpace(_workingState.EspLayerEnd) ? defE : _workingState.EspLayerEnd)}";
             (string, string)[] layerOpts = model.Family is StrataModelFamily.Qwen38FlashNext or StrataModelFamily.Qwen38Swift
                 ? [("4-44", "4–44 (ESP)"), ("1-47", "1–47 (Full)"), ("8-40", "8–40 (Mid)"), ("12-36", "12–36 (Tight)")]
+                : model.IsQwen4 ? [("12-29", "12–29 (Default)"), ("1-39", "1–39 (Full)"), ("8-34", "8–34")]
                 : [("1-39", "1–39 (Full)"), ("4-36", "4–36 (Mid)"), ("8-32", "8–32 (Tight)"), ("1-38", "1–38")];
 
             var pillLayers = new AppleOptionPill
@@ -900,10 +895,41 @@ public sealed partial class MainForm
                 }
             };
             strip.Controls.Add(pillLayers);
+            string? original = model.IsQwen4 ? StrataService.Qwen4VectorPath :
+                model.UsesShippedEspVector ? _strataSnap.ShippedEspVectorPath : null;
+            if (!bundled && File.Exists(original))
+            {
+                var restore = new AppleButton
+                {
+                    Text = "Use included", Variant = AppleButtonVariant.Secondary,
+                    Bounds = new Rectangle(w - 132, 7, 116, 30), Enabled = !_isBusy
+                };
+                restore.Click += async (_, _) =>
+                {
+                    _workingState.CustomVectorPath = original;
+                    (_workingState.EspLayerStart, _workingState.EspLayerEnd) = model.DefaultControlVectorLayerRange;
+                    _workingState.EspMode = "project";
+                    _workingState.EspScale = "1.0";
+                    await CommitStrataWorkingStateAsync("Included vector selected");
+                };
+                strip.Controls.Add(restore);
+            }
             espCard.Controls.Add(strip);
         }
 
         host.Controls.Add(espCard);
+        var directCard = new AppleCardPanel { Bounds = new Rectangle(0, espCard.Bottom + 16, w, 68) };
+        var direct = new AppleCheckBox
+        {
+            Bounds = new Rectangle(0, 4, w, 60),
+            Title = "Direct replies · All Strata models in LIME Chat",
+            Subtitle = "Prompt only. Ask for direct answers and fewer unnecessary refusals. No vector required.",
+            Enabled = !_isBusy
+        };
+        direct.SetCheckedSilent(_prefs.ChatDirectReplies);
+        direct.CheckedChanged += (_, _) => { if (!_suppressEvents) SetDirectReplies(direct.Checked); };
+        directCard.Controls.Add(direct);
+        host.Controls.Add(directCard);
     }
 
     // --- STRATA SUB-TAB 2: HIDDEN & AUTOMATION ---
@@ -1391,7 +1417,7 @@ public sealed partial class MainForm
         bool isOn = cb.Checked;
 
         if (feature.Id == "reasoning_loop_recovery") _workingState.Flags["stop_on_loop"] = false;
-        if (feature.Id == "esp" && isOn && !model.IsVirtualCatalogProfile)
+        if (feature.Id == "esp" && isOn)
         {
             string? effectiveVec = _strataService.ResolveEffectiveVectorPath(model, _strataSnap, _workingState.CustomVectorPath);
             if (string.IsNullOrEmpty(effectiveVec))
@@ -1407,10 +1433,17 @@ public sealed partial class MainForm
                     _statusBanner.ShowMessage("Canceled — pick a .gguf control vector file to enable.", AppleBadgeTone.Blue);
                     return;
                 }
-                _workingState.CustomVectorPath = picked;
+                effectiveVec = picked;
+            }
+            if (!StageVector(model, effectiveVec))
+            {
+                cb.SetCheckedSilent(false);
+                return;
             }
         }
 
+        if (feature.Id == "speed_qwen4_on_main" && !isOn && model.CanRouteVectorToMain)
+            _workingState.Flags["esp"] = false;
         if (feature.Id == "loop_enabled")
         {
             if (isOn)
@@ -1692,23 +1725,40 @@ public sealed partial class MainForm
         });
     }
 
+    private bool StageVector(StrataModelConfig model, string path)
+    {
+        var vector = StrataService.InspectControlVectorGguf(path);
+        if (StrataService.VectorIssue(model, vector) is { } issue)
+        {
+            _statusBanner.ShowMessage(issue, AppleBadgeTone.Red);
+            return false;
+        }
+        if (!model.CanApplyVector(_workingState))
+        {
+            if (!model.CanRouteVectorToMain || MessageBox.Show(this,
+                $"Use the main Strata engine for {EditingLabel(model)}? This enables control vectors and may require additional RAM and a one-time conversion.",
+                "Switch Strata engine", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return false;
+            _workingState.Flags["speed_qwen4_on_main"] = true;
+        }
+        if (!string.Equals(path, _workingState.CustomVectorPath, StringComparison.OrdinalIgnoreCase))
+        {
+            if (path == StrataService.Qwen4VectorPath || path == _strataSnap.ShippedEspVectorPath)
+                (_workingState.EspLayerStart, _workingState.EspLayerEnd) = model.DefaultControlVectorLayerRange;
+            else
+                (_workingState.EspLayerStart, _workingState.EspLayerEnd) = (vector.MinLayer.ToString(), vector.MaxLayer.ToString());
+        }
+        _workingState.CustomVectorPath = path;
+        _workingState.Flags["esp"] = true;
+        return true;
+    }
+
     private async Task PickVectorForActiveModelAsync()
     {
         var model = _activeModel;
-        if (_isBusy || model is null || !model.SupportsControlVector) return;
+        if (_isBusy || model is null) return;
         string? picked = PromptForVectorFile(model);
-        if (string.IsNullOrEmpty(picked)) return;
-
-        _workingState.CustomVectorPath = picked;
-        _workingState.Flags["esp"] = true;
-        var vi = StrataService.InspectControlVectorGguf(picked);
-        if (vi is { IsValidControlVector: true, MinLayer: >= 1, MaxLayer: >= 1 } &&
-            !Path.GetFileName(picked).Equals(StrataService.DefaultVectorFileName, StringComparison.OrdinalIgnoreCase))
-        {
-            _workingState.EspLayerStart = vi.MinLayer.ToString();
-            _workingState.EspLayerEnd = vi.MaxLayer.ToString();
-        }
-        await CommitStrataWorkingStateAsync($"ESP vector: {Path.GetFileName(picked)}");
+        if (picked != null && StageVector(model, picked))
+            await CommitStrataWorkingStateAsync($"Vector selected for {EditingLabel(model)}");
     }
 
     private async Task PickLoopAdapterForActiveModelAsync()
@@ -1780,17 +1830,6 @@ public sealed partial class MainForm
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return null;
 
-        var info = StrataService.InspectControlVectorGguf(dlg.FileName);
-        if (!info.IsValidControlVector)
-        {
-            _statusBanner.ShowMessage(info.ErrorMessage ?? "Selected file is not a valid GGUF control vector.", AppleBadgeTone.Red);
-            return null;
-        }
-        if (model.ExpectedVectorDim is int expectedDim && info.EmbeddingDim != expectedDim)
-        {
-            _statusBanner.ShowMessage($"Dimension mismatch: {Path.GetFileName(dlg.FileName)} is {info.EmbeddingDim}-dim, but {model.FamilyBadge} needs {expectedDim}-dim.", AppleBadgeTone.Red);
-            return null;
-        }
         return dlg.FileName;
     }
 

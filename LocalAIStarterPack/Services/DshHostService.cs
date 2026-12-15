@@ -154,6 +154,7 @@ public sealed class DshHostService : IDisposable
             {
                 psi.Environment["DSH_PRIMARY_RUNTIME"] = rt.PrimaryRuntimeDir;
             }
+            psi.Environment["LIME_CHAT_PREFERENCES"] = UserPrefsService.PrefsFilePath;
             psi.Environment["NO_COLOR"] = "1";
             psi.Environment["BROWSER"] = "none";
 

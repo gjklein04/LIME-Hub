@@ -10,7 +10,7 @@ LIME Harness 4.3.0 | Windows x64
    LIME restores the last loaded model by default. Change this in Settings.
    Select Edit running model for the current configuration. Advanced settings
    contains memory, CPU and drafting controls. For Qwen4-35B-A3B, the optional
-   Loop adapter is included. Turn it on under Loop (2 steps) and apply.
+   Loop adapter is included. Open Loop & ESP, turn on Loop (2 steps) and apply.
    For repeated thinking use Loop recovery instead.
    Open Chat. Models lets you change the active provider. Unsloth
    options appear only when configured locally. Swarm runs sequentially

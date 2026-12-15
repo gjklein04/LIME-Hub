@@ -2417,7 +2417,7 @@ public sealed partial class MainForm : Form
             if (cb.IsDisposed) continue;
             var feature = StrataService.AllFeatures.FirstOrDefault(f => f.Id == id);
             cb.Enabled = !busy && feature != null && _activeModel != null &&
-                (_strataService.IsFeatureSupported(feature, _activeModel) || (id == "loop_enabled" && _workingState.GetFlag(id))) &&
+                ((id == "esp" && (_activeModel.CanRouteVectorToMain || _workingState.GetFlag(id))) || _strataService.IsFeatureSupported(feature, _activeModel) || (id == "loop_enabled" && _workingState.GetFlag(id))) &&
                 (id != "loop_enabled" || _workingState.GetFlag(id) ||
                     _strataService.ResolveEffectiveLoopAdapterPath(_activeModel, _strataSnap, _workingState.CustomLoopAdapterPath) != null);
         }

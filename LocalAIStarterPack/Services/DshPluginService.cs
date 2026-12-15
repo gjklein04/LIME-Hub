@@ -185,7 +185,7 @@ public sealed class DshPluginService
 
         new("lime-strata-sync", "dsh-lime-strata-sync", "LIME Strata Sync & Quality Suite",
             "Auto-tracks running Strata model + Adaptive Effort Router (/effort), fast AST Repo Map (/repomap), fastsh Auto-Verify (/verify), BM25 Project Memory (/memory) & Log Pruner",
-            "Core Bridge", DshPluginKind.DshBundle, "dsh-lime-strata-sync-", "2.0.0", "2.0.0", LocalArchiveOnly: true, PreferLocalArchive: true),
+            "Core Bridge", DshPluginKind.DshBundle, "dsh-lime-strata-sync-", "2.1.0", "2.1.0", LocalArchiveOnly: true, PreferLocalArchive: true),
 
         new("comfyui-bridge", "dsh-comfyui-bridge", "DSH ComfyUI Bridge (Local Image & 3D AI)",
             "Auto-launches ComfyUI, TRELLIS.2 (4B Full PBR) + Hunyuan3D 2.1 (512^3), auto 3D plugin priority, floor-shadow cleaner & Strata Native VRAM handoff",
@@ -286,10 +286,13 @@ public sealed class DshPluginService
         foreach (var def in StarterCatalog)
         {
             seenPackages.Add(def.PackageName);
-            string? archivePath = localArchives.FirstOrDefault(f =>
-                Path.GetFileName(f).StartsWith(def.ArchivePrefix, StringComparison.OrdinalIgnoreCase));
-
             string targetVer = snap.IsHost030OrNewer ? def.DefaultVersion030 : def.DefaultVersion022;
+            // Prior releases can coexist in the extracted plugin cache.
+            string? archivePath = localArchives
+                .Where(f => Path.GetFileName(f).StartsWith(def.ArchivePrefix, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(f => Path.GetFileNameWithoutExtension(f)
+                    .Equals(def.ArchivePrefix + targetVer, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault();
             string? compatNote = null;
             if (!snap.IsHost030OrNewer && def.DefaultVersion022 != def.DefaultVersion030 && archivePath is not null)
                 compatNote = $"Auto-matched v{targetVer} for DSH {snap.DshHostVersion ?? "0.2.x"}";
