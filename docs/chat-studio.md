@@ -1,6 +1,6 @@
 # Chat tools in LIME Harness
 
-The **Swarm** and **ComfyUI** buttons appear above the conversation in LIME’s embedded DSH window. Standalone DSH is unchanged.
+The **New**, **Folder**, **Swarm**, and **ComfyUI** controls appear above the conversation in LIME’s embedded DSH window using native DSH theme tokens. Clicking **Swarm** or **ComfyUI** (or typing `/swarm` / `/comfyui`) starts an interactive chat kickoff right away so the AI asks what you want to swarm or create; click the attached `▾` button beside either control to open its visual drawer. Standalone DSH is unchanged.
 
 ## Edit an existing image
 

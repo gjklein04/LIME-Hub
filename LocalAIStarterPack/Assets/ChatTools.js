@@ -349,51 +349,270 @@
   const root = host.attachShadow({mode:'open'});
   root.innerHTML = `
     <style>
-      :host{font:13px/1.45 "Segoe UI",sans-serif;color:var(--lime-text,#eee);--line:var(--lime-border,#383839);--green:var(--lime-accent-bright,#4ade80)}
-      *{box-sizing:border-box} [hidden]{display:none!important}
-      .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-      nav{padding:7px 12px 7px max(12px,var(--dsh-frame-leading-clearance,12px));border-bottom:1px solid var(--line)}
-      button,select{font:inherit;color:inherit;border:1px solid var(--line);cursor:pointer;background:var(--lime-input,#232427);padding:6px 11px;border-radius:8px}
-      button:hover,button:focus-visible,button[aria-expanded=true]{color:var(--green);border-color:var(--green)}
-      nav button{background:transparent;font-weight:600;padding:4px 10px}
-      svg{vertical-align:middle;stroke:var(--green);fill:none;stroke-width:1.5;margin-right:5px}
-      aside{position:absolute;top:100%;right:6px;width:min(390px,calc(100% - 12px));max-height:calc(100dvh - 62px);overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--lime-surface,#171819);padding:15px;box-shadow:0 12px 35px #0004}
-      header{display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:600}
-      header button{padding:1px 8px}p{margin:8px 0 12px;color:var(--lime-text-muted,#aaa)}
-      .go{background:#21c568;color:#061b10;font-weight:650} .go:hover,.go:focus-visible{background:#54e891;color:#061b10}
-      .swarm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:13px 0 6px}
+      :host{
+        color-scheme:inherit;
+        font-family:var(--dsw-font-family,"Segoe UI",system-ui,-apple-system,sans-serif);
+        font-size:13px;
+        line-height:1.45;
+        color:var(--dsw-alias-label-primary,var(--lime-text,#eceef2));
+        --bg-base:var(--dsw-alias-bg-base,transparent);
+        --bg-panel:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-1,var(--lime-surface,#1b1e26)));
+        --bg-layer:var(--dsw-alias-bg-layer-2,var(--lime-input,#22252d));
+        --bg-subtle:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-1,rgba(128,128,128,.08)));
+        --bg-input:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-2,var(--lime-input,#22252d)));
+        --bg-hover:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));
+        --bg-active:var(--dsw-alias-button-ghost-active-fill,var(--dsw-alias-interactive-bg-active,rgba(128,128,128,.2)));
+        --line:var(--dsw-alias-border-l3,var(--lime-border,rgba(255,255,255,.1)));
+        --line-strong:var(--dsw-alias-border-l2,var(--dsw-alias-border-l3,var(--lime-border,rgba(255,255,255,.14))));
+        --active-line:var(--dsw-alias-button-ghost-active-border,var(--line-strong));
+        --fg:var(--dsw-alias-label-primary,var(--lime-text,#eceef2));
+        --fg-2:var(--dsw-alias-label-secondary,var(--lime-text-muted,#9aa3b2));
+        --fg-3:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-caption,var(--fg-2)));
+        --accent:var(--dsw-alias-brand-primary,var(--dsw-alias-button-primary-fill,var(--lime-accent,#22c55e)));
+        --accent-hover:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary,var(--lime-accent-bright,#4ade80)));
+        --accent-fg:var(--dsw-alias-label-primary-foreground,#fff);
+        --sel-fill:var(--dsw-alias-appearance-selected-fill,var(--bg-active));
+        --sel-line:var(--dsw-alias-appearance-selected-border,var(--accent));
+        --r-sm:var(--dsw-radius-sm,6px);
+        --r-md:var(--dsw-radius-md,8px);
+        --r-lg:var(--dsw-radius-panel,var(--dsw-radius-lg,12px));
+        --shadow:var(--dsw-elevation-panel,0 10px 30px rgba(0,0,0,.32));
+        --focus:var(--dsw-focus-ring-color,var(--accent));
+      }
+      *{box-sizing:border-box}
+      [hidden]{display:none!important}
+      .row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+      nav{
+        padding:6px 14px 6px max(14px,var(--dsh-frame-leading-clearance,14px));
+        background:var(--bg-base);
+        border-bottom:.5px solid var(--line);
+      }
+      nav button{
+        height:28px;
+        padding:0 9px;
+        border:0;
+        border-radius:var(--r-md);
+        background:var(--dsw-alias-button-tool-bar-fill,transparent);
+        color:var(--fg-2);
+        font:inherit;
+        font-size:13px;
+        font-weight:500;
+        line-height:20px;
+        display:inline-flex;
+        align-items:center;
+        gap:5px;
+        cursor:pointer;
+        transition:background-color .14s ease,color .14s ease,box-shadow .14s ease;
+      }
+      nav button:hover,nav button:focus-visible{
+        color:var(--fg);
+        background:var(--dsw-alias-button-tool-bar-hover,var(--bg-hover));
+        outline:none;
+      }
+      nav button[aria-expanded=true]{
+        color:var(--fg);
+        background:var(--bg-active);
+        box-shadow:inset 0 0 0 1px var(--active-line);
+      }
+      nav svg{
+        width:15px;
+        height:15px;
+        flex:none;
+        stroke:currentColor;
+        fill:none;
+        stroke-width:1.6;
+        stroke-linecap:round;
+        stroke-linejoin:round;
+      }
+      .split{
+        display:inline-flex;
+        align-items:center;
+        border-radius:var(--r-md);
+      }
+      .split>button:first-child{
+        border-top-right-radius:0;
+        border-bottom-right-radius:0;
+        padding-right:7px;
+      }
+      .split>.chev{
+        width:22px;
+        padding:0;
+        justify-content:center;
+        border-top-left-radius:0;
+        border-bottom-left-radius:0;
+      }
+      .split:hover>.chev:not([aria-expanded=true]){
+        box-shadow:inset 1px 0 0 var(--line);
+      }
+      .split>.chev svg{width:12px;height:12px;stroke-width:1.8}
+      aside{
+        position:absolute;
+        top:calc(100% + 6px);
+        right:10px;
+        width:min(392px,calc(100% - 20px));
+        max-height:calc(100dvh - 68px);
+        overflow:auto;
+        border:.5px solid var(--line);
+        border-radius:var(--r-lg);
+        background:var(--bg-panel);
+        backdrop-filter:var(--dsw-menu-backdrop-filter,none);
+        padding:14px;
+        box-shadow:var(--shadow);
+        color:var(--fg);
+        scrollbar-width:thin;
+        scrollbar-color:var(--dsw-alias-scrollbar-bg-l2,var(--line-strong)) transparent;
+      }
+      aside::-webkit-scrollbar{width:6px;height:6px}
+      aside::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2,var(--line-strong));border-radius:999px}
+      aside::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-scrollbar-hover-l2,var(--fg-3))}
+      aside button,aside select,aside textarea{
+        font:inherit;
+        color:var(--fg);
+        border:.5px solid var(--line-strong);
+        border-radius:var(--r-md);
+        background:var(--bg-layer);
+        transition:background-color .14s ease,border-color .14s ease,color .14s ease,box-shadow .14s ease;
+      }
+      aside button{
+        height:30px;
+        padding:0 11px;
+        font-size:12.5px;
+        font-weight:500;
+        display:inline-flex;
+        align-items:center;
+        justify-content:center;
+        gap:5px;
+        cursor:pointer;
+      }
+      aside button:hover:not(:disabled){background:var(--bg-hover);border-color:var(--line-strong)}
+      aside button:focus-visible,aside select:focus-visible,aside textarea:focus-visible{
+        outline:none;
+        border-color:var(--focus);
+        box-shadow:0 0 0 2px var(--bg-active);
+      }
+      aside select{
+        width:100%;
+        height:32px;
+        margin-top:4px;
+        padding:0 9px;
+        background:var(--bg-input);
+        cursor:pointer;
+      }
+      aside select option{background:var(--bg-panel);color:var(--fg)}
+      header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--fg)}
+      header button{
+        width:28px;
+        height:28px;
+        padding:0;
+        border:0;
+        background:transparent;
+        color:var(--fg-2);
+        font-size:17px;
+        line-height:1;
+      }
+      header button:hover{background:var(--bg-hover);color:var(--fg)}
+      p{margin:8px 0 11px;color:var(--fg-2);font-size:12.5px;line-height:1.45}
+      .go{
+        background:var(--dsw-alias-button-primary-fill,var(--accent));
+        color:var(--accent-fg);
+        border-color:transparent;
+        font-weight:500;
+      }
+      .go:hover:not(:disabled),.go:focus-visible{
+        background:var(--accent-hover);
+        color:var(--accent-fg);
+        border-color:transparent;
+      }
+      .swarm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:12px 0 5px}
       .swarm-head .label{margin:0}
-      .badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid rgba(74,222,128,.38);background:rgba(74,222,128,.12);color:var(--green);white-space:nowrap}
-      .seq-graph{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:6px 0 4px}
-      .seq-node{border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--lime-input,#222);display:flex;align-items:center;justify-content:space-between;gap:8px;transition:border-color .18s,background .18s,box-shadow .18s}
-      .seq-node.is-done{border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.09)}
-      .seq-node.is-active{border-color:var(--green);background:rgba(74,222,128,.16);box-shadow:0 0 0 1px rgba(74,222,128,.35)}
+      .badge{
+        display:inline-flex;
+        align-items:center;
+        gap:5px;
+        font-size:11px;
+        font-weight:500;
+        padding:2px 8px;
+        border-radius:999px;
+        border:.5px solid var(--line-strong);
+        background:var(--bg-layer);
+        color:var(--fg-2);
+        white-space:nowrap;
+      }
+      .badge::before{
+        content:"";
+        width:6px;
+        height:6px;
+        border-radius:999px;
+        background:var(--dsw-alias-state-success-primary,var(--accent));
+        flex:none;
+      }
+      .seq-graph{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:5px 0 4px}
+      .seq-node{
+        border:.5px solid var(--line);
+        border-radius:var(--r-md);
+        padding:7px 10px;
+        background:var(--bg-layer);
+        display:flex;
+        align-items:center;
+        justify-content:space-between;
+        gap:8px;
+        transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease;
+      }
+      .seq-node.is-done{border-color:var(--sel-line);background:var(--sel-fill)}
+      .seq-node.is-active{border-color:var(--accent);background:var(--sel-fill);box-shadow:0 0 0 1px var(--accent)}
       .seq-left{display:flex;align-items:center;gap:9px;min-width:0}
-      .step-num{width:20px;height:20px;flex:none;border-radius:999px;border:1px solid var(--line);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--lime-text-muted,#aaa)}
-      .seq-node.is-done .step-num,.seq-node.is-active .step-num{border-color:var(--green);color:#061b10;background:var(--green)}
-      .seq-title{font-weight:600;line-height:1.25}
-      .seq-state{font-size:10.5px;font-weight:650;letter-spacing:.4px;text-transform:uppercase;color:var(--lime-text-muted,#888);flex:none}
-      .seq-node.is-done .seq-state,.seq-node.is-active .seq-state{color:var(--green)}
-      .seq-arrow{display:flex;justify-content:center;height:16px;align-items:center}
-      .seq-arrow svg{margin:0;stroke:var(--line);stroke-width:1.7}
-      .seq-arrow.is-done svg{stroke:var(--green)}
-      small{display:block;font-size:11px;font-weight:400;color:var(--lime-text-muted,#999)}
-      .label{color:var(--green);font-size:11px;letter-spacing:1px;font-weight:650;text-transform:uppercase;margin:13px 0 5px}
-      select{width:100%;margin-top:4px} .info{border-top:1px solid var(--line);margin-top:14px;padding-top:10px;overflow-wrap:anywhere}
-      #notice{color:var(--green);font-size:12px;margin-top:8px}
-      #copy{width:100%;height:115px;background:var(--lime-input);color:inherit}
-      #members{display:grid;gap:4px;margin-top:6px}
-      #mediaPrompt{margin:9px 0;width:100%;font:inherit;background:var(--lime-input);color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
-      #source{max-width:100%;max-height:134px;border-radius:7px;display:block;margin:7px auto}
-      #files,#job{overflow-wrap:anywhere;margin:6px 0}
-      #strength{vertical-align:middle;accent-color:var(--green)}
+      .step-num{
+        width:20px;
+        height:20px;
+        flex:none;
+        border-radius:999px;
+        border:.5px solid var(--line-strong);
+        background:var(--bg-subtle);
+        display:grid;
+        place-items:center;
+        font-size:11px;
+        font-weight:600;
+        color:var(--fg-2);
+      }
+      .seq-node.is-done .step-num,.seq-node.is-active .step-num{
+        border-color:transparent;
+        color:var(--accent-fg);
+        background:var(--accent);
+      }
+      .seq-title{font-size:12.5px;font-weight:500;line-height:1.25;color:var(--fg)}
+      .seq-state{font-size:10.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--fg-3);flex:none}
+      .seq-node.is-done .seq-state,.seq-node.is-active .seq-state{color:var(--accent)}
+      .seq-arrow{display:flex;justify-content:center;height:15px;align-items:center}
+      .seq-arrow svg{width:14px;height:14px;margin:0;stroke:var(--fg-3);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+      .seq-arrow.is-done svg{stroke:var(--accent)}
+      small{display:block;font-size:11.5px;font-weight:400;color:var(--fg-2)}
+      .label{color:var(--fg-3);font-size:11.5px;letter-spacing:.02em;font-weight:500;margin:12px 0 4px}
+      .info{border-top:.5px solid var(--line);margin-top:12px;padding-top:10px;overflow-wrap:anywhere}
+      #activity,#queue{font-size:12.5px;color:var(--fg-2)}
+      #notice{color:var(--accent);font-size:12px;margin-top:8px}
+      #copy{width:100%;height:110px;margin-top:6px;padding:8px;background:var(--bg-input);color:var(--fg);resize:vertical}
+      #members{display:grid;gap:4px;margin-top:6px;font-size:12px;color:var(--fg-2)}
+      #details{margin-top:8px}
+      #mediaPrompt{margin:9px 0;width:100%;background:var(--bg-input);color:var(--fg);padding:8px;resize:vertical}
+      #source{max-width:100%;max-height:134px;border-radius:var(--r-sm);display:block;margin:7px auto}
+      #files,#job{overflow-wrap:anywhere;margin:6px 0;font-size:12px;color:var(--fg-2)}
+      #amount{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--fg-2);margin:6px 0}
+      #strength{vertical-align:middle;accent-color:var(--accent)}
+      #recent{display:grid;gap:6px;font-size:12px;color:var(--fg-2)}
+      .actions-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
       button:disabled{opacity:.5;cursor:wait}
     </style>
     <nav class="row" aria-label="LIME tools">
-      <button id="session" title="New session" aria-label="New session in DSH">＋ New</button>
-      <button id="folder" title="Add project folder" aria-label="Add project folder">Folder</button>
-      <button id="swarm" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 18 18"><circle cx="9" cy="4" r="2.5"/><circle cx="4" cy="14" r="2.5"/><circle cx="14" cy="14" r="2.5"/><path d="M8 6L5 12M10 6L13 12M6.5 14H11.5"/></svg>Swarm</button>
-      <button id="comfy" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 18 18"><rect x="1" y="2" width="16" height="14" rx="3"/><circle cx="6" cy="6.5" r="1.5"/><path d="M2 14l4-4 3 3 4-5 4 5"/></svg>ComfyUI</button>
+      <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
+      <button id="folder" title="Add project folder" aria-label="Add project folder"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 4.3A1.3 1.3 0 0 1 3.5 3h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.9a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/></svg>Folder</button>
+      <span class="split">
+        <button id="swarm" title="Start Sequential Swarm in chat (or type /swarm)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.2" r="1.7"/><circle cx="8" cy="8" r="1.7"/><circle cx="8" cy="12.8" r="1.7"/><path d="M8 4.9v1.4M8 9.7v1.4"/></svg>Swarm</button>
+        <button id="swarmMenu" class="chev" aria-expanded="false" aria-label="Swarm pipeline and presets" title="Swarm pipeline &amp; presets"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
+      </span>
+      <span class="split">
+        <button id="comfy" title="Start ComfyUI Local Studio in chat (or type /comfyui)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
+        <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
+      </span>
     </nav>
     <aside hidden aria-label="Chat tools">
       <header><span id="title"></span><button id="close" aria-label="Close">×</button></header>
@@ -410,7 +629,10 @@
         <div class="label">Execution pipeline</div>
         <div class="seq-graph" id="swarmGraph" aria-live="polite"></div>
         <p>Runs one role at a time on your local model — Coordinator plans, hands off sequentially to each specialist, then verifies and synthesizes with zero parallel GPU contention.</p>
-        <button class="go" id="plan">Add plan to chat</button>
+        <div class="actions-row">
+          <button class="go" id="plan">Add plan to chat</button>
+          <button id="swarmKick">Ask in chat</button>
+        </div>
         <div class="info"><div class="label">Swarm &amp; DSH activity</div><div id="activity"></div><div id="members"></div>
           <button id="details" hidden>Show turn details</button>
         </div>
@@ -442,12 +664,12 @@
           <option value="81">81 frames · ~5 seconds</option>
         </select>
         <textarea rows="2" id="mediaPrompt" aria-label="Media prompt" maxlength="4000"></textarea>
-        <div class="row"><button class="go" id="run">Run workflow</button>
+        <div class="actions-row"><button class="go" id="run">Run workflow</button>
         <button id="setup">Check & install</button>
         <button id="editor">Full editor ↗</button></div>
         <div id="job" role="status"></div>
         <div class="info">
-          <label for="action">Ask the ComfyUI bridge</label>
+          <label class="label" for="action" style="display:block;margin-top:0">Ask the ComfyUI bridge</label>
           <select id="action"></select>
           <p id="hint"></p>
           <button id="prepare">Add to chat</button>
@@ -660,11 +882,16 @@
     get('title').textContent = next === 'swarm' ? 'LIME Swarm' : 'ComfyUI';
     get('agents').hidden = next !== 'swarm';
     get('studio').hidden = next !== 'comfy';
-    for(const id of ['swarm','comfy']) get(id).setAttribute('aria-expanded', String(next===id));
+    get('swarmMenu').setAttribute('aria-expanded', String(next==='swarm'));
+    get('comfyMenu').setAttribute('aria-expanded', String(next==='comfy'));
     if(next){ update(); timer = setInterval(update,next==='swarm'?1500:5000); }
   }
-  for(const id of ['swarm','comfy']) get(id).onclick = () => show(mode===id?'':id);
+  get('swarmMenu').onclick = () => show(mode==='swarm'?'':'swarm');
+  get('comfyMenu').onclick = () => show(mode==='comfy'?'':'comfy');
+  get('swarm').oncontextmenu = e => { e.preventDefault(); show(mode==='swarm'?'':'swarm'); };
+  get('comfy').oncontextmenu = e => { e.preventDefault(); show(mode==='comfy'?'':'comfy'); };
   get('close').onclick = () => show('');
+  document.addEventListener('pointerdown', e => { if(mode && !e.composedPath().includes(host)) show(''); }, true);
   document.addEventListener('keydown', e => { if(mode && e.key==='Escape') show(''); });
   get('details').onclick = () => {
     show('');
@@ -744,37 +971,96 @@
       }
     }
   });
-  function insert(prefix){
-    const scope = host.parentElement?.querySelector('[class*="_composerStack"]') || host.parentElement;
-    const input = [...(scope?.querySelectorAll('[contenteditable="true"],textarea') || [])]
-      .find(el => el.getClientRects().length && !el.disabled && !el.readOnly);
+  const SWARM_KICKOFF_PROMPT = 'Start a LIME Sequential Swarm (strictly ONE role at a time on this local GPU — never spawn parallel subagents). Act as Coordinator, keep the roles sequential (Coordinator → Planner → Builder → Reviewer → Coordinator Synthesis), and FIRST briefly ask me what task I want to swarm (and whether I want Full Build, Plan & Review only, or Debug & Fix). Wait for my reply before starting any edits or tool calls.';
+  const COMFY_KICKOFF_PROMPT = 'Start a LIME ComfyUI Local Studio session. Briefly ask me what I want to create or edit — e.g.: (1) 3D Model Generation (Text-to-3D / Image-to-3D via TRELLIS.2 or Hunyuan3D + optional Blender polish/STL export), (2) Image Generation (Text-to-Image via FLUX), (3) Image Editing / 2× Upscale, or (4) Video / Animation (Wan 2.1 / Slideshow). Wait for my reply before running any workflow.';
+  const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the request below. Do not substitute cloud services. Report the actual result and output paths. Request:';
+  function findComposerInput(){
+    const scope = host.parentElement?.querySelector('[data-composer-card],[class*="_composerStack"]') || host.parentElement;
+    return [...(scope?.querySelectorAll('[contenteditable="true"],textarea') || [])]
+      .find(el => el.getClientRects().length && !el.disabled && !el.readOnly) || null;
+  }
+  function readComposer(input){
+    return (input.value ?? input.innerText ?? '').replace(/\u200B/g, '');
+  }
+  function insert(prefix, { fallbackDrawer = '' } = {}){
+    const input = findComposerInput();
     if(input){
-      const read = () => input.value ?? input.innerText;
-      if(read().includes(prefix)){ show(''); input.focus(); return; }
+      const existing = readComposer(input);
+      if(existing.includes(prefix)){ show(''); input.focus(); return input; }
       input.focus();
-      if(input instanceof HTMLTextAreaElement) input.setSelectionRange(0,0);
-      else {
+      const textToInsert = existing.trim() ? prefix + ' ' : prefix;
+      if(input instanceof HTMLTextAreaElement){
+        input.setSelectionRange(0,0);
+        document.execCommand('insertText',false,textToInsert);
+        if(!readComposer(input).includes(prefix)){
+          const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;
+          setter?.call(input, textToInsert + existing);
+          input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:textToInsert}));
+        }
+      } else {
         const range = document.createRange();
         range.selectNodeContents(input);
         range.collapse(true);
         const sel = window.getSelection();
         sel.removeAllRanges(); sel.addRange(range);
+        // Use the editor's normal input event/undo path, never replace its DOM.
+        document.execCommand('insertText',false,textToInsert);
       }
-      // Use the editor's normal input event/undo path, never replace its DOM.
-      document.execCommand('insertText',false,prefix+' ');
-      if(read().includes(prefix)){
+      if(readComposer(input).includes(prefix)){
         show('');
         input.focus();
         if(input instanceof HTMLTextAreaElement) input.setSelectionRange(input.value.length,input.value.length);
         else window.getSelection()?.collapse(input,input.childNodes.length);
-        return;
+        return input;
       }
     }
+    if(fallbackDrawer) show(fallbackDrawer);
     get('notice').textContent = 'Copy these instructions into your chat draft.';
     get('copy').hidden = false;
     get('copy').value = prefix;
     get('copy').select();
+    return null;
   }
+  let submittingPrompt = false;
+  function submitChatPrompt(prefix, { fallbackDrawer = '' } = {}){
+    if(submittingPrompt) return;
+    const input = insert(prefix, { fallbackDrawer });
+    if(!input) return;
+    submittingPrompt = true;
+    const release = () => { submittingPrompt = false; };
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        try {
+          if(!input.isConnected) return;
+          const card = input.closest('[data-composer-card]') || host.parentElement;
+          if(!card) return;
+          // If DSH is currently streaming a turn (Stop rect visible), leave prompt safely focused in draft.
+          if(card.querySelector('button[class*="_primary"] rect')) return;
+          const primaries = [...card.querySelectorAll('button[class*="_primary"]')].filter(b => b.getClientRects().length);
+          const sendBtn = primaries.at(-1)
+            || card.querySelector('button[type="submit"]:not(:disabled)');
+          if(sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-busy') !== 'true' && !sendBtn.hasAttribute('data-sending') && !sendBtn.querySelector('rect')){
+            sendBtn.click();
+          }
+        } finally {
+          window.setTimeout(release, 250);
+        }
+      }, 45);
+    });
+  }
+  function triggerSwarm(){
+    const input = findComposerInput();
+    const hasDraft = !!input && readComposer(input).trim().length > 0;
+    submitChatPrompt(hasDraft ? currentSwarmPreset().prompt : SWARM_KICKOFF_PROMPT, { fallbackDrawer: 'swarm' });
+  }
+  function triggerComfy(){
+    const input = findComposerInput();
+    const hasDraft = !!input && readComposer(input).trim().length > 0;
+    submitChatPrompt(hasDraft ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' });
+  }
+  get('swarm').onclick = triggerSwarm;
+  get('comfy').onclick = triggerComfy;
+  get('swarmKick').onclick = () => submitChatPrompt(SWARM_KICKOFF_PROMPT, { fallbackDrawer: 'swarm' });
   get('plan').onclick = () => insert(currentSwarmPreset().prompt);
   get('prepare').onclick = () => {
     const [label,tool] = selected();
@@ -783,7 +1069,6 @@
   // Resolve only whole commands in the chat editor. Native DSH slash commands,
   // code blocks, IME composition and Shift+Enter remain under DSH control.
   const commands = {swarm:'swarm',comfyui:'comfy'};
-  for (const [name,id] of Object.entries(commands)) get(id).title = 'Type /'+name+' and press Enter';
   window.addEventListener('keydown', event => {
     if(event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey ||
         event.metaKey || event.isComposing || event.defaultPrevented || !host.isConnected) return;
@@ -797,6 +1082,7 @@
     const id = commands[match[1].toLowerCase()];
     const trimEndLen = match[0].trimEnd().length;
     const length = trimEndLen + (match[0].length > trimEndLen && /[ \t]/.test(text[trimEndLen] || '') ? 1 : 0);
+    const hasTask = text.slice(length).trim().length > 0;
     if(editor instanceof HTMLTextAreaElement){
       editor.setSelectionRange(0,length);
       document.execCommand('delete',false);
@@ -805,24 +1091,35 @@
         setter?.call(editor,text.slice(length));
         editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));
       }
-    } else {
-      const walker = document.createTreeWalker(editor,NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      let node = walker.nextNode(), remaining = length;
-      if(node){
-        range.setStart(node,0);
-        while(node && remaining > node.length){ remaining -= node.length; node = walker.nextNode(); }
-        if(node){
-          range.setEnd(node,remaining);
+      } else {
+        const range = document.createRange();
+        if(!hasTask){
+          range.selectNodeContents(editor);
           const sel = window.getSelection();
           sel.removeAllRanges(); sel.addRange(range);
           document.execCommand('delete',false);
+        } else {
+          const walker = document.createTreeWalker(editor,NodeFilter.SHOW_TEXT);
+          let node = walker.nextNode(), remaining = length;
+          if(node){
+            range.setStart(node,0);
+            while(node && remaining > node.length){ remaining -= node.length; node = walker.nextNode(); }
+            if(node){
+              range.setEnd(node,remaining);
+              const sel = window.getSelection();
+              sel.removeAllRanges(); sel.addRange(range);
+              document.execCommand('delete',false);
+            }
+          }
         }
       }
-    }
-    show(id);
-    if(id==='swarm' && text.slice(length).trim() && !(editor.value ?? editor.innerText).trimStart().toLowerCase().startsWith('/swarm'))
-      get('plan').click();
+      window.requestAnimationFrame(() => {
+        if(id === 'swarm'){
+          submitChatPrompt(hasTask ? currentSwarmPreset().prompt : SWARM_KICKOFF_PROMPT, { fallbackDrawer: 'swarm' });
+        } else {
+          submitChatPrompt(hasTask ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' });
+        }
+      });
   },true);
   function mount(){
     const center = document.querySelector('#root [class$="_centerCol"]');

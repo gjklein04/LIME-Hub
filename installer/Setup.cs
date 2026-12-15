@@ -31,6 +31,19 @@ internal sealed class Setup : Form
     const string App = "LIME Harness.exe";
     const string Api = "https://api.github.com/repos/" + Repository + "/releases/latest";
     const string UserAgent = "LimeHarnessSetup/4.2.1";
+    const int MaxDownloadRetries = 8;
+    const int MaxApiRetries = 3;
+    const int MaxRedirects = 10;
+
+    internal static int HeaderTimeoutMs = 45000;
+    internal static int ReadIdleTimeoutMs = 45000;
+    internal static int[] RetryDelaysMs = { 1500, 3000, 5000, 8000, 12000, 15000, 20000, 25000 };
+
+    static readonly Color BgDark = Color.FromArgb(22, 24, 29);
+    static readonly Color TextPrimary = Color.FromArgb(232, 236, 242);
+    static readonly Color TextSecondary = Color.FromArgb(184, 194, 208);
+    static readonly Color TextMuted = Color.FromArgb(138, 148, 164);
+    static readonly Color AccentGreen = Color.FromArgb(40, 211, 111);
 
     readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LimeHarness");
     readonly Button install = new Button
@@ -41,7 +54,7 @@ internal sealed class Setup : Form
         Left = 352,
         Top = 258,
         FlatStyle = FlatStyle.Flat,
-        BackColor = Color.FromArgb(40, 211, 111),
+        BackColor = AccentGreen,
         ForeColor = Color.Black,
         Cursor = Cursors.Hand
     };
@@ -52,20 +65,47 @@ internal sealed class Setup : Form
         Top = 260,
         Width = 260,
         Height = 35,
-        Checked = true
+        Checked = true,
+        BackColor = BgDark,
+        ForeColor = TextPrimary,
+        FlatStyle = FlatStyle.Standard,
+        UseCompatibleTextRendering = true
     };
     readonly ProgressBar progress = new ProgressBar { Left = 28, Top = 223, Width = 460, Height = 8, Minimum = 0, Maximum = 100 };
-    readonly Label status = new Label { Left = 26, Top = 152, Width = 466, Height = 65, AutoEllipsis = true };
+    readonly Label status = new Label
+    {
+        Left = 26,
+        Top = 152,
+        Width = 466,
+        Height = 65,
+        AutoEllipsis = true,
+        BackColor = BgDark,
+        ForeColor = TextSecondary
+    };
 
     CancellationTokenSource active;
     string installed;
+
+    internal static void ConfigureNetwork()
+    {
+        try
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
+        }
+        catch
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        }
+        ServicePointManager.Expect100Continue = false;
+        ServicePointManager.DefaultConnectionLimit = 8;
+    }
 
     [STAThread]
     static void Main()
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        ConfigureNetwork();
         Application.Run(new Setup());
     }
 
@@ -77,17 +117,41 @@ internal sealed class Setup : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(22, 24, 29);
-        ForeColor = Color.White;
+        BackColor = BgDark;
+        ForeColor = TextPrimary;
         ClientSize = new Size(516, 324);
 
         install.FlatAppearance.BorderSize = 0;
+        desktop.Paint += delegate(object sender, PaintEventArgs e)
+        {
+            if (desktop.Enabled)
+                return;
+            using (var bg = new SolidBrush(BgDark))
+                e.Graphics.FillRectangle(bg, desktop.ClientRectangle);
+
+            var state = desktop.Checked
+                ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedDisabled
+                : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedDisabled;
+            Size glyph = CheckBoxRenderer.GetGlyphSize(e.Graphics, state);
+            int glyphY = Math.Max(0, (desktop.Height - glyph.Height) / 2);
+            CheckBoxRenderer.DrawCheckBox(e.Graphics, new Point(0, glyphY), state);
+
+            var textRect = new Rectangle(glyph.Width + 5, 0, Math.Max(0, desktop.Width - glyph.Width - 5), desktop.Height);
+            TextRenderer.DrawText(
+                e.Graphics,
+                desktop.Text,
+                desktop.Font,
+                textRect,
+                TextMuted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        };
 
         Controls.Add(new Label
         {
             Text = "LIME Harness",
             Font = new Font("Segoe UI", 22, FontStyle.Bold),
-            ForeColor = install.BackColor,
+            BackColor = BgDark,
+            ForeColor = AccentGreen,
             Left = 24,
             Top = 21,
             AutoSize = true
@@ -95,6 +159,8 @@ internal sealed class Setup : Form
         Controls.Add(new Label
         {
             Text = "Downloads and verifies the latest Windows x64 release from GitHub for this user.\nIncludes .NET, Strata, and DeepSeek Harness when the Unified package is published. Choose models and optional ComfyUI tools after installation.",
+            BackColor = BgDark,
+            ForeColor = TextPrimary,
             Left = 26,
             Top = 74,
             Width = 465,
@@ -393,7 +459,151 @@ internal sealed class Setup : Form
             + Uri.EscapeDataString(assetName);
     }
 
-    static async Task DownloadFileVerified(
+    static bool IsRedirect(HttpStatusCode status)
+    {
+        int code = (int)status;
+        return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+    }
+
+    static bool IsTransientStatusCode(HttpStatusCode status)
+    {
+        int code = (int)status;
+        return code == 408 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504;
+    }
+
+    static bool IsDiskFull(IOException ex)
+    {
+        int hr = ex.HResult & 0xFFFF;
+        return hr == 0x27 || hr == 0x70;
+    }
+
+    static bool IsTransientError(Exception ex, CancellationToken ct)
+    {
+        if (ex == null || ct.IsCancellationRequested)
+            return false;
+
+        var io = ex as IOException;
+        if (io != null)
+            return !IsDiskFull(io);
+
+        if (ex is HttpRequestException || ex is WebException || ex is TaskCanceledException || ex is OperationCanceledException || ex is ObjectDisposedException)
+            return true;
+
+        var agg = ex as AggregateException;
+        if (agg != null)
+            return agg.Flatten().InnerExceptions.Any(inner => IsTransientError(inner, ct));
+
+        return ex.InnerException != null && IsTransientError(ex.InnerException, ct);
+    }
+
+    static void DeleteQuietly(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch { }
+    }
+
+    static async Task<HttpResponseMessage> SendRangeRequestAsync(HttpClient http, string url, long rangeStart, CancellationToken ct)
+    {
+        Uri currentUri = new Uri(url, UriKind.Absolute);
+        for (int redirect = 0; redirect <= MaxRedirects; redirect++)
+        {
+            using (var request = new HttpRequestMessage(HttpMethod.Get, currentUri))
+            {
+                request.Headers.UserAgent.ParseAdd(UserAgent);
+                if (rangeStart > 0)
+                    request.Headers.Range = new RangeHeaderValue(rangeStart, null);
+
+                using (var headerCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    headerCts.CancelAfter(HeaderTimeoutMs);
+                    var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerCts.Token);
+                    if (IsRedirect(response.StatusCode) && response.Headers.Location != null)
+                    {
+                        Uri nextUri = response.Headers.Location.IsAbsoluteUri
+                            ? response.Headers.Location
+                            : new Uri(currentUri, response.Headers.Location);
+                        response.Dispose();
+
+                        if (string.Equals(currentUri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(nextUri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidDataException("Refused insecure redirect from HTTPS to " + nextUri.Scheme + ".");
+                        }
+
+                        currentUri = nextUri;
+                        continue;
+                    }
+                    return response;
+                }
+            }
+        }
+        throw new IOException("Too many HTTP redirects while downloading release.");
+    }
+
+    internal static async Task<Release> FetchLatestRelease(HttpClient http, string apiUrl, IProgress<Tuple<int, string>> ui, CancellationToken ct)
+    {
+        int attempt = 0;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            Exception transientError = null;
+            try
+            {
+                using (var apiRequest = new HttpRequestMessage(HttpMethod.Get, apiUrl))
+                {
+                    apiRequest.Headers.UserAgent.ParseAdd(UserAgent);
+                    apiRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+                    apiRequest.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+
+                    using (var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                    {
+                        reqCts.CancelAfter(HeaderTimeoutMs);
+                        using (var response = await http.SendAsync(apiRequest, HttpCompletionOption.ResponseHeadersRead, reqCts.Token))
+                        {
+                            if (IsTransientStatusCode(response.StatusCode))
+                                throw new IOException("GitHub API returned HTTP " + (int)response.StatusCode + " (" + response.ReasonPhrase + ").");
+
+                            if (!response.IsSuccessStatusCode)
+                                throw new InvalidOperationException("GitHub API returned HTTP " + (int)response.StatusCode + " (" + response.ReasonPhrase + ").");
+
+                            using (reqCts.Token.Register(() => { try { response.Dispose(); } catch { } }))
+                            {
+                                var json = await response.Content.ReadAsStringAsync();
+                                var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                                return serializer.Deserialize<Release>(json);
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested)
+                    ct.ThrowIfCancellationRequested();
+
+                if (!IsTransientError(ex, ct) || attempt >= MaxApiRetries)
+                    throw;
+
+                transientError = ex;
+            }
+
+            if (transientError != null)
+            {
+                attempt++;
+                if (ui != null)
+                    ui.Report(Tuple.Create(0, "Connection interrupted — retrying GitHub release lookup (" + attempt + "/" + MaxApiRetries + ")..."));
+
+                int delayMs = RetryDelaysMs[Math.Min(attempt - 1, RetryDelaysMs.Length - 1)];
+                await Task.Delay(delayMs, ct);
+            }
+        }
+    }
+
+    internal static async Task DownloadFileVerified(
         HttpClient http,
         string url,
         string destinationPath,
@@ -406,52 +616,171 @@ internal sealed class Setup : Form
         IProgress<Tuple<int, string>> ui,
         CancellationToken ct)
     {
-        using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+        int attempt = 0;
+        while (true)
         {
-            request.Headers.UserAgent.ParseAdd(UserAgent);
-            using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct))
-            {
-                response.EnsureSuccessStatusCode();
-                using (var src = await response.Content.ReadAsStreamAsync())
-                using (var dst = File.Create(destinationPath))
-                using (ct.Register(() => { try { src.Dispose(); } catch { } }))
-                {
-                    byte[] buffer = new byte[131072];
-                    long fileTotal = 0;
-                    int count;
-                    int lastPct = -1;
-                    try
-                    {
-                        while ((count = await src.ReadAsync(buffer, 0, buffer.Length, ct)) > 0)
-                        {
-                            fileTotal += count;
-                            if (fileTotal > expectedSize)
-                                throw new IOException("Downloaded file exceeded the expected release size.");
-                            await dst.WriteAsync(buffer, 0, count, ct);
+            ct.ThrowIfCancellationRequested();
 
-                            long aggregate = completedBeforeThisFile + fileTotal;
-                            int pct = totalPlanSize > 0
-                                ? (int)(aggregate * maxDownloadPercent / totalPlanSize)
-                                : 0;
-                            if (pct != lastPct)
-                            {
-                                lastPct = pct;
-                                ui.Report(Tuple.Create(
-                                    pct,
-                                    label + "\n" + FormatMegabytes(aggregate) + " / " + FormatMegabytes(totalPlanSize)));
-                            }
+            long existing = File.Exists(destinationPath) ? new FileInfo(destinationPath).Length : 0;
+            if (expectedSize > 0 && existing > expectedSize)
+            {
+                DeleteQuietly(destinationPath);
+                existing = 0;
+            }
+            if (expectedSize > 0 && existing == expectedSize)
+                break;
+
+            bool completed = false;
+            Exception transientError = null;
+            try
+            {
+                using (var response = await SendRangeRequestAsync(http, url, existing, ct))
+                {
+                    if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                    {
+                        var contentRange = response.Content.Headers.ContentRange;
+                        if ((expectedSize > 0 && existing == expectedSize)
+                            || (contentRange != null && contentRange.Length.HasValue && existing == contentRange.Length.Value))
+                        {
+                            completed = true;
+                        }
+                        else
+                        {
+                            DeleteQuietly(destinationPath);
+                            throw new IOException("Server rejected byte range (HTTP 416); restarting download.");
                         }
                     }
-                    catch (Exception)
+                    else if (response.StatusCode == HttpStatusCode.PartialContent || response.StatusCode == HttpStatusCode.OK)
                     {
-                        if (ct.IsCancellationRequested)
-                            ct.ThrowIfCancellationRequested();
-                        throw;
-                    }
+                        bool isPartial = response.StatusCode == HttpStatusCode.PartialContent;
+                        if (isPartial && existing > 0)
+                        {
+                            var contentRange = response.Content.Headers.ContentRange;
+                            if (contentRange != null && contentRange.From.HasValue && contentRange.From.Value != existing)
+                            {
+                                DeleteQuietly(destinationPath);
+                                throw new IOException("Server returned unexpected byte range offset; restarting download.");
+                            }
+                        }
 
-                    if (fileTotal != expectedSize)
-                        throw new IOException("Incomplete download. Check your connection and retry.");
+                        FileMode fileMode = (isPartial && existing > 0) ? FileMode.Append : FileMode.Create;
+                        long received = (isPartial && existing > 0) ? existing : 0;
+                        long expectedResponseBytes = response.Content.Headers.ContentLength.HasValue
+                            ? response.Content.Headers.ContentLength.Value
+                            : -1;
+                        long bytesThisResponse = 0;
+
+                        using (var src = await response.Content.ReadAsStreamAsync())
+                        using (var dst = new FileStream(destinationPath, fileMode, FileAccess.Write, FileShare.None, 131072, true))
+                        {
+                            int chunkTimedOut = 0;
+                            using (var idleTimer = new System.Threading.Timer(_ =>
+                            {
+                                Interlocked.Exchange(ref chunkTimedOut, 1);
+                                try { src.Dispose(); } catch { }
+                            }, null, Timeout.Infinite, Timeout.Infinite))
+                            using (ct.Register(() => { try { src.Dispose(); } catch { } }))
+                            {
+                                byte[] buffer = new byte[131072];
+                                int lastPct = -1;
+                                try
+                                {
+                                    while (true)
+                                    {
+                                        idleTimer.Change(ReadIdleTimeoutMs, Timeout.Infinite);
+                                        int count = await src.ReadAsync(buffer, 0, buffer.Length, ct);
+                                        idleTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                                        if (count <= 0)
+                                            break;
+
+                                        bytesThisResponse += count;
+                                        received += count;
+                                        if (expectedSize > 0 && received > expectedSize)
+                                            throw new InvalidDataException("Downloaded file exceeded the expected release size.");
+
+                                        await dst.WriteAsync(buffer, 0, count, ct);
+
+                                        long aggregate = completedBeforeThisFile + received;
+                                        int pct = totalPlanSize > 0
+                                            ? Math.Max(0, Math.Min(maxDownloadPercent, (int)(aggregate * maxDownloadPercent / totalPlanSize)))
+                                            : 0;
+                                        if (pct != lastPct && ui != null)
+                                        {
+                                            lastPct = pct;
+                                            ui.Report(Tuple.Create(
+                                                pct,
+                                                label + "\n" + FormatMegabytes(aggregate) + " / " + FormatMegabytes(totalPlanSize)));
+                                        }
+                                    }
+
+                                    await dst.FlushAsync(ct);
+                                }
+                                catch (Exception)
+                                {
+                                    idleTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                                    if (ct.IsCancellationRequested)
+                                        ct.ThrowIfCancellationRequested();
+                                    if (Interlocked.CompareExchange(ref chunkTimedOut, 0, 0) == 1)
+                                        throw new IOException("Connection stalled waiting for data.");
+                                    throw;
+                                }
+                            }
+                        }
+
+                        if (expectedSize > 0 && received < expectedSize)
+                        {
+                            throw new IOException(
+                                "Connection closed prematurely at " + FormatMegabytes(received)
+                                + " of " + FormatMegabytes(expectedSize) + ".");
+                        }
+                        if (expectedSize <= 0 && expectedResponseBytes >= 0 && bytesThisResponse < expectedResponseBytes)
+                        {
+                            throw new IOException("Connection closed before the full response body was received.");
+                        }
+
+                        completed = true;
+                    }
+                    else if (IsTransientStatusCode(response.StatusCode))
+                    {
+                        throw new IOException("Server returned HTTP " + (int)response.StatusCode + " (" + response.ReasonPhrase + ").");
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException("Download failed with HTTP " + (int)response.StatusCode + " (" + response.ReasonPhrase + ").");
+                    }
                 }
+
+                if (completed)
+                    break;
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested)
+                    ct.ThrowIfCancellationRequested();
+
+                if (!IsTransientError(ex, ct) || attempt >= MaxDownloadRetries)
+                    throw;
+
+                transientError = ex;
+            }
+
+            if (transientError != null)
+            {
+                attempt++;
+                long resumeBytes = File.Exists(destinationPath) ? new FileInfo(destinationPath).Length : 0;
+                long aggregate = completedBeforeThisFile + resumeBytes;
+                int pct = totalPlanSize > 0
+                    ? Math.Max(0, Math.Min(maxDownloadPercent, (int)(aggregate * maxDownloadPercent / totalPlanSize)))
+                    : 0;
+                if (ui != null)
+                {
+                    ui.Report(Tuple.Create(
+                        pct,
+                        "Connection interrupted — resuming from " + FormatMegabytes(aggregate) + " (retry " + attempt + "/" + MaxDownloadRetries + ")..."));
+                }
+
+                int delayMs = RetryDelaysMs[Math.Min(attempt - 1, RetryDelaysMs.Length - 1)];
+                await Task.Delay(delayMs, ct);
             }
         }
 
@@ -466,27 +795,21 @@ internal sealed class Setup : Form
 
     internal static async Task<string> DownloadAndInstall(string root, IProgress<Tuple<int, string>> ui, CancellationToken ct)
     {
+        ConfigureNetwork();
         Directory.CreateDirectory(root);
-        using (var handler = new HttpClientHandler
+        using (var apiHandler = new HttpClientHandler
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         })
-        using (var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(45) })
+        using (var apiHttp = new HttpClient(apiHandler) { Timeout = Timeout.InfiniteTimeSpan })
+        using (var downloadHandler = new HttpClientHandler
         {
-            Release release;
-            using (var apiRequest = new HttpRequestMessage(HttpMethod.Get, Api))
-            {
-                apiRequest.Headers.UserAgent.ParseAdd(UserAgent);
-                apiRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-                apiRequest.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
-                using (var response = await http.SendAsync(apiRequest, ct))
-                {
-                    response.EnsureSuccessStatusCode();
-                    var json = await response.Content.ReadAsStringAsync();
-                    var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                    release = serializer.Deserialize<Release>(json);
-                }
-            }
+            AutomaticDecompression = DecompressionMethods.None,
+            AllowAutoRedirect = false
+        })
+        using (var http = new HttpClient(downloadHandler) { Timeout = Timeout.InfiniteTimeSpan })
+        {
+            Release release = await FetchLatestRelease(apiHttp, Api, ui, ct);
 
             var plan = SelectPlan(release);
             var folder = Path.Combine(root, plan.Tag);
