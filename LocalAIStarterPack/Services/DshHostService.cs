@@ -57,7 +57,7 @@ public sealed class DshHostService : IDisposable
         @"(?m)^([ \t]+)config:[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    private static readonly object PatchFileLock = new();
+    internal static readonly object PatchFileLock = new();
 
     private static readonly JsonSerializerOptions PrettyJson = new()
     {

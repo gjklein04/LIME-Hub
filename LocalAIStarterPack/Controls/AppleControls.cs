@@ -1463,7 +1463,7 @@ public sealed class AppleOptionPill : Control
     {
         var match = _options.FirstOrDefault(o => o.Value.Equals(_selectedValue, StringComparison.OrdinalIgnoreCase));
         string valText = string.IsNullOrEmpty(match.Display) ? _selectedValue : match.Display;
-        return string.IsNullOrEmpty(_labelPrefix) ? $"{valText} ▾" : $"{_labelPrefix}: {valText} ▾";
+        return string.IsNullOrEmpty(_labelPrefix) ? valText : $"{_labelPrefix}: {valText}";
     }
 
     private void AutoResizeWidth()
@@ -1490,6 +1490,17 @@ public sealed class AppleOptionPill : Control
                 ShowPopupMenu();
         }
         base.OnMouseUp(e);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (Enabled && _options.Length > 0 && e.KeyCode is Keys.Enter or Keys.Space or Keys.Down)
+        {
+            e.SuppressKeyPress = true;
+            ShowPopupMenu();
+            return;
+        }
+        base.OnKeyDown(e);
     }
 
     private void ShowPopupMenu()
@@ -1533,7 +1544,7 @@ public sealed class AppleOptionPill : Control
         bool isOpen = ApplePopupHelper.IsOpenFor(this);
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         Color bg = _pressed || isOpen ? p.ButtonSecondaryPressed : (_hovered ? p.ButtonSecondaryHover : p.ButtonSecondaryBg);
-        Color border = (_hovered || isOpen) && Enabled ? p.AccentBlue : p.ButtonSecondaryBorder;
+        Color border = (_hovered || isOpen || Focused) && Enabled ? p.AccentBlue : p.ButtonSecondaryBorder;
         Color fg = Enabled ? p.TextPrimary : p.TextTertiary;
 
         if (!Enabled)
@@ -1551,7 +1562,10 @@ public sealed class AppleOptionPill : Control
         }
 
         using var font = AppleTheme.MakeFont(8.1f, FontStyle.Regular);
-        TextRenderer.DrawText(g, CurrentDisplayText(), font, ClientRectangle, fg,
+        using var arrow = new Pen(fg, 1.4f);
+        int y = Height / 2;
+        g.DrawLines(arrow, new Point[] { new(Width - 16, y - 2), new(Width - 12, y + 2), new(Width - 8, y - 2) });
+        TextRenderer.DrawText(g, CurrentDisplayText(), font, new Rectangle(2, 0, Width - 20, Height), fg,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 }

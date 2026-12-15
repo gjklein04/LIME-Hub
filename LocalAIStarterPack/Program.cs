@@ -67,23 +67,20 @@ internal static class Program
                     mainTabIndex = 4;
                     subTabIndex = 1;
                     break;
-                case "hidden":
+                case "recovery" or "hidden":
                     mainTabIndex = 4;
                     subTabIndex = 2;
                     break;
-                case "models" or "all":
+                case "models" or "library":
+                    mainTabIndex = 4;
+                    subTabIndex = 4;
+                    break;
+                case "profiles" or "all":
                     mainTabIndex = 4;
                     subTabIndex = 3;
                     break;
                 case "hardware" or "logs" or "5":
                     mainTabIndex = 5;
-                    break;
-                case "guide" or "help" or "docs" or "6":
-                    mainTabIndex = 6;
-                    break;
-                case "comfy-models" or "models-guide":
-                    mainTabIndex = 6;
-                    subTabIndex = 3;
                     break;
                 case "settings" or "lang" or "language" or "7":
                     mainTabIndex = 7;

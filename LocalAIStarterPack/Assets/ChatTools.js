@@ -361,26 +361,26 @@
         line-height:1.45;
         color:var(--dsw-alias-label-primary,var(--lime-text,#eceef2));
         --bg-base:var(--dsw-alias-bg-base,transparent);
-        --bg-panel:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-1,var(--lime-surface,#1b1e26)));
+        --bg-panel:var(--lime-surface,#12151a);
         --bg-layer:var(--dsw-alias-bg-layer-2,var(--lime-input,#22252d));
-        --bg-subtle:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-1,rgba(128,128,128,.08)));
+        --bg-subtle:var(--lime-input,#191d24);
         --bg-input:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-2,var(--lime-input,#22252d)));
         --bg-hover:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));
-        --bg-active:var(--dsw-alias-button-ghost-active-fill,var(--dsw-alias-interactive-bg-active,rgba(128,128,128,.2)));
+        --bg-active:var(--lime-accent-soft,rgba(34,197,94,.16));
         --line:var(--dsw-alias-border-l3,var(--lime-border,rgba(255,255,255,.1)));
         --line-strong:var(--dsw-alias-border-l2,var(--dsw-alias-border-l3,var(--lime-border,rgba(255,255,255,.14))));
         --active-line:var(--dsw-alias-button-ghost-active-border,var(--line-strong));
         --fg:var(--dsw-alias-label-primary,var(--lime-text,#eceef2));
         --fg-2:var(--dsw-alias-label-secondary,var(--lime-text-muted,#9aa3b2));
         --fg-3:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-caption,var(--fg-2)));
-        --accent:var(--dsw-alias-brand-primary,var(--dsw-alias-button-primary-fill,var(--lime-accent,#22c55e)));
-        --accent-hover:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary,var(--lime-accent-bright,#4ade80)));
-        --accent-fg:var(--dsw-alias-label-primary-foreground,#fff);
+        --accent:var(--lime-action,#16803e);
+        --accent-hover:var(--lime-action-hover,#116633);
+        --accent-fg:var(--lime-action-text,#fff);
         --sel-fill:var(--dsw-alias-appearance-selected-fill,var(--bg-active));
         --sel-line:var(--dsw-alias-appearance-selected-border,var(--accent));
         --r-sm:var(--dsw-radius-sm,6px);
         --r-md:var(--dsw-radius-md,8px);
-        --r-lg:var(--dsw-radius-panel,var(--dsw-radius-lg,12px));
+        --r-lg:14px;
         --shadow:var(--dsw-elevation-panel,0 10px 30px rgba(0,0,0,.32));
         --focus:var(--dsw-focus-ring-color,var(--accent));
       }
@@ -397,7 +397,7 @@
         padding:0 9px;
         border:0;
         border-radius:var(--r-md);
-        background:var(--dsw-alias-button-tool-bar-fill,transparent);
+        background:var(--bg-subtle);
         color:var(--fg-2);
         font:inherit;
         font-size:13px;
@@ -411,7 +411,7 @@
       }
       nav button:hover,nav button:focus-visible{
         color:var(--fg);
-        background:var(--dsw-alias-button-tool-bar-hover,var(--bg-hover));
+        background:var(--bg-hover);
         outline:none;
       }
       nav button[aria-expanded=true]{
@@ -611,11 +611,11 @@
       <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
       <button id="folder" title="Add project folder" aria-label="Add project folder"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 4.3A1.3 1.3 0 0 1 3.5 3h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.9a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/></svg>Folder</button>
       <span class="split">
-        <button id="swarm" title="Start Sequential Swarm in chat (or type /swarm)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.2" r="1.7"/><circle cx="8" cy="8" r="1.7"/><circle cx="8" cy="12.8" r="1.7"/><path d="M8 4.9v1.4M8 9.7v1.4"/></svg>Swarm</button>
+        <button id="swarm" title="Send a prompt to plan a Swarm task together"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.2" r="1.7"/><circle cx="8" cy="8" r="1.7"/><circle cx="8" cy="12.8" r="1.7"/><path d="M8 4.9v1.4M8 9.7v1.4"/></svg>Swarm</button>
         <button id="swarmMenu" class="chev" aria-expanded="false" aria-label="Swarm pipeline and presets" title="Swarm pipeline &amp; presets"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
       <span class="split">
-        <button id="comfy" title="Start ComfyUI Local Studio in chat (or type /comfyui)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
+        <button id="comfy" title="Send a prompt to choose a ComfyUI workflow together"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
         <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
     </nav>
@@ -976,8 +976,8 @@
       }
     }
   });
-  const SWARM_KICKOFF_PROMPT = 'Start a LIME Sequential Swarm (strictly ONE role at a time on this local GPU — never spawn parallel subagents). Act as Coordinator, keep the roles sequential (Coordinator → Planner → Builder → Reviewer → Coordinator Synthesis), and FIRST briefly ask me what task I want to swarm (and whether I want Full Build, Plan & Review only, or Debug & Fix). Wait for my reply before starting any edits or tool calls.';
-  const COMFY_KICKOFF_PROMPT = 'Start a LIME ComfyUI Local Studio session. Briefly ask me what I want to create or edit — e.g.: (1) 3D Model Generation (Text-to-3D / Image-to-3D via TRELLIS.2 or Hunyuan3D + optional Blender polish/STL export), (2) Image Generation (Text-to-Image via FLUX), (3) Image Editing / 2× Upscale, or (4) Video / Animation (Wan 2.1 / Slideshow). Wait for my reply before running any workflow.';
+  const SWARM_KICKOFF_PROMPT = 'Start LIME Swarm. Ask what I want to build, plan or debug and clarify my requirements. Wait for my reply before using tools or making changes. Then work sequentially on this GPU: Coordinator → Planner → Builder → Reviewer → Summary. Never launch parallel agents.';
+  const COMFY_KICKOFF_PROMPT = 'Start LIME ComfyUI. Ask what I want to create or edit (image, video or 3D), then help me choose a local workflow. Wait for my reply before using tools or running anything.';
   const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the request below. Do not substitute cloud services. Report the actual result and output paths. Request:';
   function findComposerInput(){
     const scope = host.parentElement?.querySelector('[data-composer-card],[class*="_composerStack"]') || host.parentElement;
@@ -987,7 +987,7 @@
   function readComposer(input){
     return (input.value ?? input.innerText ?? '').replace(/\u200B/g, '');
   }
-  function insert(prefix, { fallbackDrawer = '' } = {}){
+  function insert(prefix, { fallbackDrawer = '', deferred = false } = {}){
     const input = findComposerInput();
     if(input){
       const existing = readComposer(input);
@@ -1011,7 +1011,7 @@
         // Use the editor's normal input event/undo path, never replace its DOM.
         document.execCommand('insertText',false,textToInsert);
       }
-      if(readComposer(input).includes(prefix)){
+      if(deferred || readComposer(input).includes(prefix)){
         show('');
         input.focus();
         if(input instanceof HTMLTextAreaElement) input.setSelectionRange(input.value.length,input.value.length);
@@ -1029,43 +1029,43 @@
   let submittingPrompt = false;
   function submitChatPrompt(prefix, { fallbackDrawer = '' } = {}){
     if(submittingPrompt) return;
-    const input = insert(prefix, { fallbackDrawer });
+    const before = findComposerInput();
+    const draft = before ? readComposer(before) : '';
+    const submittedText = draft.includes(prefix) ? draft.trim() : (prefix + ' ' + draft).trim();
+    const input = insert(prefix, { fallbackDrawer, deferred: true });
     if(!input) return;
     submittingPrompt = true;
-    const release = () => { submittingPrompt = false; };
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => {
-        try {
-          if(!input.isConnected) return;
-          const card = input.closest('[data-composer-card]') || host.parentElement;
-          if(!card) return;
-          // If DSH is currently streaming a turn (Stop rect visible), leave prompt safely focused in draft.
-          if(card.querySelector('button[class*="_primary"] rect')) return;
-          const primaries = [...card.querySelectorAll('button[class*="_primary"]')].filter(b => b.getClientRects().length);
-          const sendBtn = primaries.at(-1)
-            || card.querySelector('button[type="submit"]:not(:disabled)');
-          if(sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-busy') !== 'true' && !sendBtn.hasAttribute('data-sending') && !sendBtn.querySelector('rect')){
-            sendBtn.click();
-          }
-        } finally {
-          window.setTimeout(release, 250);
-        }
-      }, 45);
-    });
+    // DSH may remount its empty composer and enable Send on a later render.
+    const deadline = performance.now() + 1200;
+    function sendWhenReady(){
+      const editor = findComposerInput();
+      const card = editor?.closest('[data-composer-card], [class*="_composerStack"]');
+      const send = card?.querySelector('button[aria-label="Send message"]');
+      const unchanged = editor && readComposer(editor).trim() === submittedText;
+      if(unchanged && send?.getClientRects().length && !send.disabled &&
+         send.getAttribute('aria-disabled') !== 'true' && send.getAttribute('aria-busy') !== 'true' &&
+         !send.hasAttribute('data-sending') && !send.querySelector('rect')){
+        send.click();
+      } else if(performance.now() < deadline && (!editor || unchanged || readComposer(editor).trim() === draft.trim())){
+        window.setTimeout(sendWhenReady, 60);
+        return;
+      }
+      window.setTimeout(() => { submittingPrompt = false; }, 300);
+    }
+    window.requestAnimationFrame(sendWhenReady);
   }
-  function triggerSwarm(){
+  function startGuided(mode, prompt){
+    if(submittingPrompt) return;
     const input = findComposerInput();
-    const hasDraft = !!input && readComposer(input).trim().length > 0;
-    submitChatPrompt(hasDraft ? currentSwarmPreset().prompt : SWARM_KICKOFF_PROMPT, { fallbackDrawer: 'swarm' });
+    const draft = input && readComposer(input).trim();
+    if(draft && !draft.startsWith(prompt)){
+      if(!window.confirm('Include your current draft in the guided chat prompt? Cancel to keep editing.')) return;
+      prompt += ' Here is my draft for context:';
+    }
+    submitChatPrompt(prompt, { fallbackDrawer: mode });
   }
-  function triggerComfy(){
-    const input = findComposerInput();
-    const hasDraft = !!input && readComposer(input).trim().length > 0;
-    submitChatPrompt(hasDraft ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' });
-  }
-  get('swarm').onclick = triggerSwarm;
-  get('comfy').onclick = triggerComfy;
-  get('swarmKick').onclick = () => submitChatPrompt(SWARM_KICKOFF_PROMPT, { fallbackDrawer: 'swarm' });
+  get('swarm').onclick = get('swarmKick').onclick = () => startGuided('swarm', SWARM_KICKOFF_PROMPT);
+  get('comfy').onclick = () => startGuided('comfy', COMFY_KICKOFF_PROMPT);
   get('plan').onclick = () => insert(currentSwarmPreset().prompt);
   get('prepare').onclick = () => {
     const [label,tool] = selected();

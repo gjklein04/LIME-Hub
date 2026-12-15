@@ -1200,6 +1200,210 @@ public sealed class AppInstallerService
         return anyUpdated;
     }
 
+    /// <summary>
+    /// Updates the display `name:` (and optional `contextWindow:`) of `lime-active-model` inside both the source
+    /// and embedded `lime-embedded` DSH profiles so the Chat UI immediately shows whichever model is currently
+    /// running in Strata without manual model picking.
+    /// </summary>
+    public static bool SyncActiveStrataModelAliasToDsh(
+        string profile,
+        string? activeModelLabel,
+        int? contextLength = null,
+        Action<string>? onLog = null)
+    {
+        string cleanLabel = (activeModelLabel ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string desiredDisplayName = string.IsNullOrEmpty(cleanLabel)
+            ? "Auto (Active Loaded Strata Model)"
+            : $"Auto · {cleanLabel}";
+        string formattedName = FormatYamlInlineScalar(desiredDisplayName);
+
+        string srcProfile = string.IsNullOrWhiteSpace(profile) ? "desktop" : profile.Trim();
+        string runtimeProfile = DshHostService.ResolveRuntimeProfileName(srcProfile);
+        string profilesRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".dsh",
+            "profiles");
+
+        var targets = new List<string>
+        {
+            Path.Combine(profilesRoot, srcProfile, "cordis.patch.yml"),
+        };
+        string rtPatch = Path.Combine(profilesRoot, runtimeProfile, "cordis.patch.yml");
+        if (!rtPatch.Equals(targets[0], StringComparison.OrdinalIgnoreCase))
+            targets.Add(rtPatch);
+
+        bool anyUpdated = false;
+        lock (DshHostService.PatchFileLock)
+        {
+            foreach (var patchPath in targets)
+            {
+                if (!File.Exists(patchPath)) continue;
+                try
+                {
+                    string raw = File.ReadAllText(patchPath, Encoding.UTF8);
+                    string nl = raw.Contains("\r\n") ? "\r\n" : "\n";
+                    var lines = raw.Replace("\r\n", "\n").Split('\n').ToList();
+
+                    int strataIndent = -1;
+                    int modelsIndent = -1;
+                    int itemIndent = -1;
+                    bool isAliasItem = false;
+                    bool sawName = false;
+                    bool sawContextWindow = false;
+                    int idLineIdx = -1;
+                    int nameLineIdx = -1;
+                    bool fileChanged = false;
+
+                    void FlushMissing()
+                    {
+                        if (!isAliasItem || idLineIdx < 0 || idLineIdx >= lines.Count)
+                        {
+                            isAliasItem = false;
+                            return;
+                        }
+                        string propIndent = new string(' ', itemIndent + 2);
+                        int insertAfter = idLineIdx;
+                        if (!sawName)
+                        {
+                            lines.Insert(insertAfter + 1, $"{propIndent}name: {formattedName}");
+                            insertAfter++;
+                            fileChanged = true;
+                        }
+                        else if (nameLineIdx >= 0)
+                        {
+                            insertAfter = nameLineIdx;
+                        }
+
+                        if (contextLength is > 0 && !sawContextWindow)
+                        {
+                            lines.Insert(insertAfter + 1, $"{propIndent}contextWindow: {contextLength.Value}");
+                            fileChanged = true;
+                        }
+                        isAliasItem = false;
+                        sawName = false;
+                        sawContextWindow = false;
+                        idLineIdx = -1;
+                        nameLineIdx = -1;
+                    }
+
+                    for (int i = 0; i < lines.Count; i++)
+                    {
+                        string line = lines[i];
+                        string trimmed = line.Trim();
+                        if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
+                        int indent = line.Length - line.TrimStart().Length;
+
+                        if (strataIndent >= 0 && indent <= strataIndent)
+                        {
+                            FlushMissing();
+                            strataIndent = -1;
+                            modelsIndent = -1;
+                        }
+
+                        if (strataIndent < 0)
+                        {
+                            if (trimmed.Equals("strata:", StringComparison.OrdinalIgnoreCase))
+                                strataIndent = indent;
+                            continue;
+                        }
+
+                        if (modelsIndent >= 0 && indent <= modelsIndent && !trimmed.StartsWith("- ", StringComparison.Ordinal))
+                        {
+                            FlushMissing();
+                            modelsIndent = -1;
+                        }
+
+                        if (modelsIndent < 0)
+                        {
+                            if (trimmed.Equals("models:", StringComparison.OrdinalIgnoreCase))
+                                modelsIndent = indent;
+                            continue;
+                        }
+
+                        if (trimmed.StartsWith("- id:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            FlushMissing();
+                            itemIndent = indent;
+                            string idVal = trimmed[5..].Split(" #")[0].Trim().Trim('"', '\'');
+                            isAliasItem = idVal.Equals("lime-active-model", StringComparison.OrdinalIgnoreCase);
+                            sawName = false;
+                            sawContextWindow = false;
+                            idLineIdx = i;
+                            nameLineIdx = -1;
+                            continue;
+                        }
+
+                        if (isAliasItem && indent > itemIndent)
+                        {
+                            if (trimmed.StartsWith("name:", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string propIndent = line[..indent];
+                                string desired = $"{propIndent}name: {formattedName}";
+                                if (!string.Equals(line, desired, StringComparison.Ordinal))
+                                {
+                                    lines[i] = desired;
+                                    fileChanged = true;
+                                }
+                                sawName = true;
+                                nameLineIdx = i;
+                            }
+                            else if (contextLength is > 0 && trimmed.StartsWith("contextWindow:", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string propIndent = line[..indent];
+                                string desired = $"{propIndent}contextWindow: {contextLength.Value}";
+                                if (!string.Equals(line, desired, StringComparison.Ordinal))
+                                {
+                                    lines[i] = desired;
+                                    fileChanged = true;
+                                }
+                                sawContextWindow = true;
+                            }
+                        }
+                    }
+
+                    FlushMissing();
+
+                    if (fileChanged)
+                    {
+                        File.WriteAllText(patchPath, string.Join(nl, lines), new UTF8Encoding(false));
+                        anyUpdated = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    onLog?.Invoke($"[Bridge] Warning: could not sync active Strata alias name in {patchPath}: {ex.Message}");
+                }
+            }
+
+            if (anyUpdated && File.Exists(rtPatch))
+            {
+                try
+                {
+                    string markerPath = Path.Combine(Path.GetDirectoryName(rtPatch)!, ".lime-sync-utc.txt");
+                    var syncedAt = File.GetLastWriteTimeUtc(rtPatch);
+                    File.WriteAllText(markerPath, syncedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture), new UTF8Encoding(false));
+                }
+                catch { /* Best-effort */ }
+            }
+        }
+
+        if (anyUpdated && !string.IsNullOrEmpty(cleanLabel))
+            onLog?.Invoke($"[Bridge] Synced active Strata model label ({cleanLabel}) to LIME Chat.");
+
+        return anyUpdated;
+    }
+
+    private static string FormatYamlInlineScalar(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return "\"\"";
+        bool needsQuotes = value.StartsWith('-') || value.StartsWith('?') ||
+                           value.IndexOfAny([':', '#', '\'', '"', '[', ']', '{', '}', ',', '&', '*', '!', '|', '>', '%', '@', '`']) >= 0;
+        return needsQuotes
+            ? "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+            : value;
+    }
+
     public static async Task<OperationResult> DownloadFileAsync(
         string url,
         string destPath,

@@ -30,7 +30,7 @@ public static class NetworkGuard
             return true;
         }
 
-        reason = $"{featureName} is disabled in Offline Mode. Turn Offline Mode off on the Setup tab to use the internet.";
+        reason = $"{featureName} is disabled in Offline Mode. Turn Offline Mode off in Settings to use the internet.";
         return false;
     }
 

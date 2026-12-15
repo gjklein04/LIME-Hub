@@ -13,7 +13,7 @@ public sealed partial class MainForm
     private void BuildSettingsTab()
     {
         var scroll = CreateScrollHost(_contentHost.Height);
-        int estH = 62 + 22 + 124 + 16 + 22 + 134 + 16 + 48 + (_settingsShowAdvanced ? 440 : 16);
+        int estH = 62 + 22 + 124 + 16 + 22 + 134 + 16 + 98 + 48 + (_settingsShowAdvanced ? 342 : 16);
         int w = InnerWidthFor(scroll, estH);
         int y = 0;
 
@@ -46,8 +46,8 @@ public sealed partial class MainForm
         {
             Location = new Point(4, 4),
             Size = new Size(w - 8, 56),
-            Title = LocalizationService.T("settings.autostart_stack_title", "Auto-start AI stack on launch"),
-            Subtitle = LocalizationService.T("settings.autostart_stack_sub", "Automatically open Chat and boot Strata, DSH & ComfyUI in the background when LIME Harness starts."),
+            Title = LocalizationService.T("settings.autostart_stack_title", "Start chat on launch"),
+            Subtitle = LocalizationService.T("settings.autostart_stack_sub", "Open Chat and start Strata and DeepSeek Harness when LIME launches."),
             BadgeText = _prefs.AutoStartStackOnLaunch ? "ON" : "OFF",
             BadgeTone = _prefs.AutoStartStackOnLaunch ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
             Enabled = !_isBusy,
@@ -199,8 +199,42 @@ public sealed partial class MainForm
         scroll.Controls.Add(appLangCard);
         y = appLangCard.Bottom + 16;
 
+        // 4b. NETWORK & PRIVACY
+        var lblNet = CreateSectionLabel(LocalizationService.T("settings.sec_network", "NETWORK & PRIVACY"), w - 12);
+        lblNet.Location = new Point(4, y);
+        scroll.Controls.Add(lblNet);
+        y += 22;
+
+        var netCard = new AppleCardPanel
+        {
+            Location = new Point(0, y),
+            Size = new Size(w, 60),
+            DrawRowDividers = false,
+        };
+        var cbOffline = new AppleCheckBox
+        {
+            Location = new Point(4, 3),
+            Size = new Size(w - 8, 54),
+            Title = "Offline mode",
+            Subtitle = NetworkGuard.OfflineMode
+                ? "ON — pauses LIME Harness release checks, online hubs, and internet-using DSH plugins."
+                : "OFF — LIME Harness may check releases and load online hubs; Wi-Fi plugins can connect.",
+            BadgeText = NetworkGuard.OfflineMode ? "ON" : "OFF",
+            BadgeTone = NetworkGuard.OfflineMode ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
+            Enabled = !_isBusy,
+        };
+        cbOffline.SetCheckedSilent(NetworkGuard.OfflineMode);
+        cbOffline.CheckedChanged += async (_, _) =>
+        {
+            if (_suppressEvents || _isBusy) return;
+            await SetOfflineModeAsync(cbOffline.Checked);
+        };
+        netCard.Controls.Add(cbOffline);
+        scroll.Controls.Add(netCard);
+        y = netCard.Bottom + 16;
+
         // 4. Collapsible Drawer: Advanced Settings, Privacy & Backups
-        string advSub = $"System tray ({(_prefs.MinimizeToTray ? "ON" : "OFF")})  •  Theme customizer  •  Offline Mode ({(NetworkGuard.OfflineMode ? "ON" : "OFF")})  •  Shortcuts, backups & updates";
+        string advSub = $"System tray ({(_prefs.MinimizeToTray ? "ON" : "OFF")})  •  Theme customizer  •  Shortcuts, backups & updates";
         var advToggle = CreateCollapsibleSectionToggle(
             LocalizationService.T("settings.sec_advanced", "Advanced Settings, Privacy & Backups"),
             advSub,
@@ -294,40 +328,6 @@ public sealed partial class MainForm
             winCard.Controls.Add(customizerRow);
             scroll.Controls.Add(winCard);
             y = winCard.Bottom + 16;
-
-            // 4b. NETWORK & PRIVACY
-            var lblNet = CreateSectionLabel(LocalizationService.T("settings.sec_network", "NETWORK & PRIVACY"), w - 12);
-            lblNet.Location = new Point(4, y);
-            scroll.Controls.Add(lblNet);
-            y += 22;
-
-            var netCard = new AppleCardPanel
-            {
-                Location = new Point(0, y),
-                Size = new Size(w, 60),
-                DrawRowDividers = false,
-            };
-            var cbOffline = new AppleCheckBox
-            {
-                Location = new Point(4, 3),
-                Size = new Size(w - 8, 54),
-                Title = "Offline Mode — block all internet access",
-                Subtitle = NetworkGuard.OfflineMode
-                    ? "ON — pauses LIME Harness release checks, online hubs, and internet-using DSH plugins."
-                    : "OFF — LIME Harness may check releases and load online hubs; Wi-Fi plugins can connect.",
-                BadgeText = NetworkGuard.OfflineMode ? "ON" : "OFF",
-                BadgeTone = NetworkGuard.OfflineMode ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
-                Enabled = !_isBusy,
-            };
-            cbOffline.SetCheckedSilent(NetworkGuard.OfflineMode);
-            cbOffline.CheckedChanged += async (_, _) =>
-            {
-                if (_suppressEvents || _isBusy) return;
-                await SetOfflineModeAsync(cbOffline.Checked);
-            };
-            netCard.Controls.Add(cbOffline);
-            scroll.Controls.Add(netCard);
-            y = netCard.Bottom + 16;
 
             // 4c. SHORTCUTS, BACKUP & UPDATES
             var lblTools = CreateSectionLabel(LocalizationService.T("settings.sec_tools", "SHORTCUTS, BACKUP & UPDATES"), w - 12);

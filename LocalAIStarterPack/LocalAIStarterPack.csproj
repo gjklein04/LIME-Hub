@@ -32,8 +32,6 @@
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-claude-style-0.23.0-lime.zip" LogicalName="EmbeddedPlugin:dsh-claude-style-0.23.0-lime.zip" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-comfyui-bridge-2.3.0.zip" LogicalName="EmbeddedPlugin:dsh-comfyui-bridge-2.3.0.zip" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-lime-strata-sync-1.0.0.zip" LogicalName="EmbeddedPlugin:dsh-lime-strata-sync-1.0.0.zip" />
-    <EmbeddedResource Include="..\docs\showcase\qwen4-tower-pc-overview.jpg" LogicalName="Showcase:qwen4-tower-pc-overview.jpg" />
-    <EmbeddedResource Include="..\docs\showcase\qwen4-tower-pc-closeup.jpg" LogicalName="Showcase:qwen4-tower-pc-closeup.jpg" />
   </ItemGroup>
 
 </Project>

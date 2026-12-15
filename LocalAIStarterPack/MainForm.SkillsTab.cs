@@ -61,7 +61,7 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(CardWidth, 30),
-            Items = [$"◈ Installed Skills ({_installedSkills.Count})", "🌐 Discover & Install (skills.sh)"],
+            Items = [$"◈ Installed Skills ({_installedSkills.Count})", "Browse skills.sh"],
             SelectedIndex = _skillsSubTabIndex,
         };
         subTabs.SelectedIndexChanged += (_, _) =>
@@ -93,7 +93,7 @@ public sealed partial class MainForm
         int w = InnerWidthFor(scroll, estH);
 
         int enabledCount = _installedSkills.Count(s => s.IsEnabled);
-        var lbl = CreateSectionLabel($"LOCAL SKILLS ({enabledCount} OF {_installedSkills.Count} ENABLED — TOGGLE SLIDERS OR CLICK EDIT)", 500);
+        var lbl = CreateSectionLabel($"LOCAL SKILLS ({enabledCount} OF {_installedSkills.Count} ENABLED)", w - 200);
         lbl.Location = new Point(6, 5);
         scroll.Controls.Add(lbl);
 
@@ -135,7 +135,7 @@ public sealed partial class MainForm
         {
             card.Controls.Add(new Label
             {
-                Text = "No local skills installed yet. Click '+ Create New Skill' to build one, or switch to 'Discover (skills.sh)' to 1-click install community skills!",
+                Text = "Create your first local skill or browse skills.sh for community skills.",
                 Location = new Point(16, 18),
                 Size = new Size(w - 32, 42),
                 Font = AppleTheme.MakeFont(8.5f),
@@ -178,6 +178,7 @@ public sealed partial class MainForm
                 row.DangerClicked += (_, _) => DeleteSkillWithConfirm(captured);
                 row.RowClicked += (_, _) => ShowInstalledSkillDetails(captured, row);
 
+                row.Name = "item-" + sk.Slug;
                 card.Controls.Add(row);
                 ry += rowH;
             }

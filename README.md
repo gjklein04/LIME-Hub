@@ -4,6 +4,22 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
+## Model settings and repeated reasoning
+
+Open **Models → Settings** on the model you want to change. **Editing** identifies the file that will be saved. **Running** shows the current inference model. Opening **Presets & tuning** keeps the same editing target. Use **Change model** to switch.
+
+- **Repeated thinking** — Open **Models → Loop recovery**. Confirm the editing target, click **Enable recovery and limit thinking**, then **Apply & Save**. This enables Strata’s recovery and auto-close options and uses a 4,096-token thinking limit if none is set. Change the limit or select Auto to remove it. Individual requests can override the model default. Start a new chat after reload.
+- **If thinking still repeats**, choose **Stop** to end a detected loop, or **Still repeating?** to disable thinking, effort and the adapter. This can reduce reasoning quality. Restore Thinking Mode and Reasoning Effort to Auto under model Settings. Re-enable any desired adapter separately.
+- **Loop (2 steps)** — This optional adapter runs extra passes per token and may slow generation. For supported Qwen4-35B-A3B builds, open the model’s **Settings → Loop (2 steps)**. Switch Loop on if detected. Otherwise select **Download Loop · 147 MB**, then **Apply & Save**. LIME verifies the official [Strata adapter](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/main/Qwen4-35B-A3B-Loop.safetensors) against Strata’s published size and SHA-256. The file is cached under `%LOCALAPPDATA%\StrataDesktopTweaks\Adapters`. Offline users can use **Choose file**. Qwen3.8 needs its own compatible file. Qwen4 GGUF on HIP doesn't support this option.
+- **Ctrl+K** searches model settings, plugins, skills, MCP servers and commands.
+- **Presets → Stock** clears model tuning overrides for one model when applied. **Setup → Profiles & add-ons → Default** resets all installed models and clears catalog presets. Use **Reset defaults** if Default is already selected. Default also restores the standard DSH preset and enables installed plugins. Save a custom profile first if you want to retain your tuning. Model files remain installed.
+
+### Screenshots
+
+[Setup](docs/screenshots/model-controls/final-setup.png) · [Model editor](docs/screenshots/model-controls/editor.png) · [Presets](docs/screenshots/model-controls/final-presets.png) · [Loop adapter](docs/screenshots/model-controls/final-loop.png) · [Recovery](docs/screenshots/model-controls/final-recovery.png) · [Recovery in light mode](docs/screenshots/model-controls/light-rec.png) · [Settings](docs/screenshots/model-controls/light.png)
+
+Captured from the Windows build running offline under Wine with a sample Qwen4 configuration and the official adapter. The online download button becomes **Download settings** in offline mode.
+
 ## Getting started on another Windows PC
 
 For Windows x64, download **`LIME-Harness-*-Setup.exe`** from [Releases](https://github.com/synklein/LIME-Hub/releases/latest) for a 1-click install (it downloads and SHA-256 verifies the latest Unified release from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, and creates Start Menu & Desktop shortcuts). For offline or manual installs, choose **`LIME-Harness-*-Unified-win-x64.zip`**, extract the entire folder, and keep `runtimes` beside `LIME Harness.exe` — it includes .NET, Strata, and DeepSeek Harness. See the [first-run checklist](docs/START-HERE.txt).
@@ -88,7 +104,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ### Highlights in v3.1.0 (Full PBR Microsoft TRELLIS.2 4B Integration & Bulletproof ComfyUI Auto-Start — `dsh-comfyui-bridge v2.3.0`)
 
-- **Full PBR Microsoft TRELLIS.2 (4B) Integration (MIT License, 100% Free & Offline)** — Auto-detects `ComfyUI-TRELLIS2` and automatically runs the full 9-node **TRELLIS.2 PBR pipeline** (`1024_cascade` / `1536_cascade` geometry + CuMesh UV unwrap + **2048px Base Color, Metallic & Roughness PBR textures** exported to `.glb`), using LIME Harness's local edge-aware transparent RGBA cutout so zero gated HuggingFace login is needed! Includes a **1-click `Install TRELLIS.2 PBR (4B)`** button on **Guide → ComfyUI & 3D Pipeline** (auto-installs isolated `comfy-env` / `pixi` + prebuilt Windows CUDA wheels).
+- **Full PBR Microsoft TRELLIS.2 (4B) Integration (MIT License, 100% Free & Offline)** — Auto-detects `ComfyUI-TRELLIS2` and automatically runs the full 9-node **TRELLIS.2 PBR pipeline** (`1024_cascade` / `1536_cascade` geometry + CuMesh UV unwrap + **2048px Base Color, Metallic & Roughness PBR textures** exported to `.glb`), using LIME Harness's local edge-aware transparent RGBA cutout so zero gated HuggingFace login is needed!
 - **Bulletproof Detached ComfyUI Auto-Start from DSH** — Any `comfyui_*` tool (including `comfyui_status`, `comfyui_text_to_3d`, `comfyui_generate_3d`, `comfyui_generate_image`, and `comfyui_list_models`) now automatically launches ComfyUI Desktop detached via Windows shell if closed and waits up to 120 seconds for ComfyUI + TRELLIS.2 custom nodes to boot cleanly.
 - **PBR-Safe Blender Finishing** — When TRELLIS.2 generates a textured `.glb`, DSH preserves its baked 2048px PBR maps (`bpy.ops.file.pack_all()`) instead of overwriting them with flat grey materials.
 
@@ -105,10 +121,10 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ### Highlights in v3.0.0 (1-Click Offline Text-to-3D Pack & Fully Autonomous DSH ComfyUI Bridge v2.0)
 
-- **1-Click `Setup 3D Pack` (Optional, 100% Free & Offline, Zero Sign-In)** — Right from Setup or Guide, LIME Harness installs ComfyUI Desktop (if missing), downloads the free offline single-file checkpoints (**FLUX.1 [schnell] FP8** + **Hunyuan3D 2.1**) straight into ComfyUI's `models\checkpoints\` folder (skipping any file already installed), and installs **`dsh-comfyui-bridge v2.0.0`**.
+- **1-Click `Setup 3D Pack` (Optional, 100% Free & Offline, Zero Sign-In)** — Right from Setup, LIME Harness installs ComfyUI Desktop (if missing), downloads the free offline single-file checkpoints (**FLUX.1 [schnell] FP8** + **Hunyuan3D 2.1**) straight into ComfyUI's `models\checkpoints\` folder (skipping any file already installed), and installs **`dsh-comfyui-bridge v2.0.0`**.
 - **Fully Autonomous DSH Text-to-3D (`dsh-comfyui-bridge v2.0.0`)** — Zero manual ComfyUI workflow wiring required! DeepSeek Harness can now call `comfyui_text_to_3d(prompt)` directly: it auto-launches ComfyUI Desktop if closed, automatically unloads Strata's LLM for single-GPU VRAM handoff, runs **FLUX.1 [schnell]** (4-step studio concept render) → frees VRAM → runs built-in **Hunyuan3D 2.1** (`SaveGLB`) → frees ComfyUI VRAM → reloads Strata's LLM automatically, and hands the `.glb` straight to **Blender MCP** for smoothing, decimation, and texture polish.
 
-### Highlights in v2.9.0 (Built-In Setup & Best ComfyUI Models Guide)
+### Historical features in v2.9.0 (Guide removed in the current source)
 
 - **Dedicated `Guide` Tab in the Studio Sidebar** — Four clean interactive walkthrough pages right inside LIME Harness:
   - **Strata Desktop**: GPU VRAM model recommendations (8 GB to 24 GB+), Auto-Optimize, Speed Presets, and local API setup.
@@ -159,7 +175,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 
 ### Highlights in v2.4.0 (Built-In Default / Max Speed Profiles, Rounded Inputs & Decluttered Setup)
 
-- **Built-In `Default` & `Max Speed` Profile Switcher (Setup Tab Only)** — Switch cleanly between **Default** (all shipped starter plugins enabled + your saved Strata settings) and **Max Speed** (enables Strata Max Speed tweaks across installed models and automatically disables DSH plugins that slow down DeepSeek token throughput while keeping the zero-overhead LIME Style UI).
+- **Built-In `Default` & `Max Speed` Profile Switcher (Setup Tab Only)** — Switch cleanly between **Default** (all shipped starter plugins enabled + stock Strata tuning) and **Max Speed** (enables Strata Max Speed tweaks across installed models and automatically disables DSH plugins that slow down DeepSeek token throughput while keeping the zero-overhead LIME Style UI).
 - **Decluttered Setup & Minimal Top Bar** — Moved Offline Mode, System Tray, Shortcuts, and Backup Export/Import strictly into the **Settings** tab, and removed the top-bar theme toggle (now in **Settings → Color theme**).
 - **Rounded Textboxes & Toggle-to-Close Rounded Dropdowns** — Every search bar, injector box, and dialog input uses smooth antialiased rounded borders with Lime focus highlights; clicking an open dropdown trigger again cleanly closes it.
 

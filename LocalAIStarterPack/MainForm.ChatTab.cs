@@ -24,23 +24,142 @@ public sealed partial class MainForm
     private AppleButton? _chatMoreBtn;
     private WebView2? _chatWebView;
     private bool _chatFullWidth;
-    private bool _chatRouteChosen;
-    private (string Provider, string Model)? _initialChatRoute;
+    private bool _chatManualProviderOverride;
+    private (string Provider, string Model)? _lastObservedChatRoute;
+    private string? _lastSyncedStrataAliasKey;
+    private string? _lastTelemetryStrataModelId;
 
-    // Make one startup decision. The Strata alias follows subsequent model loads.
-    private void PreferReadyStrata()
+    private (string? ModelId, string? DisplayLabel, bool IsLoading, int? MaxContext) ResolveRunningStrataModelInfo()
     {
-        if (_chatRouteChosen || _initialChatRoute is null || _isBusy ||
-            _strataNativeState?.ActiveReadyInstance is null) return;
-        var current = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
-        if (current != _initialChatRoute.Value || current == ("strata", "lime-active-model"))
+        string? modelId = null;
+        string? displayLabel = null;
+        bool isLoading = false;
+
+        if (_strataNativeState?.ActiveOrLoadingInstance is { } inst)
         {
-            _chatRouteChosen = true;
+            modelId = !string.IsNullOrWhiteSpace(inst.Model) ? inst.Model : inst.ApiModelId;
+            displayLabel = !string.IsNullOrWhiteSpace(inst.Label)
+                ? inst.Label
+                : (!string.IsNullOrWhiteSpace(inst.ApiModelId) ? inst.ApiModelId : inst.Model);
+            isLoading = inst.Status.Equals("loading", StringComparison.OrdinalIgnoreCase);
+        }
+        else if (_strataSnap.LoadedModel is { } lm && !string.IsNullOrWhiteSpace(lm.ModelId))
+        {
+            modelId = lm.ModelId;
+            isLoading = string.Equals(lm.State, "loading", StringComparison.OrdinalIgnoreCase);
+            var matchedCfg = _strataSnap.Models.FirstOrDefault(m => m.IsCurrentlyLoaded && !m.IsVirtualCatalogProfile)
+                ?? FindStrataModelConfigForCatalogId(lm.ModelId);
+            displayLabel = matchedCfg is not null
+                ? $"{matchedCfg.DisplayName} {matchedCfg.QuantTag}".Trim()
+                : lm.ModelId;
+        }
+        else if (!string.IsNullOrWhiteSpace(_liveTelemetry.StrataApiModelId))
+        {
+            modelId = _liveTelemetry.StrataApiModelId;
+            var matchedCfg = FindStrataModelConfigForCatalogId(modelId);
+            displayLabel = matchedCfg is not null
+                ? $"{matchedCfg.DisplayName} {matchedCfg.QuantTag}".Trim()
+                : modelId;
+        }
+
+        int? maxContext = null;
+        if (!string.IsNullOrWhiteSpace(modelId))
+        {
+            var cfg = FindStrataModelConfigForCatalogId(modelId)
+                ?? _strataSnap.Models.FirstOrDefault(m => m.IsCurrentlyLoaded && !m.IsVirtualCatalogProfile);
+            if (cfg is not null)
+            {
+                try
+                {
+                    var engineSettings = _strataService.ReadModelEngineSettings(cfg);
+                    if (!string.IsNullOrWhiteSpace(engineSettings.MaxContext) &&
+                        int.TryParse(engineSettings.MaxContext.Trim(), System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture, out int parsedCtx) &&
+                        parsedCtx > 0)
+                    {
+                        maxContext = parsedCtx;
+                    }
+                }
+                catch { /* Best-effort */ }
+            }
+        }
+
+        return (modelId, displayLabel, isLoading, maxContext);
+    }
+
+    private (string Provider, string Model) ObserveExternalChatProviderChange()
+    {
+        var current = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+        if (_lastObservedChatRoute is { } prev &&
+            (!string.Equals(current.Provider, prev.Provider, StringComparison.OrdinalIgnoreCase) ||
+             !string.Equals(current.Model, prev.Model, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (!string.Equals(current.Provider, "strata", StringComparison.OrdinalIgnoreCase))
+            {
+                // User explicitly switched to Unsloth or another provider inside the embedded chat UI.
+                _chatManualProviderOverride = true;
+            }
+            else
+            {
+                // User returned to Strata inside the embedded chat UI.
+                _chatManualProviderOverride = false;
+            }
+        }
+        _lastObservedChatRoute = current;
+        return current;
+    }
+
+    /// <summary>
+    /// Automatically keeps LIME Chat defaulted to whichever model is currently running (or loading) in Strata,
+    /// while respecting explicit manual overrides to Unsloth or other providers during the session.
+    /// </summary>
+    private void SyncChatDefaultToRunningStrata(bool forceDefaultToStrata = false)
+    {
+        var (runningModelId, runningLabel, _, maxCtx) = ResolveRunningStrataModelInfo();
+
+        // Keep the `lime-active-model` display label & context window synced with Strata's active model
+        string aliasKey = $"{runningLabel ?? ""}|{maxCtx?.ToString() ?? ""}";
+        if (!string.Equals(aliasKey, _lastSyncedStrataAliasKey, StringComparison.Ordinal))
+        {
+            _lastSyncedStrataAliasKey = aliasKey;
+            AppInstallerService.SyncActiveStrataModelAliasToDsh(
+                _prefs.PreferredDshProfile,
+                runningLabel,
+                maxCtx,
+                AppendLog);
+        }
+
+        var current = ObserveExternalChatProviderChange();
+        if (_isBusy && !forceDefaultToStrata)
+            return;
+
+        if (_chatManualProviderOverride && !forceDefaultToStrata)
+            return;
+
+        bool strataHasActiveModel = !string.IsNullOrWhiteSpace(runningModelId);
+        if (!strataHasActiveModel)
+            return;
+
+        bool alreadyStrataAuto =
+            string.Equals(current.Provider, "strata", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(current.Model, "lime-active-model", StringComparison.OrdinalIgnoreCase);
+
+        if (alreadyStrataAuto)
+        {
+            _lastObservedChatRoute = ("strata", "lime-active-model");
             return;
         }
+
         var result = _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model");
-        _chatRouteChosen = result.Success;
-        AppendLog($"[Chat] {result.Message}");
+        if (result.Success)
+        {
+            _lastObservedChatRoute = ("strata", "lime-active-model");
+            AppendLog($"[Chat] Auto-selected running Strata model ({runningLabel ?? runningModelId}) as default.");
+        }
+        else
+        {
+            AppendLog($"[Chat] {result.Message}");
+        }
     }
     private bool _chatWebViewInitialized;
     private bool _chatStarting;
@@ -170,6 +289,7 @@ public sealed partial class MainForm
         };
         _chatSplashStartBtn.Click += async (_, _) =>
         {
+            if (!_appsSnap.DshInstalled) { _mainTabs.SelectedIndex = 0; return; }
             if (_chatNeedsAuthRecovery || _dshHost.IsRunning)
                 await RestartEmbeddedDshAndReloadChatAsync();
             else
@@ -304,7 +424,8 @@ public sealed partial class MainForm
         }
         else if (!_chatStarting && !_dshHost.IsRunning && !_appsSnap.DshInstalled)
         {
-            SetChatSplashStatus("DeepSeek Harness isn't installed yet. Open Setup to auto-install your local AI stack.", startBtnEnabled: true);
+            SetChatSplashStatus("Install DeepSeek Harness to start chatting.", startBtnEnabled: true);
+            if (_chatSplashStartBtn != null) _chatSplashStartBtn.Text = "Open setup";
         }
     }
 
@@ -330,6 +451,7 @@ public sealed partial class MainForm
         }
 
         var (dshProvider, dshModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+        bool isUnsloth = string.Equals(dshProvider, "unsloth", StringComparison.OrdinalIgnoreCase);
         bool isDeepSeekCloud = !string.IsNullOrWhiteSpace(dshProvider) &&
                                dshProvider.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase);
 
@@ -340,7 +462,7 @@ public sealed partial class MainForm
             ? $" · DSH v{_appsSnap.DshLatest!.Version} update available"
             : "";
 
-        if (dshProvider == "unsloth")
+        if (isUnsloth)
         {
             _statusBanner.ShowMessage($"{statePrefix} · Unsloth · {dshModel}{updatePart}", AppleBadgeTone.Blue);
         }
@@ -353,14 +475,12 @@ public sealed partial class MainForm
         }
         else
         {
-            var readyInst = _strataNativeState?.ActiveReadyInstance;
-            string loaded = readyInst?.Label
-                ?? readyInst?.ApiModelId
-                ?? _strataSnap.LoadedModel?.ModelId
-                ?? _liveTelemetry.StrataApiModelId
-                ?? "Select Model";
+            var (_, runningLabel, isLoading, _) = ResolveRunningStrataModelInfo();
+            string loaded = !string.IsNullOrWhiteSpace(runningLabel)
+                ? (isLoading ? $"Loading {runningLabel}…" : runningLabel)
+                : "Select Model";
             _statusBanner.ShowMessage(
-                $"{statePrefix} · Local Strata: {loaded} (No Login Required){updatePart}",
+                $"{statePrefix} · Local Strata: {loaded} (Auto Default){updatePart}",
                 _dshHost.IsRunning ? AppleBadgeTone.Green : AppleBadgeTone.Blue);
         }
     }
@@ -375,25 +495,28 @@ public sealed partial class MainForm
 
         if (_chatModelBadge is null || _chatModelBadge.IsDisposed) return;
 
-        var readyInst = _strataNativeState?.ActiveReadyInstance;
-        string? loadedName = readyInst?.Label ?? readyInst?.ApiModelId ?? _strataSnap.LoadedModel?.ModelId ?? _liveTelemetry.StrataApiModelId;
-        bool isLoading = _strataNativeState?.Instances.Any(i => i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase)) == true
-            || string.Equals(_strataSnap.LoadedModel?.State, "loading", StringComparison.OrdinalIgnoreCase);
+        var (_, runningLabel, isLoading, _) = ResolveRunningStrataModelInfo();
+        string? loadedName = !string.IsNullOrWhiteSpace(runningLabel) ? runningLabel : null;
         string vramPart = _liveTelemetry.HasGpuMetrics
             ? $" · {_liveTelemetry.VramUsedGb:0.0}/{_liveTelemetry.VramTotalGb:0.#} GB"
             : "";
 
-        var (dshProvider, dshModel) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
+        var (dshProvider, dshModel) = _chatStarting
+            ? DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile)
+            : ObserveExternalChatProviderChange();
+        bool isUnsloth = string.Equals(dshProvider, "unsloth", StringComparison.OrdinalIgnoreCase);
         bool isDeepSeekCloud = !string.IsNullOrWhiteSpace(dshProvider) &&
                                dshProvider.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase);
 
         string tooltipText;
-        if (dshProvider == "unsloth")
+        if (isUnsloth)
         {
             _chatModelBadge.Text = $"Unsloth · {Path.GetFileName(dshModel)}";
             _chatModelBadge.Tone = AppleBadgeTone.Blue;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
-            tooltipText = $"Unsloth · {dshModel}";
+            tooltipText = !string.IsNullOrWhiteSpace(loadedName)
+                ? $"Unsloth · {dshModel} (manual override). Local Strata running: {loadedName}{vramPart}. Click to switch back to Strata default."
+                : $"Unsloth · {dshModel} (manual override). Click to switch models or return to Strata default.";
         }
         else if (isDeepSeekCloud)
         {
@@ -402,15 +525,22 @@ public sealed partial class MainForm
             _chatModelBadge.Tone = AppleBadgeTone.Blue;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = !string.IsNullOrWhiteSpace(loadedName);
             tooltipText = !string.IsNullOrWhiteSpace(loadedName)
-                ? $"Chat is using DeepSeek Cloud ({cloudModel}). Local Strata model still in VRAM: {loadedName}{vramPart}. Click to switch back to Local Strata."
+                ? $"Chat is using DeepSeek Cloud ({cloudModel}). Local Strata model still in VRAM: {loadedName}{vramPart}. Click to switch back to Strata default."
                 : $"Chat is using DeepSeek Cloud ({cloudModel}). Click to switch back to Local Strata (no login required).";
+        }
+        else if (!string.IsNullOrWhiteSpace(loadedName) && isLoading)
+        {
+            _chatModelBadge.Text = $"Local · Loading {loadedName}…";
+            _chatModelBadge.Tone = AppleBadgeTone.Blue;
+            if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
+            tooltipText = $"Loading local Strata model ({loadedName}) — Chat will use it automatically once ready.";
         }
         else if (!string.IsNullOrWhiteSpace(loadedName))
         {
             _chatModelBadge.Text = $"Local · {loadedName}{vramPart}";
-            _chatModelBadge.Tone = isLoading ? AppleBadgeTone.Blue : AppleBadgeTone.Green;
+            _chatModelBadge.Tone = AppleBadgeTone.Green;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = true;
-            tooltipText = $"Local Strata model active (no login needed): {loadedName}{vramPart}";
+            tooltipText = $"Auto-synced with running Strata model: {loadedName}{vramPart}. Click to switch models or use Unsloth.";
         }
         else if (isLoading)
         {
@@ -421,7 +551,7 @@ public sealed partial class MainForm
         }
         else if (_liveTelemetry.StrataApiOnline || _strataHost.IsOwnedByLimeHub)
         {
-            _chatModelBadge.Text = "Local · Strata Ready";
+            _chatModelBadge.Text = "Local · Choose a model";
             _chatModelBadge.Tone = AppleBadgeTone.Orange;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
             tooltipText = "Local Strata engine is ready — click to pick a local model (no login needed).";
@@ -438,7 +568,7 @@ public sealed partial class MainForm
         _chatModelBadgePreferredWidth = _chatModelBadge.Width;
         LayoutChatTopBar();
 
-        string sig = $"{dshProvider}|{dshModel}|{loadedName}|{_dshHost.IsRunning}|{IsDshUpdateAvailable()}";
+        string sig = $"{dshProvider}|{dshModel}|{loadedName}|{isLoading}|{_dshHost.IsRunning}|{IsDshUpdateAvailable()}";
         if (!string.Equals(sig, _lastChatStatusSignature, StringComparison.Ordinal))
         {
             _lastChatStatusSignature = sig;
@@ -543,6 +673,8 @@ public sealed partial class MainForm
                 await SyncChatEmbedThemeAsync();
             };
             menu.Items.Add(focus);
+            menu.Items.Add("Repeated thinking · recovery", null, (_, _) => OpenModelSection(2));
+            menu.Items.Add("Loop adapter · 2 steps", null, (_, _) => OpenModelSection(1));
 
             const string swarm = "lime-swarm";
             bool exists = Directory.Exists(Path.Combine(SkillsHubService.GlobalDshSkillsDir, swarm))
@@ -696,7 +828,7 @@ public sealed partial class MainForm
         SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n1/3 Starting headless Strata model engine (127.0.0.1:47831)…", startBtnEnabled: false);
         try
         {
-            // 1. Start headless Strata host if runtime is available
+            // 1. Start headless Strata host if runtime is available (or attach to an already-running Strata host)
             var strataRt = BundledRuntimeService.ResolveStrataRuntime();
             if (strataRt.IsAvailable)
             {
@@ -709,22 +841,28 @@ public sealed partial class MainForm
                 {
                     _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
                     // Auto-load the first ready model if nothing is loaded yet
-                    if (_strataNativeState.ActiveReadyInstance is null &&
+                    if (_strataNativeState.ActiveOrLoadingInstance is null &&
                         _strataNativeState.Instances.Count == 0 &&
                         _strataNativeState.Catalog.FirstOrDefault(c => c.IsReady) is { } firstReady)
                     {
                         SetChatSplashStatus($"Starting Strata, Embedded AI Chat & background services…\nLoading {firstReady.Label} into Strata…", startBtnEnabled: false);
                         await _strataHost.LoadModelAsync(firstReady.ModelId, unloadOthersFirst: false);
+                        _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
                     }
                 }
+            }
+            else if (await _strataHost.IsHostReachableAsync())
+            {
+                _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
             }
 
             // 2. Ensure auto-model bridge (lime-active-model) is wired into the active DSH profile
             SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n2/3 Wiring automatic model bridge & plugins…", startBtnEnabled: false);
             _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
 
-            _initialChatRoute ??= DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
-            PreferReadyStrata();
+            // Default Chat automatically to whichever model is running/loading in Strata before DSH starts
+            // (respecting any explicit manual Unsloth/other override the user already selected this session).
+            SyncChatDefaultToRunningStrata(forceDefaultToStrata: !_chatManualProviderOverride);
 
             // 3. Start headless DeepSeek Harness server for the active profile (loads ALL installed DSH plugins!)
             SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n3/3 Opening Embedded AI Chat…", startBtnEnabled: false);
@@ -941,6 +1079,10 @@ public sealed partial class MainForm
 
     private static string BuildLimeHarnessEmbedScript(bool isDark)
     {
+        using var logo = typeof(MainForm).Assembly.GetManifestResourceStream("LimeHub.png")!;
+        using var buffer = new MemoryStream();
+        logo.CopyTo(buffer);
+        string limeIcon = Convert.ToBase64String(buffer.ToArray());
         string initialDark = isDark ? "true" : "false";
         return $$"""
         (function () {
@@ -1037,6 +1179,57 @@ public sealed partial class MainForm
             '  --accent: #16A34A;',
             '  --ring: #16A34A;',
             '}',
+            // Use the desktop app mark in DSH's brand slots, keeping its sidebar toggle intact.
+            ':root { --lime-mark: url("data:image/png;base64,{{limeIcon}}"); }',
+            '[data-slot="sidebar.brand.mark"] > svg, [data-slot="conversation.hero.brand.mark"] > svg { display:none !important; }',
+            '[data-slot="sidebar.brand.mark"]::before, [data-slot="conversation.hero.brand.mark"]::before { content:""; display:inline-block; width:26px; height:26px; background:var(--lime-mark) center/contain no-repeat; vertical-align:middle; }',
+            '[data-slot="conversation.hero.brand.mark"]::before { width:40px; height:40px; }',
+            '[class*="_headline"]:has([data-slot="conversation.hero.brand.mark"]) [class*="_titleGroup"] > span { display:none; }',
+            '[class*="_headline"]:has([data-slot="conversation.hero.brand.mark"]) [class*="_titleGroup"]::before { content:"LIME Harness"; font-weight:600; }',
+            '[data-composer-card] button[aria-label="Send message"] { background:var(--lime-action) !important; color:var(--lime-action-text) !important; }',
+            // Bind the DSH and bundled skin palettes to the host's live theme.
+            ':root[data-lime-theme="dark"] { --lime-link:#67e996; --lime-action:#4ade80; --lime-action-hover:#86efac; --lime-action-text:#082711; }',
+            ':root[data-lime-theme="light"] { --lime-link:#116633; --lime-action:#15783c; --lime-action-hover:#116633; --lime-action-text:#fff; }',
+            ':root[data-lime-theme], :root[data-lime-theme] body, :root[data-lime-theme] body #root {',
+            '  --dsw-alias-bg-base: var(--lime-canvas) !important;',
+            '  --dsh-claude-canvas: var(--lime-canvas) !important;',
+            '  --dsh-tone-canvas: var(--lime-canvas) !important;',
+            '  --dsw-alias-bg-layer-1: var(--lime-surface) !important;',
+            '  --dsw-alias-bg-overlay: var(--lime-surface) !important;',
+            '  --dsw-specific-sidebar-fill: var(--lime-surface) !important;',
+            '  --dsh-claude-card: var(--lime-surface) !important;',
+            '  --dsh-claude-sidebar-canvas: var(--lime-surface) !important;',
+            '  --dsh-tone-overlay: var(--lime-surface) !important;',
+            '  --dsw-specific-input-major: var(--lime-input) !important;',
+            '  --dsw-alias-bg-layer-2: var(--lime-input) !important;',
+            '  --dsw-alias-label-primary: var(--lime-text) !important;',
+            '  --dsh-tone-canvas-ink: var(--lime-text) !important;',
+            '  --dsw-alias-label-secondary: var(--lime-text-muted) !important;',
+            '  --dsw-alias-label-tertiary: var(--lime-text-muted) !important;',
+            '  --dsw-alias-label-caption: var(--lime-text-muted) !important;',
+            '  --dsw-alias-brand-primary: var(--lime-accent) !important;',
+            '  --dsw-alias-state-business-primary: var(--lime-accent) !important;',
+            '  --dsw-alias-button-primary-fill: var(--lime-accent) !important;',
+            '  --dsh-tone-accent: var(--lime-accent) !important;',
+            '  --dsw-focus-ring-color: var(--lime-accent) !important;',
+            '  --dsh-claude-hover-bg: var(--lime-accent-soft) !important;',
+            '  --dsw-alias-interactive-bg-hover: var(--lime-accent-soft) !important;',
+            '  --dsw-alias-border-l1: var(--lime-border) !important;',
+            '  --dsw-alias-border-l2: var(--lime-border) !important;',
+            '  --dsw-alias-border-l3: var(--lime-border) !important;',
+            '  --dsh-claude-divider: var(--lime-border) !important;',
+            '  --dsw-alias-link: var(--lime-link) !important;',
+            '  --dsw-alias-brand-text: var(--lime-link) !important;',
+            '  --dsh-claude-link: var(--lime-link) !important;',
+            '  --dsw-font-family: "Segoe UI Variable", "Segoe UI", sans-serif !important;',
+            '  accent-color: var(--lime-accent);',
+            '}',
+            'html[data-lime-theme] #root :is([class$="_mainPanel"],[class$="_scrollBody"],[class$="_composerSeat"]) { background-color:var(--lime-canvas) !important; }',
+            'html[data-lime-theme] #root [class*="_composerStack"] { border-radius:18px; box-shadow:0 0 0 1px var(--lime-border); }',
+            'html[data-lime-theme] #root [class*="_composerStack"]:focus-within { box-shadow:0 0 0 2px var(--lime-border-focus); }',
+            'html[data-lime-theme] :is([role="dialog"],[role="menu"],[role="listbox"]) { color:var(--lime-text); background-color:var(--lime-surface) !important; border:1px solid var(--lime-border); border-radius:14px; }',
+            'html[data-lime-theme] #root :is(aside,[class$="_sidebarCol"]) :is([aria-current="page"],[aria-selected="true"]) { background:var(--lime-accent-soft) !important; color:var(--lime-link) !important; }',
+            'html[data-lime-theme] #root :is(button,a):focus-visible { outline:2px solid var(--lime-link); outline-offset:2px; }',
             'html, body, #root, #app {',
             '  background-color: var(--lime-canvas) !important;',
             '  color: var(--lime-text);',
@@ -1044,20 +1237,6 @@ public sealed partial class MainForm
             'aside, [data-sidebar], #root [class$="_sidebarCol"] {',
             '  background-color: var(--lime-surface) !important;',
             '  border-color: var(--lime-border) !important;',
-            '}',
-            ':root[data-lime-theme="dark"] [class*="card" i],',
-            ':root[data-lime-theme="dark"] [role="dialog"],',
-            ':root[data-lime-theme="dark"] [role="menu"],',
-            ':root[data-lime-theme="dark"] [role="listbox"] {',
-            '  background-color: var(--lime-surface);',
-            '  border-color: var(--lime-border);',
-            '}',
-            ':root[data-lime-theme="light"] [class*="card" i],',
-            ':root[data-lime-theme="light"] [role="dialog"],',
-            ':root[data-lime-theme="light"] [role="menu"],',
-            ':root[data-lime-theme="light"] [role="listbox"] {',
-            '  background-color: var(--lime-surface);',
-            '  border-color: var(--lime-border);',
             '}',
             'textarea, input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="password"], [contenteditable="true"] {',
             '  background-color: var(--lime-input);',
@@ -1326,6 +1505,7 @@ public sealed partial class MainForm
             SetChatSplashStatus("Reloading Embedded AI Chat & plugins…", startBtnEnabled: false);
 
             _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
+            SyncChatDefaultToRunningStrata(forceDefaultToStrata: !_chatManualProviderOverride);
             var res = await _dshHost.RestartAsync(_prefs.PreferredDshProfile, AppendLog);
             if (!res.Success || string.IsNullOrEmpty(_dshHost.CurrentUrl))
             {
@@ -1350,7 +1530,7 @@ public sealed partial class MainForm
         }
     }
 
-    private sealed record LocalModelRow(string Id, string Label, string Provider, bool Loaded, bool Selected);
+    private sealed record LocalModelRow(string Id, string Label, string Provider, bool Loaded, bool Loading, bool Selected);
 
     private void ShowChatModelPickerMenu(Control anchor)
     {
@@ -1363,20 +1543,36 @@ public sealed partial class MainForm
         {
             var p = AppleTheme.Current;
             var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
-            var (provider, model) = DshHostService.ReadActiveDefaultProviderModel(_prefs.PreferredDshProfile);
-            var active = _strataNativeState?.ActiveReadyInstance;
+            var (provider, model) = ObserveExternalChatProviderChange();
+            bool isStrataProvider = string.Equals(provider, "strata", StringComparison.OrdinalIgnoreCase);
+            bool isUnslothProvider = string.Equals(provider, "unsloth", StringComparison.OrdinalIgnoreCase);
+            var active = _strataNativeState?.ActiveOrLoadingInstance;
             var rows = new List<LocalModelRow>();
             foreach (var m in _strataNativeState?.Catalog.Where(x => x.IsInstalled && x.IsReady) ?? [])
             {
-                bool loaded = m.IsLoaded && string.Equals(m.LoadedStatus, "ready", StringComparison.OrdinalIgnoreCase);
-                rows.Add(new(m.ModelId, m.Label, "Strata", loaded,
-                    loaded && string.Equals(provider, "strata", StringComparison.OrdinalIgnoreCase) &&
-                    (active?.Id == m.LoadedInstanceId || string.Equals(model, m.ModelId, StringComparison.OrdinalIgnoreCase))));
+                bool ready = m.IsLoaded && string.Equals(m.LoadedStatus, "ready", StringComparison.OrdinalIgnoreCase);
+                bool loading = m.IsLoaded && string.Equals(m.LoadedStatus, "loading", StringComparison.OrdinalIgnoreCase);
+                bool matchesActive = active is not null &&
+                    (string.Equals(active.Id, m.LoadedInstanceId, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(active.Model, m.ModelId, StringComparison.OrdinalIgnoreCase));
+                bool selected = isStrataProvider && (ready || loading) &&
+                    (matchesActive || string.Equals(model, m.ModelId, StringComparison.OrdinalIgnoreCase));
+                rows.Add(new(m.ModelId, m.Label, "Strata", ready, loading, selected));
             }
             if (rows.Count == 0)
+            {
                 foreach (var m in _strataSnap.Models.Where(x => !x.IsVirtualCatalogProfile && File.Exists(x.FilePath)))
-                    rows.Add(new(m.ModelName, m.DisplayName + " " + m.QuantTag, "Strata", m.IsCurrentlyLoaded,
-                        m.IsCurrentlyLoaded && string.Equals(provider, "strata", StringComparison.OrdinalIgnoreCase)));
+                {
+                    bool loading = m.IsCurrentlyLoaded && string.Equals(m.LoadedState, "loading", StringComparison.OrdinalIgnoreCase);
+                    bool ready = m.IsCurrentlyLoaded && !loading;
+                    rows.Add(new(m.ModelName, m.DisplayName + " " + m.QuantTag, "Strata", ready, loading,
+                        m.IsCurrentlyLoaded && isStrataProvider));
+                }
+            }
+            if (isUnslothProvider && !string.IsNullOrWhiteSpace(model))
+            {
+                rows.Add(new(model, model, "Unsloth", false, false, true));
+            }
 
             var panel = new Panel { Size = new Size(width, 320), BackColor = p.CardBackground };
             var headerLabel = new Label
@@ -1422,17 +1618,26 @@ public sealed partial class MainForm
             };
             panel.Controls.AddRange([headerLabel, searchHost, list, empty]);
             menu.Items.Add(new ToolStripControlHost(panel) { Padding = Padding.Empty, Margin = Padding.Empty, AutoSize = false, Size = panel.Size });
+            if (!isStrataProvider || _chatManualProviderOverride)
+            {
+                var (_, runningLabel, _, _) = ResolveRunningStrataModelInfo();
+                string returnLabel = !string.IsNullOrWhiteSpace(runningLabel)
+                    ? $"↩ Use running Strata model ({runningLabel})"
+                    : "↩ Follow Strata automatically (Default)";
+                menu.Items.Add(returnLabel, null, async (_, _) => await ReturnChatToStrataDefaultAsync());
+            }
+            menu.Items.Add("Browse and download models…", null, (_, _) => OpenModelSection(4));
             void Filter()
             {
                 var prior = list.SelectedItem;
                 list.BeginUpdate();
                 list.Items.Clear();
                 foreach (var entry in rows.Where(x => (x.Label + " " + x.Provider).Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(x => x.Selected).ThenByDescending(x => x.Loaded).ThenBy(x => x.Label))
+                    .OrderByDescending(x => x.Selected).ThenByDescending(x => x.Loaded).ThenByDescending(x => x.Loading).ThenBy(x => x.Label))
                     list.Items.Add(entry);
                 if (list.Items.Count > 0) list.SelectedIndex = prior != null && list.Items.Contains(prior) ? list.Items.IndexOf(prior) : 0;
                 list.EndUpdate();
-                empty.Text = rows.Count == 0 ? "No installed local models. Open Models to download one." : "No matching installed models";
+                empty.Text = rows.Count == 0 ? "No local models yet. Browse below to install one." : "No matching installed models";
                 empty.Visible = list.Items.Count == 0;
                 list.Visible = list.Items.Count != 0;
                 if (list.Items.Count == 0) empty.BringToFront();
@@ -1458,14 +1663,19 @@ public sealed partial class MainForm
                     using var fill = new SolidBrush(AppleTheme.WithAlpha(p.AccentBlue, p.IsDark ? 42 : 24));
                     g.FillPath(fill, path);
                 }
-                var dotColor = item.Selected ? p.Green : (item.Loaded ? p.AccentBlue : p.TextTertiary);
+                var dotColor = item.Selected ? p.Green : ((item.Loaded || item.Loading) ? p.AccentBlue : p.TextTertiary);
                 using (var dotBrush = new SolidBrush(dotColor))
                     g.FillEllipse(dotBrush, b.X + 14, b.Y + 19, 8, 8);
                 var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
                 using var titleFont = AppleTheme.MakeFont(9.0f, FontStyle.Bold);
                 using var subFont = AppleTheme.MakeFont(7.8f, FontStyle.Regular);
                 TextRenderer.DrawText(g, item.Label, titleFont, new Rectangle(b.X + 30, b.Y + 5, b.Width - 62, 20), p.TextPrimary, flags);
-                TextRenderer.DrawText(g, item.Provider + (item.Selected ? "  ·  Active" : item.Loaded ? "  ·  Loaded" : "  ·  Installed"),
+                string statusText = item.Provider == "Strata"
+                    ? (item.Selected
+                        ? (item.Loading ? "  ·  Loading (Auto Default)" : "  ·  Active (Auto Default)")
+                        : item.Loaded ? "  ·  Running in Strata" : item.Loading ? "  ·  Loading…" : "  ·  Installed")
+                    : (item.Selected ? "  ·  Active (Override)" : "  ·  Available");
+                TextRenderer.DrawText(g, item.Provider + statusText,
                     subFont, new Rectangle(b.X + 30, b.Y + 25, b.Width - 52, 18), item.Selected ? p.AccentBlue : p.TextSecondary, flags);
                 if (item.Selected)
                 {
@@ -1497,9 +1707,18 @@ public sealed partial class MainForm
                 search.Focus();
                 var available = await DshHostService.GetInstalledUnslothModelsAsync(_prefs.PreferredDshProfile);
                 if (menu.IsDisposed || !menu.Visible || available.Length == 0) return;
-                rows.AddRange(available.Select(id => new LocalModelRow(id, id, "Unsloth", false,
-                    string.Equals(provider, "unsloth", StringComparison.OrdinalIgnoreCase) && string.Equals(model, id, StringComparison.OrdinalIgnoreCase))));
-                Filter();
+                var existingUnsloth = new HashSet<string>(
+                    rows.Where(r => r.Provider == "Unsloth").Select(r => r.Id),
+                    StringComparer.OrdinalIgnoreCase);
+                bool added = false;
+                foreach (var id in available)
+                {
+                    if (!existingUnsloth.Add(id)) continue;
+                    rows.Add(new LocalModelRow(id, id, "Unsloth", false, false,
+                        isUnslothProvider && string.Equals(model, id, StringComparison.OrdinalIgnoreCase)));
+                    added = true;
+                }
+                if (added) Filter();
             };
             return menu;
         }, offset);
@@ -1513,14 +1732,57 @@ public sealed partial class MainForm
         {
             var res = await Task.Run(() =>
                 _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, provider, modelId));
-            if (res.Success) _chatRouteChosen = true;
+            if (res.Success)
+            {
+                _chatManualProviderOverride = !string.Equals(provider, "strata", StringComparison.OrdinalIgnoreCase);
+                _lastObservedChatRoute = (provider, modelId);
+            }
             AppendLog($"[Chat] {res.Message}");
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(
                 res.Success
-                    ? $"Selected {displayLabel}. Make sure Unsloth is running."
+                    ? $"Selected {displayLabel} (manual override — pick any Strata model anytime to return to auto default)."
                     : res.Message,
                 res.Success ? AppleBadgeTone.Blue : AppleBadgeTone.Red);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task ReturnChatToStrataDefaultAsync()
+    {
+        if (_isBusy) return;
+        _chatManualProviderOverride = false;
+
+        var (runningModelId, runningLabel, _, _) = ResolveRunningStrataModelInfo();
+        if (!string.IsNullOrWhiteSpace(runningModelId))
+        {
+            await LoadStrataModelAndSyncChatAsync(runningModelId, runningLabel ?? runningModelId);
+            return;
+        }
+
+        if (_strataNativeState?.Catalog.FirstOrDefault(c => c.IsInstalled && c.IsReady) is { } firstReady)
+        {
+            await LoadStrataModelAndSyncChatAsync(firstReady.ModelId, firstReady.Label);
+            return;
+        }
+
+        SetBusy(true, "Returning Chat to automatic Strata default…", indeterminate: true);
+        try
+        {
+            var res = await Task.Run(() =>
+                _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model"));
+            if (res.Success)
+                _lastObservedChatRoute = ("strata", "lime-active-model");
+            SyncChatDefaultToRunningStrata(forceDefaultToStrata: true);
+            UpdateChatActiveModelHeader();
+            _statusBanner.ShowMessage(
+                res.Success
+                    ? "Chat is now set to follow whichever model runs in Strata automatically."
+                    : res.Message,
+                res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
         }
         finally
         {
@@ -1572,14 +1834,19 @@ public sealed partial class MainForm
                 return;
             }
 
+            _chatManualProviderOverride = false;
+
+            bool alreadyActiveOrLoading = _strataNativeState?.ActiveOrLoadingInstance is { } currentInst &&
+                                          (string.Equals(currentInst.Model, modelId, StringComparison.OrdinalIgnoreCase) ||
+                                           string.Equals(currentInst.ApiModelId, modelId, StringComparison.OrdinalIgnoreCase));
             bool alreadyReady = _strataNativeState?.ActiveReadyInstance is { } ready &&
                                 (string.Equals(ready.Model, modelId, StringComparison.OrdinalIgnoreCase) ||
                                  string.Equals(ready.ApiModelId, modelId, StringComparison.OrdinalIgnoreCase));
 
             OperationResult res;
-            if (alreadyReady)
+            if (alreadyActiveOrLoading)
             {
-                res = new OperationResult(true, $"Switched Chat to Local Strata: {displayName} (no login required).");
+                res = new OperationResult(true, $"Switched Chat to Local Strata: {displayName} (Auto Default).");
             }
             else
             {
@@ -1589,14 +1856,16 @@ public sealed partial class MainForm
             if (res.Success)
             {
                 res = _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model");
-                if (res.Success) _chatRouteChosen = true;
+                if (res.Success)
+                    _lastObservedChatRoute = ("strata", "lime-active-model");
             }
             _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+            SyncChatDefaultToRunningStrata(forceDefaultToStrata: true);
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage(
                 res.Success
                     ? (alreadyReady
-                        ? $"Switched Chat to Local Strata: {displayName} (No Login Required)."
+                        ? $"Switched Chat to Local Strata: {displayName} (Auto Default)."
                         : $"Loading {displayName} — Chat automatically routes to Local Strata once ready!")
                     : res.Message,
                 res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
@@ -1618,6 +1887,7 @@ public sealed partial class MainForm
                 await _strataHost.UnloadInstanceAsync(inst.Id);
 
             _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+            SyncChatDefaultToRunningStrata();
             UpdateChatActiveModelHeader();
             _statusBanner.ShowMessage("Unloaded Strata model and freed GPU VRAM.", AppleBadgeTone.Green);
         }

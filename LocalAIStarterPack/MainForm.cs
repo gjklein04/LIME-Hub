@@ -138,7 +138,6 @@ public sealed partial class MainForm : Form
 
     // Live-updating Hero Metric Strip references (updated by 2.2s telemetry poll without rebuilding tabs)
     private HeroMetricStripControl? _setupHeroMetrics;
-    private HeroMetricStripControl? _strataHeroMetrics;
     private HeroMetricStripControl? _hwHeroMetrics;
 
     // Dynamic check tracking for Strata Tweaks tab
@@ -169,7 +168,6 @@ public sealed partial class MainForm : Form
         else if (clampedMain == 2) _skillsSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 3) _mcpSubTabIndex = Math.Clamp(initialSubTab, 0, 1);
         else if (clampedMain == 4) _strataSubTabIndex = Math.Clamp(initialSubTab, 0, 4);
-        else if (clampedMain == 6) _guideSubTabIndex = Math.Clamp(initialSubTab, 0, 3);
 
         Text = "LIME Harness — Local AI Model Environment";
         FormBorderStyle = FormBorderStyle.None;
@@ -300,7 +298,7 @@ public sealed partial class MainForm : Form
             Location = new Point(0, 0),
             Size = new Size(10, 10),
             Visible = false,
-            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata & Models", "◉ Hardware", "ⓘ Guide", "⚙ Settings", "Chat"],
+            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata & Models", "◉ Hardware", "", "⚙ Settings", "Chat"],
             SelectedIndex = clampedMain,
         };
         _mainTabs.SelectedIndexChanged += async (_, _) =>
@@ -710,6 +708,23 @@ public sealed partial class MainForm : Form
         Activate();
     }
 
+    private void JumpToInstalledItem(int tab, string key)
+    {
+        switch (tab)
+        {
+            case 1: _pluginsSubTabIndex = 0; break;
+            case 2: _skillsSubTabIndex = 0; break;
+            case 3: _mcpSubTabIndex = 0; break;
+        }
+        if (_mainTabs.SelectedIndex == tab) RebuildActiveMainTab();
+        else _mainTabs.SelectedIndex = tab;
+        var row = _contentHost.Controls.Find("item-" + key, true).FirstOrDefault();
+        if (row is null) return;
+        var scroll = _contentHost.Controls.OfType<ScrollableContentPanel>().FirstOrDefault();
+        scroll?.ScrollControlIntoView(row);
+        _toolTip.Show(key, row, 12, 0, 1800);
+    }
+
     private void OpenCommandPalette()
     {
         if (_quickCommands is { IsDisposed: false }) { _quickCommands.Activate(); return; }
@@ -717,14 +732,17 @@ public sealed partial class MainForm : Form
         var entries = new List<CommandPaletteEntry>
         {
             new("Open Embedded Chat (DeepSeek Harness)", "Chat with your loaded Strata model & all DSH plugins inside LIME Harness", "Navigate", VectorIconKind.MessageSquare, () => _mainTabs.SelectedIndex = 8),
-            new("Download or Start Strata Models", "Browse Strata catalog, download models, load/unload & global settings", "Navigate", VectorIconKind.Download, () => { _strataSubTabIndex = 4; _mainTabs.SelectedIndex = 4; }),
+            new("Download or Start Strata Models", "Browse Strata catalog, download models, load/unload & global settings", "Navigate", VectorIconKind.Download, () => OpenModelSection(4)),
             new("Go to Setup", "Installers, Launch Stack, Doctor & Profile Share", "Navigate", VectorIconKind.Sparkles, () => _mainTabs.SelectedIndex = 0),
             new("Go to Plugins & Hub", "Manage Starter Pack, Update All & 7,900+ Hub plugins", "Navigate", VectorIconKind.Blocks, () => _mainTabs.SelectedIndex = 1),
             new("Go to Skills Hub", "Installed skills, skills.sh Discover & Skill Creator", "Navigate", VectorIconKind.Layers, () => _mainTabs.SelectedIndex = 2),
             new("Go to MCP Servers", "Studio MCPs, live Test & Discover MCP Hub", "Navigate", VectorIconKind.Server, () => _mainTabs.SelectedIndex = 3),
+            new("Loop adapter · 2 steps", "Download or select a Qwen4 safetensors adapter, configure ESP", "Navigate", VectorIconKind.Zap, () => OpenModelSection(1)),
+            new("Offline mode, backups and updates", "Open advanced settings", "Navigate", VectorIconKind.Sliders, OpenAdvancedSettings),
+            new("Profiles and add-ons", "Default, Max Speed or a custom profile", "Navigate", VectorIconKind.Sparkles, () => { _setupShowAdvanced = true; _mainTabs.SelectedIndex = 0; RebuildActiveMainTab(); }),
+            new("Loop recovery", "Manage reasoning recovery and stuck thinking for the selected model", "Navigate", VectorIconKind.Shield, () => OpenModelSection(2)),
             new("Go to Strata & Models", "Downloads, Start/Unload, Speed presets, Speed Test, ESP & Loop", "Navigate", VectorIconKind.Zap, () => _mainTabs.SelectedIndex = 4),
             new("Go to Hardware & Logs", "Live GPU VRAM/Temp meters, VRAM fit & activity log", "Navigate", VectorIconKind.Cpu, () => _mainTabs.SelectedIndex = 5),
-            new("Open Setup & Model Guide", "Step-by-step Strata, DSH, Offline ComfyUI + Blender 3D pipeline & best local models", "Navigate", VectorIconKind.Info, () => _mainTabs.SelectedIndex = 6),
             new("Go to Settings", "Display language, theme, tray, offline mode & shortcuts", "Navigate", VectorIconKind.Sliders, () => _mainTabs.SelectedIndex = 7),
 
             new("Run 10s Local Speed Test", "Benchmark live Strata TTFT & decode tok/s on 127.0.0.1:47831", "Action", VectorIconKind.Zap, async () => { _mainTabs.SelectedIndex = 4; await RunStrataSpeedTestAsync(); }),
@@ -746,12 +764,18 @@ public sealed partial class MainForm : Form
             new("Restart Headless ComfyUI", "Cleanly restart background headless ComfyUI on 127.0.0.1:8000", "Action", VectorIconKind.Refresh, async () => await RestartHeadlessComfyUiWithUiAsync()),
         };
 
-        // Add MCP servers & installed plugins for instant jumping
-        foreach (var mcp in _mcpSnap.Servers.Take(12))
-        {
-            var cap = mcp;
-            entries.Add(new($"MCP: {cap.Config.DisplayName}", cap.Config.SummaryLine(), "MCP", VectorIconKind.Server, () => { _mainTabs.SelectedIndex = 3; _mcpSubTabIndex = 0; RebuildActiveMainTab(); }));
-        }
+        foreach (var model in _strataSnap.Models.Where(m => !m.IsVirtualCatalogProfile))
+            entries.Add(new($"Edit {EditingLabel(model)}", model.FileName, "Model", VectorIconKind.Sliders,
+                () => OpenModelSettingsForConfig(model)));
+        foreach (var plugin in _dshSnap.Plugins)
+            entries.Add(new(plugin.DisplayName, plugin.PackageName, "Plugin", VectorIconKind.Blocks,
+                () => JumpToInstalledItem(1, plugin.PackageName)));
+        foreach (var skill in _installedSkills)
+            entries.Add(new($"/{skill.Slug}", skill.ScopeLabel, "Skill", VectorIconKind.Layers,
+                () => JumpToInstalledItem(2, skill.Slug)));
+        foreach (var mcp in _mcpSnap.Servers)
+            entries.Add(new(mcp.Config.DisplayName, mcp.Config.ServerName, "MCP", VectorIconKind.Server,
+                () => JumpToInstalledItem(3, mcp.Config.ServerName)));
 
         var dlg = _quickCommands = new CommandPaletteDialog(entries);
         dlg.StartPosition = FormStartPosition.Manual;
@@ -787,12 +811,17 @@ public sealed partial class MainForm : Form
             _dshSnap.IsDshRunning = _appsSnap.DshRunning;
             _appsSnap.ComfyUiRunning = _comfyHost.IsRunning || snap.ComfyUiOnline || AppInstallerService.IsProcessRunning("ComfyUI");
 
-            if (snap.StrataApiOnline && (_mainTabs.SelectedIndex == 8 || (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4)))
+            bool strataModelChanged = !string.Equals(snap.StrataApiModelId, _lastTelemetryStrataModelId, StringComparison.OrdinalIgnoreCase);
+            _lastTelemetryStrataModelId = snap.StrataApiModelId;
+
+            if (snap.StrataApiOnline &&
+                (strataModelChanged || _strataNativeState is null || _mainTabs.SelectedIndex == 8 || (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4)))
             {
                 await RefreshStrataNativeStateAsync(forceRefresh: false);
             }
             else
             {
+                SyncChatDefaultToRunningStrata();
                 UpdateChatActiveModelHeader();
             }
 
@@ -888,8 +917,6 @@ public sealed partial class MainForm : Form
     {
         if (_setupHeroMetrics is { IsDisposed: false })
             _setupHeroMetrics.Cells = BuildSetupHeroCells();
-        if (_strataHeroMetrics is { IsDisposed: false })
-            _strataHeroMetrics.Cells = BuildStrataHeroCells();
         if (_hwHeroMetrics is { IsDisposed: false })
             _hwHeroMetrics.Cells = BuildHardwareHeroCells();
     }
@@ -906,14 +933,14 @@ public sealed partial class MainForm : Form
         bool strataRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline || _appsSnap.StrataRunning || _strataSnap.IsDesktopRunning;
         bool dshRunning = _dshHost.IsRunning || _dshSnap.IsDshRunning;
         bool bothRunning = strataRunning && dshRunning;
-        string stackVal = bothRunning
+        string stackVal = !_appsSnap.StrataInstalled || !_appsSnap.DshInstalled ? "Setup" : bothRunning
             ? "Online"
             : (strataRunning
                 ? "Strata Live"
-                : (dshRunning ? "Chat Live" : "Ready"));
+                : (dshRunning ? "Chat Live" : "Stopped"));
         string stackUnit = _liveTelemetry.StrataApiOnline && _liveTelemetry.StrataApiLatencyMs > 0
             ? $"{_liveTelemetry.StrataApiLatencyMs} ms"
-            : $"{_strataSnap.Models.Count} models";
+            : _strataSnap.Models.Count == 1 ? "1 model" : $"{_strataSnap.Models.Count} models";
 
         string extVal = $"{_dshSnap.InstalledStarterCount}/{Math.Max(1, _dshSnap.TotalStarterCount)}";
         string extUnit = $"plugins · {_mcpSnap.ActiveCount} MCP";
@@ -923,32 +950,6 @@ public sealed partial class MainForm : Form
             new("GPU VRAM", vramVal, vramUnit, AccentValue: false),
             new("LOCAL STACK", stackVal, stackUnit, AccentValue: bothRunning || _liveTelemetry.StrataApiOnline),
             new("EXTENSIONS", extVal, extUnit, AccentValue: false),
-        ];
-    }
-
-    private HeroMetricCell[] BuildStrataHeroCells()
-    {
-        var lastBench = _benchmarkHistory.FirstOrDefault();
-        string speedVal = lastBench is not null ? $"{lastBench.TokensPerSec:0.0}" : "Run Test";
-        string speedUnit = lastBench is not null ? $"tok/s · {lastBench.TtftMs:0}ms" : "click to bench";
-
-        int activeOn = _activeModel is not null ? _strataService.CountActiveSupportedFeatures(_activeModel, _workingState) : 0;
-        int totalSupported = _activeModel is not null
-            ? StrataService.AllFeatures.Count(f => _strataService.IsFeatureVisibleForModel(f, _activeModel) && _strataService.IsFeatureSupported(f, _activeModel))
-            : 0;
-
-        string vramVal = _liveTelemetry.HasGpuMetrics
-            ? $"{_liveTelemetry.VramUsedGb:0.0}"
-            : $"{_hardware.PrimaryGpu.VramGb:0.#}";
-        string vramUnit = _liveTelemetry.HasGpuMetrics
-            ? $"/ {_liveTelemetry.VramTotalGb:0.#} GB"
-            : "GB GPU";
-
-        return
-        [
-            new("SPEED BENCHMARK", speedVal, speedUnit, AccentValue: lastBench is not null),
-            new("ACTIVE TWEAKS", $"{activeOn}", $"/ {totalSupported} ON", AccentValue: activeOn > 0),
-            new("GPU VRAM", vramVal, vramUnit, AccentValue: false),
         ];
     }
 
@@ -1098,7 +1099,7 @@ public sealed partial class MainForm : Form
     // ==================== UNIFIED PENDING STAGING HELPERS ====================
     private bool HasPendingPluginChanges() => _pendingPluginToggles.Count > 0;
     private bool HasPendingMcpChanges() => _pendingMcpUpserts.Count > 0 || _pendingMcpRemovals.Count > 0;
-    private bool HasPendingStrataChanges() => _pendingStrataHwProfile is not null || HasUnsavedStrataChanges();
+    private bool HasPendingStrataChanges() => _pendingStrataPresetName is "Stock" or "Direct answers" || _pendingStrataHwProfile is not null || HasUnsavedStrataChanges();
 
     private int CountTotalPendingChanges()
     {
@@ -1141,6 +1142,12 @@ public sealed partial class MainForm : Form
         bool pluginsChanged = HasPendingPluginChanges();
         bool mcpChanged = HasPendingMcpChanges();
 
+        if (strataChanged && _engineDraftChanged)
+        {
+            _statusBanner.ShowMessage("Save or close the model settings in Library before applying presets.", AppleBadgeTone.Orange);
+            return;
+        }
+
         if (!strataChanged && !pluginsChanged && !mcpChanged)
         {
             _statusBanner.ShowMessage("No pending changes to apply.", AppleBadgeTone.Blue);
@@ -1153,7 +1160,11 @@ public sealed partial class MainForm : Form
         {
             int onCount = _strataService.CountActiveSupportedFeatures(_activeModel, _workingState);
             string presetSuffix = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $" [{_pendingStrataPresetName}]" : "";
-            summary.Add($"Strata Tweaks → {_activeModel.DisplayName}{presetSuffix} ({onCount} tweak{(onCount == 1 ? "" : "s")} enabled)");
+            if (_pendingStrataPresetName == "Direct answers")
+                summary.Add("Set thinking and effort to Off. Restore Auto in the model’s engine settings.");
+            if (_pendingStrataPresetName == "Stock")
+                summary.Add("Reset model tuning, including context, memory, reasoning and adapter overrides.");
+            summary.Add($"Strata Tweaks → {EditingLabel(_activeModel)} • {_activeModel.FileName}{presetSuffix} ({onCount} tweak{(onCount == 1 ? "" : "s")} enabled)");
         }
         foreach (var kv in _pendingPluginToggles)
         {
@@ -1272,9 +1283,14 @@ public sealed partial class MainForm : Form
                     }
 
                     // Always apply exact final _workingState flags so any manual tweaks after clicking a preset are preserved!
-                    var twRes = _strataService.ApplyTweakState(model, _workingState, _strataSnap);
+                    var twRes = _strataService.ApplyTweakState(model, _workingState, _strataSnap, resetOverrides: _pendingStrataPresetName == "Stock",
+                        directAnswers: _pendingStrataPresetName == "Direct answers");
                     AppendLog($"[Strata Tweaks] {twRes.Message}");
-                    if (twRes.Success) results.Add($"Saved {model.FileName}");
+                    if (twRes.Success)
+                    {
+                        CloseEngineEditor();
+                        results.Add($"Saved {model.FileName}");
+                    }
                     else errors.Add(twRes.Message);
                 }
 
@@ -1963,7 +1979,6 @@ public sealed partial class MainForm : Form
             _activeLogTextBox = null;
             _customPluginInput = null;
             _setupHeroMetrics = null;
-            _strataHeroMetrics = null;
             _hwHeroMetrics = null;
             _visibleStrataCheckBoxes.Clear();
             // Drop tooltip links to controls that are about to be disposed, otherwise a ghost
@@ -1971,9 +1986,7 @@ public sealed partial class MainForm : Form
             _toolTip.RemoveAll();
             ReapplyChromeToolTips();
 
-            foreach (Control c in _contentHost.Controls)
-                c.Dispose();
-            _contentHost.Controls.Clear();
+            while (_contentHost.Controls.Count > 0) _contentHost.Controls[0].Dispose();
 
             switch (_mainTabs.SelectedIndex)
             {
@@ -1983,7 +1996,6 @@ public sealed partial class MainForm : Form
                 case 3: BuildMcpTab(); break;
                 case 4: BuildStrataTweakerTab(); break;
                 case 5: BuildHardwareAndLogsTab(); break;
-                case 6: BuildGuideTab(); break;
                 default: BuildSettingsTab(); break;
             }
         }
@@ -2000,7 +2012,6 @@ public sealed partial class MainForm : Form
             2 => $"s{_skillsSubTabIndex}",
             3 => $"m{_mcpSubTabIndex}",
             4 => $"t{_strataSubTabIndex}",
-            6 => $"g{_guideSubTabIndex}",
             _ => "",
         };
 
@@ -2021,6 +2032,13 @@ public sealed partial class MainForm : Form
         _toolTip.SetToolTip(_btnRefresh, "Rescan Strata, DeepSeek Harness, Plugins, Skills, MCP Servers & Hardware");
         if (_btnUpdate.Visible)
             _toolTip.SetToolTip(_btnUpdate, "Download and auto-update to the latest LIME Harness GitHub release");
+    }
+
+    private void OpenAdvancedSettings()
+    {
+        _settingsShowAdvanced = true;
+        if (_mainTabs.SelectedIndex == 7) RebuildActiveMainTab();
+        else _mainTabs.SelectedIndex = 7;
     }
 
     private bool IsEverythingGreen()
@@ -2079,13 +2097,13 @@ public sealed partial class MainForm : Form
             }
             else if (_appsSnap.StrataInstalled && _appsSnap.DshInstalled && IsEverythingGreen())
             {
-                _btnBottomPrimary.Text = "🚀 Launch Stack";
+                _btnBottomPrimary.Text = _strataSnap.Models.Count == 0 ? "Browse models" : "Open chat";
                 _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
                 _btnBottomPrimary.Enabled = !_isBusy;
             }
             else
             {
-                _btnBottomPrimary.Text = "✦ Auto-Setup All";
+                _btnBottomPrimary.Text = NetworkGuard.OfflineMode ? "Offline settings" : "Set up local AI";
                 _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
                 _btnBottomPrimary.Enabled = !_isBusy;
             }
@@ -2164,22 +2182,6 @@ public sealed partial class MainForm : Form
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomPrimary.Enabled = !_isBusy;
         }
-        else if (tab == 6) // Guide
-        {
-            _btnBottomLeft1.Visible = true;
-            _btnBottomLeft1.Text = "Go to Setup";
-            _btnBottomLeft1.Variant = AppleButtonVariant.Subtle;
-            _btnBottomLeft1.Enabled = !_isBusy;
-
-            _btnBottomLeft2.Visible = true;
-            _btnBottomLeft2.Text = "Best ComfyUI Models";
-            _btnBottomLeft2.Variant = AppleButtonVariant.Secondary;
-            _btnBottomLeft2.Enabled = !_isBusy;
-
-            _btnBottomPrimary.Text = LocalizationService.T("bottom.launch_stack", "🚀 Launch Stack");
-            _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
-            _btnBottomPrimary.Enabled = !_isBusy && _appsSnap.StrataInstalled && _appsSnap.DshInstalled;
-        }
         else if (tab == 8) // Embedded Chat (DeepSeek Harness + Auto Strata Model)
         {
             _btnBottomLeft1.Visible = true;
@@ -2242,9 +2244,6 @@ public sealed partial class MainForm : Form
             case 5:
                 RefreshAllState(showToast: true, allowAutoSelect: false);
                 break;
-            case 6:
-                _mainTabs.SelectedIndex = 0;
-                break;
             case 7:
                 OpenFolderSafe(Path.GetDirectoryName(UserPrefsService.PrefsFilePath));
                 break;
@@ -2286,10 +2285,6 @@ public sealed partial class MainForm : Form
             case 5:
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
                 break;
-            case 6:
-                _guideSubTabIndex = 3;
-                RebuildActiveMainTab();
-                break;
             case 7:
                 await RefreshOnlineReleasesAsync(silent: true);
                 await CheckForLimeUpdateAsync(silent: false, autoApplyIfFound: true);
@@ -2314,8 +2309,9 @@ public sealed partial class MainForm : Form
         switch (tab)
         {
             case 0:
-                if (_appsSnap.StrataInstalled && _appsSnap.DshInstalled && IsEverythingGreen())
-                    await LaunchLocalAiStackAsync();
+                if (IsEverythingGreen() && _strataSnap.Models.Count == 0) OpenModelSection(4);
+                else if (IsEverythingGreen()) await LaunchLocalAiStackAsync();
+                else if (NetworkGuard.OfflineMode) OpenAdvancedSettings();
                 else
                     await RunUltimateAutoSetupAsync();
                 break;
@@ -2337,7 +2333,6 @@ public sealed partial class MainForm : Form
             case 5:
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
                 break;
-            case 6:
             case 7:
                 await LaunchLocalAiStackAsync();
                 break;
@@ -2367,6 +2362,13 @@ public sealed partial class MainForm : Form
                 ShowChatDefaultBanner();
                 break;
             case 0:
+                if (!_appsSnap.StrataInstalled || !_appsSnap.DshInstalled || _strataSnap.Models.Count == 0)
+                {
+                    _statusBanner.ShowMessage(!_appsSnap.StrataInstalled || !_appsSnap.DshInstalled
+                        ? "Install Strata and DeepSeek Harness to start."
+                        : "Open Models to install your first model.", AppleBadgeTone.Orange);
+                    break;
+                }
                 _statusBanner.ShowMessage(
                     $"Ready • {(_prefs.ActiveSetupProfile == "max-speed" ? "Max Speed" : "Default")} • {_hardware.PrimaryGpu.Name} • {_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount} plugins",
                     AppleBadgeTone.Green);
@@ -2394,9 +2396,6 @@ public sealed partial class MainForm : Form
             case 5:
                 _statusBanner.ShowMessage($"{_hardware.TierLabel} • {_hardware.RecommendedPoolWorkers} workers • {_hardware.RecommendedVramReserveMib} MiB reserve", AppleBadgeTone.Blue);
                 break;
-            case 6:
-                _statusBanner.ShowMessage("Guide • Strata, DeepSeek Harness, 100% Offline ComfyUI → Blender 3D Pipeline & Best Local Models", AppleBadgeTone.Green);
-                break;
             default:
                 _statusBanner.ShowMessage($"LIME Harness v{AppUpdateService.CurrentVersion} • synklein/LIME-Hub", AppleBadgeTone.Green);
                 break;
@@ -2412,8 +2411,15 @@ public sealed partial class MainForm : Form
         }
 
         _isBusy = busy;
-        foreach (var cb in _visibleStrataCheckBoxes.Values)
-            cb.Enabled = !busy;
+        foreach (var (id, cb) in _visibleStrataCheckBoxes)
+        {
+            if (cb.IsDisposed) continue;
+            var feature = StrataService.AllFeatures.FirstOrDefault(f => f.Id == id);
+            cb.Enabled = !busy && feature != null && _activeModel != null &&
+                (_strataService.IsFeatureSupported(feature, _activeModel) || (id == "loop_enabled" && _workingState.GetFlag(id))) &&
+                (id != "loop_enabled" || _workingState.GetFlag(id) ||
+                    _strataService.ResolveEffectiveLoopAdapterPath(_activeModel, _strataSnap, _workingState.CustomLoopAdapterPath) != null);
+        }
 
         if (busy)
         {

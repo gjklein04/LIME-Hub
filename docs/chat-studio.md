@@ -1,10 +1,10 @@
 # Chat tools in LIME Harness
 
-The **New**, **Folder**, **Swarm**, and **ComfyUI** controls appear above the conversation in LIME’s embedded DSH window using native DSH theme tokens. Clicking **Swarm** or **ComfyUI** (or typing `/swarm` / `/comfyui`) starts an interactive chat kickoff right away so the AI asks what you want to swarm or create; click the attached `▾` button beside either control to open its visual drawer. Standalone DSH is unchanged.
+Click **Swarm** or **ComfyUI** to send a guided prompt in embedded Chat. The assistant is asked to clarify your goal before using tools. If you already have a draft, LIME asks before including it. Use the adjacent arrow for presets or manual workflows. Standalone DSH is unchanged.
 
 ## Edit an existing image
 
-1. Open **ComfyUI** and select **Edit an image**.
+1. Open the **ComfyUI** dropdown and select **Edit an image**.
 2. Select **Choose image or previous output** or click **Use** beside a recent local image. Check the filename and preview.
 3. Describe the desired result. Start near 20–35% change strength for a subtle edit.
 4. Choose **Run workflow** and confirm the source and operation. The job goes directly to the local ComfyUI queue.
@@ -35,11 +35,11 @@ Use **Full editor** for other models, node graphs and templates. **Back to chat*
 
 LIME Swarm is purpose-built for **single-GPU local PCs**. Instead of spawning parallel subagents that contend for local GPU memory and KV cache, it runs **strictly one role at a time in sequence** with full Coordinator authority and explicit handoffs between specialist passes.
 
-1. Open **Swarm** (or type `/swarm` in Chat) and choose a **Swarm mode**:
+1. Open the **Swarm** dropdown and choose a **Swarm mode**:
    - **Full Build Swarm**: `Coordinator → Planner → Builder → Reviewer → Coordinator`
    - **Plan & Review (Read-Only)**: `Coordinator → Planner → Reviewer → Coordinator` (no file edits)
    - **Debug & Fix Swarm**: `Coordinator → Investigator → Fixer → Verifier → Coordinator`
-2. Write your task and click **Add plan to chat** (or type `/swarm <your task>` and press Enter to insert the selected sequential plan automatically), review the draft, and send. This works independently of the optional `/lime-swarm` skill.
+2. Write your task and click **Add plan to chat** (or type `/swarm <your task>` and press Enter to send directly), review the draft, and send. This works independently of the optional `/lime-swarm` skill.
 
 Each pass uses clearly marked role headings (`### [Coordinator — Scope]`, `### [Planner]`, `### [Builder]`, `### [Reviewer — Risks & Verification]`, `### [Coordinator — Final Summary]`, or the Debug roles) so concrete findings flow forward cleanly and any issues flagged during review are fixed and verified by the Coordinator. Role boundaries are prompt instructions, not OS-level isolation.
 

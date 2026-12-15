@@ -87,7 +87,7 @@ public sealed partial class MainForm
         {
             Location = new Point(0, y),
             Size = new Size(CardWidth, 30),
-            Items = [$"❖ Starter Pack ({_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount}) & Injector", hubLabel],
+            Items = [$"❖ Starter Pack ({_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount})", hubLabel],
             SelectedIndex = _pluginsSubTabIndex,
         };
         subTabs.SelectedIndexChanged += async (_, _) =>
@@ -132,7 +132,7 @@ public sealed partial class MainForm
             Location = new Point(11, 6),
             Size = new Size(inputHost.Width - 22, 20),
             Font = AppleTheme.MakeFont(8.7f),
-            PlaceholderText = "Inject npm package (@org/pkg), github:user/repo, or drop .zip/.tgz here…",
+            PlaceholderText = "Add a plugin from npm, GitHub or a local archive…",
             Enabled = !_isBusy && _dshSnap.IsDshInstalled,
         };
         _customPluginInput.KeyDown += async (_, ke) =>
@@ -307,6 +307,7 @@ public sealed partial class MainForm
         foreach (var item in starterItems)
         {
             var row = CreatePluginRowControl(item, innerW, py);
+            row.Name = "item-" + item.PackageName;
             starterCard.Controls.Add(row);
             py += rowH;
         }
@@ -332,6 +333,7 @@ public sealed partial class MainForm
             foreach (var item in customItems)
             {
                 var row = CreatePluginRowControl(item, innerW, k);
+                row.Name = "item-" + item.PackageName;
                 customCard.Controls.Add(row);
                 k += rowH;
             }

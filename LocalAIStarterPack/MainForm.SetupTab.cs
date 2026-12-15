@@ -117,7 +117,7 @@ public sealed partial class MainForm
                 g.DrawPath(borderPen, path);
 
             // Left disclosure chevron
-            string chevron = _expanded ? "▾" : "▸";
+            string chevron = _expanded ? "−" : "+";
             Color chevColor = _expanded || _hovered ? p.AccentBlue : p.TextSecondary;
             using var chevFont = AppleTheme.MakeFont(10.5f, FontStyle.Bold);
             TextRenderer.DrawText(g, chevron, chevFont, new Rectangle(12, 0, 18, Height), chevColor,
@@ -172,7 +172,8 @@ public sealed partial class MainForm
         bool everythingGreen = IsEverythingGreen();
 
         // 1. Clean Minimal Page Header + Primary & Secondary Quick Actions
-        string headerTitle = (strataOnline && dshRunning)
+        bool needsModel = stackInstalled && _strataSnap.Models.Count == 0;
+        string headerTitle = !stackInstalled ? "Set up local AI" : needsModel ? "Choose a model" : (strataOnline && dshRunning)
             ? LocalizationService.T("header.setup_all_running", "All Systems Running")
             : (strataOnline
                 ? LocalizationService.T("header.setup_running", "Running")
@@ -180,7 +181,7 @@ public sealed partial class MainForm
 
         var btnPrimary = new AppleButton
         {
-            Text = stackInstalled ? "Open AI Chat" : "✦ Auto-Setup All",
+            Text = needsModel ? "Browse models" : stackInstalled ? "Open chat" : NetworkGuard.OfflineMode ? "Offline settings" : "Start setup",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 9f,
             FontSizePt = 8.4f,
@@ -190,16 +191,17 @@ public sealed partial class MainForm
         };
         btnPrimary.Click += async (_, _) =>
         {
-            if (stackInstalled)
-                await LaunchLocalAiStackAsync();
+            if (needsModel) OpenModelSection(4);
+            else if (stackInstalled) await LaunchLocalAiStackAsync();
+            else if (NetworkGuard.OfflineMode) OpenAdvancedSettings();
             else
                 await RunUltimateAutoSetupAsync();
         };
 
-        bool showAutoSetupSecondary = stackInstalled && !everythingGreen;
+        bool showAutoSetupSecondary = stackInstalled && !everythingGreen && NetworkGuard.IsOnline;
         var btnSecondary = new AppleButton
         {
-            Text = showAutoSetupSecondary ? "✦ Finish Setup" : "🩺 Stack Doctor",
+            Text = showAutoSetupSecondary ? "Finish setup" : "Check setup",
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 9f,
             FontSizePt = 8.4f,
@@ -220,7 +222,9 @@ public sealed partial class MainForm
             Location = new Point(0, y),
             Size = new Size(Math.Max(200, btnSecondary.Left - 12), 56),
             Title = headerTitle,
-            Subtitle = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB VRAM)  •  {_hardware.TotalRamGb:0.#} GB RAM  •  {_hardware.EstimatedPhysicalCores} Cores",
+            Subtitle = !stackInstalled ? "Install both services, choose a model, then open Chat."
+                    : needsModel ? "Open Models to download and start a local model."
+                    : $"{_hardware.PrimaryGpu.Name}  •  {_hardware.PrimaryGpu.VramGb:0.#} GB VRAM  •  {_hardware.TotalRamGb:0.#} GB RAM",
         };
         scroll.Controls.Add(pageHeader);
         scroll.Controls.Add(btnSecondary);
@@ -300,7 +304,7 @@ public sealed partial class MainForm
         }
 
         // 4. Clean Background Services (Auto-Managed) Card — ONLY the 3 core services
-        var lblCore = CreateSectionLabel("BACKGROUND SERVICES (AUTO-MANAGED)", 500);
+        var lblCore = CreateSectionLabel("LOCAL SERVICES", 500);
         lblCore.Location = new Point(6, y);
         scroll.Controls.Add(lblCore);
         y += 20;
@@ -323,10 +327,10 @@ public sealed partial class MainForm
             Size = new Size(w, rowH),
             Glyph = "⚡",
             GlyphColor = AppleTheme.Current.InfoBlue,
-            Title = "Strata Model Engine",
+            Title = "Strata · model engine",
             Subtitle = _appsSnap.StrataInstalled
                 ? $"Headless 127.0.0.1:47831  •  v{_appsSnap.StrataVersion ?? "?"}  •  {_strataSnap.Models.Count} local model{(_strataSnap.Models.Count == 1 ? "" : "s")} ready"
-                : $"Not installed — auto-downloads latest Strata v{_appsSnap.StrataLatest?.Version ?? "latest"} from GitHub",
+                : "Runs language models on this PC.",
             BadgeText = !_appsSnap.StrataInstalled
                 ? "Missing"
                 : (strataOnline
@@ -340,7 +344,7 @@ public sealed partial class MainForm
         rowStrata.ConfigureButtons(
             primaryText: !_appsSnap.StrataInstalled ? "Install" : (strataOnline ? "Restart" : "Start"),
             primaryVariant: !_appsSnap.StrataInstalled || !strataOnline ? AppleButtonVariant.Primary : AppleButtonVariant.Secondary,
-            primaryEnabled: !_isBusy,
+            primaryEnabled: !_isBusy && (_appsSnap.StrataInstalled || NetworkGuard.IsOnline),
             secondaryText: _appsSnap.StrataInstalled ? (strataUpdateAvail ? "Update" : "Models") : null,
             secondaryEnabled: !_isBusy);
         rowStrata.PrimaryClicked += async (_, _) =>
@@ -372,7 +376,7 @@ public sealed partial class MainForm
 
         string dshSub;
         if (!_appsSnap.DshInstalled)
-            dshSub = $"Not installed — auto-downloads DeepSeek Harness v{_appsSnap.DshLatest?.Version ?? "latest"}";
+            dshSub = "Powers LIME Chat and its plugins.";
         else if (currentIncompat > 0)
             dshSub = $"Headless with plugins (v{_appsSnap.DshVersion ?? "?"})  •  {currentIncompat} plugin{(currentIncompat == 1 ? "" : "s")} incompatible — switch version in Advanced";
         else if (latestIncompat.Count > 0)
@@ -386,7 +390,7 @@ public sealed partial class MainForm
             Size = new Size(w, rowH),
             Glyph = "❖",
             GlyphColor = AppleTheme.Current.Purple,
-            Title = "Embedded AI Chat (DeepSeek Harness)",
+            Title = "Chat · DeepSeek Harness",
             Subtitle = dshSub,
             BadgeText = !_appsSnap.DshInstalled
                 ? "Missing"
@@ -401,7 +405,7 @@ public sealed partial class MainForm
         rowDsh.ConfigureButtons(
             primaryText: !_appsSnap.DshInstalled ? "Install" : "Open Chat",
             primaryVariant: !_appsSnap.DshInstalled || !dshRunning ? AppleButtonVariant.Primary : AppleButtonVariant.Success,
-            primaryEnabled: !_isBusy,
+            primaryEnabled: !_isBusy && (_appsSnap.DshInstalled || NetworkGuard.IsOnline),
             secondaryText: _appsSnap.DshInstalled ? (dshRunning ? "Reload" : (dshUpdateAvail ? "Update" : "Versions ▾")) : null,
             secondaryEnabled: !_isBusy);
         rowDsh.PrimaryClicked += async (_, _) =>
@@ -430,7 +434,7 @@ public sealed partial class MainForm
             Size = new Size(w, rowH),
             Glyph = "◆",
             GlyphColor = AppleTheme.Current.InfoBlue,
-            Title = "ComfyUI Backend (Image & 3D)",
+            Title = "ComfyUI · images and 3D",
             Subtitle = !comfyInstalled
                 ? "Optional — headless 127.0.0.1:8000 backend for offline FLUX images & Text-to-3D (zero window)"
                 : (comfyStarting
@@ -449,7 +453,7 @@ public sealed partial class MainForm
         rowComfy.ConfigureButtons(
             primaryText: !comfyInstalled ? "Install" : (comfyStarting ? "Starting…" : (comfyRunning ? "Restart" : "Start")),
             primaryVariant: !comfyInstalled ? AppleButtonVariant.Secondary : (comfyRunning ? AppleButtonVariant.Secondary : AppleButtonVariant.Primary),
-            primaryEnabled: !_isBusy && !comfyStarting,
+            primaryEnabled: !_isBusy && !comfyStarting && (comfyInstalled || NetworkGuard.IsOnline),
             secondaryText: comfyRunning && _comfyHost.IsOwnedByLimeHub ? "Stop" : null,
             secondaryEnabled: !_isBusy && !comfyStarting);
         rowComfy.PrimaryClicked += async (_, _) =>
@@ -479,14 +483,14 @@ public sealed partial class MainForm
         scroll.Controls.Add(coreCard);
         y = coreCard.Bottom + 14;
 
-        // 5. Collapsible Drawer 1: Advanced Setup, Profiles & Add-ons
+        // 5. Collapsible Drawer 1: Profiles & add-ons
         string activeProf = string.IsNullOrWhiteSpace(_prefs.ActiveSetupProfile) ? "default" : _prefs.ActiveSetupProfile;
         string activeProfDisplay = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
             ? "Max Speed"
             : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase) ? "Default" : activeProf);
 
         var advToggle = CreateCollapsibleSectionToggle(
-            "Advanced Setup, Profiles & Add-ons",
+            "Profiles & add-ons",
             $"Profile: {activeProfDisplay}  •  Bridge, Starter Pack ({_dshSnap.InstalledStarterCount}/{_dshSnap.TotalStarterCount}), MCP ({_mcpSnap.ActiveCount}), Skills ({_installedSkills.Count}) & 3D Pack",
             _setupShowAdvanced,
             w,
@@ -558,6 +562,21 @@ public sealed partial class MainForm
             profileCard.Controls.Add(btnNewSetupProfile);
             rightCursor = btnNewSetupProfile.Left - 8;
 
+            if (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase))
+            {
+                var reset = new AppleButton
+                {
+                    Text = "Reset defaults",
+                    Variant = AppleButtonVariant.Secondary,
+                    Size = new Size(112, 28),
+                    Location = new Point(rightCursor - 112, 16),
+                    Enabled = !_isBusy,
+                };
+                reset.Click += async (_, _) => await SwitchSetupProfileByKeyAsync("default");
+                profileCard.Controls.Add(reset);
+                rightCursor = reset.Left - 8;
+            }
+
             var pillSetupProfile = new AppleOptionPill
             {
                 LabelPrefix = "Profile",
@@ -586,7 +605,7 @@ public sealed partial class MainForm
                 string desc = activeProf.Equals("max-speed", StringComparison.OrdinalIgnoreCase)
                     ? "Max Speed — Strata Max Speed, DSH Minimal context & speed-safe plugins only."
                     : (activeProf.Equals("default", StringComparison.OrdinalIgnoreCase)
-                        ? "Default — All shipped plugins + DSH Standard mode & saved Strata settings."
+                        ? "Stock Strata settings and standard DSH mode."
                         : $"Custom profile '{activeProf}' — stores its own Strata tweaks, plugins & DSH context.");
                 TextRenderer.DrawText(g, desc, sf, new Rectangle(16, 31, maxW, 18), p.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -776,13 +795,13 @@ public sealed partial class MainForm
             y = advCard.Bottom + 12;
         }
 
-        // 6. Collapsible Drawer 2: Hardware Auto-Optimizer & Stack Doctor
+        // 6. Collapsible Drawer 2: Performance & diagnostics
         string optSub = _doctorResults is { Count: > 0 } docChecks
             ? $"Detected: {_hardware.TierLabel}  •  Stack Doctor: {docChecks.Count(x => x.Severity != DoctorSeverity.Ok)} issue(s) across {docChecks.Count} checks"
             : $"Detected: {_hardware.TierLabel}  •  1-click GPU tuning presets & Stack Doctor diagnostics";
 
         var optToggle = CreateCollapsibleSectionToggle(
-            "Hardware Auto-Optimizer & Stack Doctor",
+            "Performance & diagnostics",
             optSub,
             _setupShowOptimizer,
             w,
@@ -1780,7 +1799,7 @@ public sealed partial class MainForm
         }
         else if (isDefault)
         {
-            summary.Add("Strata → Restore saved Default model settings");
+            summary.Add("Strata → Reset tuning for all installed models and clear catalog presets. Custom profiles are kept.");
             summary.Add("DeepSeek Harness → Use native Standard mode (no Qwen38 override)");
             summary.Add(toEnable.Count > 0
                 ? $"Plugins → Enable all {toEnable.Count} shipped starter plugin(s)"
@@ -1803,6 +1822,8 @@ public sealed partial class MainForm
             return;
         }
 
+        if (!ConfirmDiscardEngineDraft()) return;
+        CloseEngineEditor();
         SetBusy(true, $"Applying {targetDisplay} profile…", indeterminate: true);
         try
         {
@@ -1817,13 +1838,30 @@ public sealed partial class MainForm
                     var hwRes = _strataService.ApplyHardwareOptimalSettings(model, _hardware, _strataSnap);
                     AppendLog($"[Max Speed Profile] {hwRes.Message}");
 
-                    var maxState = model.CurrentState.Clone();
+                    var maxState = _strataService.BuildMaxSpeedState(model, HardwareAdvisorService.BuildOptimalTweakState(
+                        _strataService, model, _hardware, model.CurrentState));
                     foreach (var feat in StrataService.AllFeatures.Where(f => f.Tab == FeatureTab.Speed && _strataService.IsFeatureSupported(f, model)))
                         maxState.Flags[feat.Id] = true;
 
                     var twRes = _strataService.ApplyTweakState(model, maxState, _strataSnap);
                     AppendLog($"[Max Speed Profile] {twRes.Message}");
                 }
+            }
+            else if (isDefault)
+            {
+                foreach (var model in _strataSnap.Models.Where(m => !m.IsVirtualCatalogProfile))
+                {
+                    var stock = _strataService.BuildStockState(model);
+                    var result = _strataService.ApplyTweakState(model, stock, _strataSnap, resetOverrides: true);
+                    AppendLog($"[Default Profile] {result.Message}");
+                    if (!result.Success)
+                    {
+                        RefreshAllState(showToast: false, allowAutoSelect: false);
+                        _statusBanner.ShowMessage($"Reset incomplete. {result.Message}", AppleBadgeTone.Orange);
+                        return;
+                    }
+                }
+                _prefs.SavedCatalogPresets.Clear();
             }
             else if (_prefs.AppProfiles.TryGetValue(targetKey, out var savedSnap) && savedSnap.StrataModelConfigs.Count > 0)
             {
@@ -1884,7 +1922,7 @@ public sealed partial class MainForm
                 isMaxSpeed
                     ? $"Max Speed active — Strata Max Speed, DSH 'minimal' context & {toDisable.Count} slow plugin(s) off."
                     : (isDefault
-                        ? $"Default active — Qwen38 context + all shipped plugins enabled & Default Strata restored."
+                        ? $"Default active — stock Strata settings and standard DSH mode."
                         : $"Switched to custom profile '{targetDisplay}'."),
                 AppleBadgeTone.Green);
         }
