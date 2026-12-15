@@ -8,8 +8,9 @@ LIME Harness 4.2.1 | Windows x64
 
 2. Open Models, choose a chat model that fits your memory and load it.
    Open Chat. Switch Model lets you change the active provider. Unsloth
-   options appear only when configured locally. Swarm uses the current
-   model and depends on its tool support and DSH permissions.
+   options appear only when configured locally. Swarm runs sequentially
+   (one role at a time with Coordinator + specialist passes) on your current
+   local model with zero parallel GPU contention.
 
 3. Optional media tools need ComfyUI. In Chat, open ComfyUI, choose a
    workflow and click Check & install. Complete ComfyUI Desktop's first

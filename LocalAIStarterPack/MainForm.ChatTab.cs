@@ -554,20 +554,18 @@ public sealed partial class MainForm
                 if (!exists && !Directory.Exists(Path.Combine(SkillsHubService.GlobalDshSkillsDir, swarm)))
                 {
                     var result = _skillsService.SaveCustomSkill(swarm,
-                        "On explicit /lime-swarm requests, coordinate a proposal and an independent review.",
+                        "On explicit /lime-swarm requests, run a sequential 1-at-a-time Coordinator swarm for single-GPU local PCs.",
                         "", """
                         Use only for an explicit swarm request. Ask for the objective if missing.
-                        Define success criteria. If permitted and available, use native subagents
-                        for two independent read-only assignments. Give each the goal and only the
-                        necessary context. One proposes a solution with evidence. The other looks
-                        for failure cases and suggests verification. No nested delegation, edits,
-                        external actions or permission changes by workers. Wait for both and
-                        release workers when supported. Report any failed or unavailable worker.
-                        If delegation is unavailable, label the result single-model and perform
-                        both passes yourself. Never claim parallel execution without tool results.
-                        Resolve conflicts against evidence. Only the coordinator may implement
-                        changes within the original request. Verify and summarize the outcome,
-                        evidence and remaining uncertainties.
+                        Run strictly ONE role at a time in sequence — do NOT launch parallel subagents
+                        or concurrent tool calls, because this PC runs a single local GPU model.
+                        Follow these clearly marked sequential sections in order, passing concrete
+                        findings forward to the next role:
+                        1. ### [Coordinator — Scope] — define scope, constraints, and acceptance criteria.
+                        2. ### [Planner] — inspect relevant files and write a step-by-step plan.
+                        3. ### [Builder] — implement changes within the original request (skip edits if read-only review was requested).
+                        4. ### [Reviewer — Risks & Verification] — audit diffs/plan for bugs, edge cases, regressions, and verification checks.
+                        5. ### [Coordinator — Final Summary] — fix any issues Reviewer flagged, re-verify, and summarize outcomes, evidence, and any failures or uncertainties honestly.
                         """, saveToDshDir: true);
                     if (result.Success) QueueChatRefresh();
                     help = result.Success ? "Chat will refresh to discover the new skill.\n" + help : result.Message;

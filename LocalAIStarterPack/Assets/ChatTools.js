@@ -361,10 +361,22 @@
       header{display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:600}
       header button{padding:1px 8px}p{margin:8px 0 12px;color:var(--lime-text-muted,#aaa)}
       .go{background:#21c568;color:#061b10;font-weight:650} .go:hover,.go:focus-visible{background:#54e891;color:#061b10}
-      .graph{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;text-align:center;padding:8px 0}
-      .node{border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--lime-input,#222);font-weight:600}
-      .joint{grid-column:span 2;width:54%;justify-self:center}
-      .links{grid-column:span 2;height:24px;width:100%;stroke:var(--green);margin:0}
+      .swarm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:13px 0 6px}
+      .swarm-head .label{margin:0}
+      .badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid rgba(74,222,128,.38);background:rgba(74,222,128,.12);color:var(--green);white-space:nowrap}
+      .seq-graph{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:6px 0 4px}
+      .seq-node{border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--lime-input,#222);display:flex;align-items:center;justify-content:space-between;gap:8px;transition:border-color .18s,background .18s,box-shadow .18s}
+      .seq-node.is-done{border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.09)}
+      .seq-node.is-active{border-color:var(--green);background:rgba(74,222,128,.16);box-shadow:0 0 0 1px rgba(74,222,128,.35)}
+      .seq-left{display:flex;align-items:center;gap:9px;min-width:0}
+      .step-num{width:20px;height:20px;flex:none;border-radius:999px;border:1px solid var(--line);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--lime-text-muted,#aaa)}
+      .seq-node.is-done .step-num,.seq-node.is-active .step-num{border-color:var(--green);color:#061b10;background:var(--green)}
+      .seq-title{font-weight:600;line-height:1.25}
+      .seq-state{font-size:10.5px;font-weight:650;letter-spacing:.4px;text-transform:uppercase;color:var(--lime-text-muted,#888);flex:none}
+      .seq-node.is-done .seq-state,.seq-node.is-active .seq-state{color:var(--green)}
+      .seq-arrow{display:flex;justify-content:center;height:16px;align-items:center}
+      .seq-arrow svg{margin:0;stroke:var(--line);stroke-width:1.7}
+      .seq-arrow.is-done svg{stroke:var(--green)}
       small{display:block;font-size:11px;font-weight:400;color:var(--lime-text-muted,#999)}
       .label{color:var(--green);font-size:11px;letter-spacing:1px;font-weight:650;text-transform:uppercase;margin:13px 0 5px}
       select{width:100%;margin-top:4px} .info{border-top:1px solid var(--line);margin-top:14px;padding-top:10px;overflow-wrap:anywhere}
@@ -386,18 +398,20 @@
     <aside hidden aria-label="Chat tools">
       <header><span id="title"></span><button id="close" aria-label="Close">×</button></header>
       <section id="agents">
-        <div class="label">Execution plan</div>
-        <div class="graph">
-          <div class="node joint">Coordinator<small>Current chat model</small></div>
-          <svg class="links" viewBox="0 0 300 24" preserveAspectRatio="none"><path d="M150 0V12H73V24 M150 12H227V24"/></svg>
-          <div class="node">Planner<small>Propose a solution</small></div>
-          <div class="node">Reviewer<small>Find risks and tests</small></div>
-          <svg class="links" viewBox="0 0 300 24" preserveAspectRatio="none"><path d="M73 0V12H227V0 M150 12V24"/></svg>
-          <div class="node joint">Synthesis<small>Verify and respond</small></div>
+        <div class="swarm-head">
+          <div class="label">Swarm mode</div>
+          <span class="badge">Sequential · 1 at a time (Local GPU)</span>
         </div>
-        <p>Add the plan to your draft, then send it with your task. If DSH cannot delegate, the model is asked to do both passes itself.</p>
+        <select id="swarmMode" aria-label="Swarm mode">
+          <option value="full" selected>Full Build Swarm · Coordinator → Planner → Builder → Reviewer → Coordinator</option>
+          <option value="plan">Plan &amp; Review (Read-Only) · Coordinator → Planner → Reviewer → Coordinator</option>
+          <option value="debug">Debug &amp; Fix Swarm · Coordinator → Investigator → Fixer → Verifier → Coordinator</option>
+        </select>
+        <div class="label">Execution pipeline</div>
+        <div class="seq-graph" id="swarmGraph" aria-live="polite"></div>
+        <p>Runs one role at a time on your local model — Coordinator plans, hands off sequentially to each specialist, then verifies and synthesizes with zero parallel GPU contention.</p>
         <button class="go" id="plan">Add plan to chat</button>
-        <div class="info"><div class="label">DSH activity</div><div id="activity"></div><div id="members"></div>
+        <div class="info"><div class="label">Swarm &amp; DSH activity</div><div id="activity"></div><div id="members"></div>
           <button id="details" hidden>Show turn details</button>
         </div>
       </section>
@@ -473,17 +487,158 @@
   const selected = () => actions[get('action').selectedIndex];
   get('action').onchange = () => { get('hint').textContent = selected()[2]; };
   get('action').onchange();
+  const swarmPresets = {
+    full: {
+      title: 'Full Build Swarm',
+      steps: [
+        { role: 'coordinator', isFinal: false, name: 'Coordinator', desc: 'Define scope & acceptance criteria' },
+        { role: 'planner', isFinal: false, name: 'Planner', desc: 'Inspect files & map implementation' },
+        { role: 'builder', isFinal: false, name: 'Builder', desc: 'Implement changes step by step' },
+        { role: 'reviewer', isFinal: false, name: 'Reviewer', desc: 'Audit diffs, risks & verification' },
+        { role: 'coordinator', isFinal: true, name: 'Coordinator Synthesis', desc: 'Fix flagged issues & summarize' }
+      ],
+      prompt: 'LIME Swarm (Full Build — Local Sequential): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Follow these exact sections in order, passing concrete findings forward to the next role: 1) ### [Coordinator — Scope] define scope, constraints, and acceptance criteria; 2) ### [Planner] inspect relevant files and write a step-by-step plan; 3) ### [Builder] implement the planned changes cleanly; 4) ### [Reviewer — Risks & Verification] review diffs for bugs, edge cases, regressions, and run verification checks; 5) ### [Coordinator — Final Summary] fix any issues Reviewer flagged, re-verify, and summarize results, evidence, and any failures honestly. Task:'
+    },
+    plan: {
+      title: 'Plan & Review (Read-Only)',
+      steps: [
+        { role: 'coordinator', isFinal: false, name: 'Coordinator', desc: 'Frame goal & constraints (read-only)' },
+        { role: 'planner', isFinal: false, name: 'Planner', desc: 'Inspect codebase & propose plan' },
+        { role: 'reviewer', isFinal: false, name: 'Reviewer', desc: 'Find risks, gaps & test plan' },
+        { role: 'coordinator', isFinal: true, name: 'Coordinator Synthesis', desc: 'Reconcile findings & final plan' }
+      ],
+      prompt: 'LIME Swarm (Plan & Review — Local Sequential, Read-Only): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Stay strictly read-only (no file edits or external actions). Follow these exact sections in order, passing concrete findings forward: 1) ### [Coordinator — Scope] define scope, constraints, and review criteria; 2) ### [Planner] inspect the codebase and propose a concrete solution with file references; 3) ### [Reviewer — Risks & Verification] independently challenge the proposal for risks, edge cases, and verification tests; 4) ### [Coordinator — Final Summary] reconcile both passes into an actionable recommendation and report any uncertainties honestly. Task:'
+    },
+    debug: {
+      title: 'Debug & Fix Swarm',
+      steps: [
+        { role: 'coordinator', isFinal: false, name: 'Coordinator', desc: 'Triage symptom & repro criteria' },
+        { role: 'investigator', isFinal: false, name: 'Investigator', desc: 'Isolate root cause with evidence' },
+        { role: 'fixer', isFinal: false, name: 'Fixer', desc: 'Apply minimal targeted fix' },
+        { role: 'verifier', isFinal: false, name: 'Verifier', desc: 'Re-test & check for regressions' },
+        { role: 'coordinator', isFinal: true, name: 'Coordinator Synthesis', desc: 'Confirm fix & summarize outcome' }
+      ],
+      prompt: 'LIME Swarm (Debug & Fix — Local Sequential): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Follow these exact sections in order, passing concrete findings forward: 1) ### [Coordinator — Scope] triage the symptom and define reproduction and success criteria; 2) ### [Investigator] inspect code, logs, and behavior to isolate the verified root cause with evidence; 3) ### [Fixer] implement the minimal targeted fix for the confirmed root cause; 4) ### [Verifier] run tests/repro checks to verify the fix and catch regressions; 5) ### [Coordinator — Final Summary] resolve any issues Verifier flagged, confirm final verification evidence, and report any failures honestly. Task:'
+    }
+  };
+  const ROLE_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:\*{1,2}\s*)?\[(Coordinator|Planner|Builder|Reviewer|Investigator|Fixer|Verifier)(?:\s*[—–:\-]\s*([^\]]+))?\](?:\s*\*{1,2})?\s*:?\s*$/i;
+  function currentSwarmPreset(){
+    return swarmPresets[get('swarmMode').value] || swarmPresets.full;
+  }
+  let lastGraphState = '';
+  function renderSwarmGraph(activeStepIdx = -1){
+    const modeKey = get('swarmMode').value;
+    const stateKey = modeKey + ':' + activeStepIdx;
+    if(stateKey === lastGraphState) return;
+    lastGraphState = stateKey;
+    const preset = currentSwarmPreset();
+    const graph = get('swarmGraph');
+    graph.replaceChildren();
+    preset.steps.forEach((step, idx) => {
+      const done = activeStepIdx > idx;
+      const active = activeStepIdx === idx;
+      const node = document.createElement('div');
+      node.className = 'seq-node' + (done ? ' is-done' : active ? ' is-active' : '');
+      const left = document.createElement('div');
+      left.className = 'seq-left';
+      const num = document.createElement('span');
+      num.className = 'step-num';
+      num.textContent = done ? '✓' : String(idx + 1);
+      const body = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 'seq-title';
+      title.textContent = step.name;
+      const desc = document.createElement('small');
+      desc.textContent = step.desc;
+      body.append(title, desc);
+      left.append(num, body);
+      const state = document.createElement('span');
+      state.className = 'seq-state';
+      state.textContent = done ? 'Done' : active ? (idx === preset.steps.length - 1 ? 'Final' : 'Active') : '';
+      node.append(left, state);
+      graph.append(node);
+      if(idx < preset.steps.length - 1){
+        const arrow = document.createElement('div');
+        arrow.className = 'seq-arrow' + (activeStepIdx > idx ? ' is-done' : '');
+        arrow.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v12M4.5 9.5L8 13.5 11.5 9.5"/></svg>';
+        graph.append(arrow);
+      }
+    });
+  }
+  function scanTranscriptRoles(center){
+    const found = [];
+    for(const el of center.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li')){
+      if(host.contains(el) || el.closest('[class*="_composerStack"],[class*="_composerSeat"],textarea,[contenteditable="true"]')) continue;
+      if(el.matches('li') && el.querySelector(':scope > p,:scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > h5,:scope > h6')) continue;
+      if(!el.getClientRects().length) continue;
+      const text = (el.innerText || el.textContent || '').trim();
+      if(!text || text.includes('Run strictly ONE role at a time')) continue;
+      for(const line of text.split(/\r?\n/)){
+        const m = ROLE_HEADING_RE.exec(line);
+        if(!m) continue;
+        const role = m[1].toLowerCase();
+        const detail = (m[2] || '').trim();
+        const label = '[' + m[1] + (detail ? ' — ' + detail : '') + ']';
+        const prev = found.at(-1);
+        if(prev && prev.role === role && prev.detail.toLowerCase() === detail.toLowerCase()) continue;
+        found.push({ role, detail, label });
+      }
+    }
+    let startIdx = 0;
+    for(let i = found.length - 1; i >= 0; i--){
+      if(found[i].role === 'coordinator' && !/final|summary|synth/i.test(found[i].detail)){
+        startIdx = i;
+        break;
+      }
+    }
+    return found.slice(startIdx);
+  }
+  get('swarmMode').onchange = () => {
+    renderSwarmGraph(-1);
+    if(mode === 'swarm') activity();
+  };
+  renderSwarmGraph(-1);
   let mode = '', timer, lastTurn;
   function activity(){
     const center = host.parentElement;
     if(!center) return;
+    const preset = currentSwarmPreset();
+    const events = scanTranscriptRoles(center);
+    const matched = new Set();
+    let activeStepIdx = -1;
+    for(const ev of events){
+      let idx = -1;
+      if(ev.role === 'coordinator'){
+        idx = (/final|summary|synth/i.test(ev.detail) || matched.has(0)) ? preset.steps.length - 1 : 0;
+      } else {
+        idx = preset.steps.findIndex(s => s.role === ev.role);
+      }
+      if(idx >= 0){
+        matched.add(idx);
+        if(idx > activeStepIdx) activeStepIdx = idx;
+      }
+    }
+    renderSwarmGraph(activeStepIdx);
     lastTurn = [...center.querySelectorAll('[data-turn-process-subagents]')].at(-1);
-    const status = lastTurn
-      ? 'Latest visible turn · ' + lastTurn.dataset.turnProcessSubagents + ' subagents · ' + (lastTurn.dataset.turnProcessToolCalls || '0') + ' tool calls'
-      : 'No turn counters exposed by DSH.';
-    get('activity').textContent = status;
+    const parts = ['Local Sequential Mode · 1 active role at a time'];
+    if(activeStepIdx >= 0){
+      const cur = preset.steps[activeStepIdx];
+      parts.push((activeStepIdx === preset.steps.length - 1 ? 'Final: ' : 'Active: ') + cur.name + ' (' + (activeStepIdx + 1) + '/' + preset.steps.length + ')');
+    } else if(events.length){
+      parts.push('Latest role: ' + events.at(-1).label);
+    }
+    if(lastTurn){
+      const calls = lastTurn.dataset.turnProcessToolCalls || '0';
+      parts.push('Latest turn: ' + calls + ' tool calls');
+    }
+    get('activity').textContent = parts.join(' · ');
     get('details').hidden = !lastTurn;
     get('members').replaceChildren();
+    events.forEach((ev, idx) => {
+      const entry = document.createElement('div');
+      entry.textContent = (idx < events.length - 1 ? '✓ ' : '● ') + ev.label;
+      get('members').append(entry);
+    });
     for(const member of document.querySelectorAll('[data-member-status]')){
       if(!member.getClientRects().length) continue;
       const entry = document.createElement('div');
@@ -620,7 +775,7 @@
     get('copy').value = prefix;
     get('copy').select();
   }
-  get('plan').onclick = () => insert('LIME Swarm: For the task below, use two native DSH subagents if available and permitted. Give a read-only Planner the goal and a read-only Reviewer the same goal to independently identify risks and tests. No worker edits, external actions or nested delegation. Collect both results before synthesizing. If delegation is unavailable, label the response single-model and do both passes yourself. Report failures honestly. Only the coordinator may implement changes requested by me. Verify and summarize the outcome. Task:');
+  get('plan').onclick = () => insert(currentSwarmPreset().prompt);
   get('prepare').onclick = () => {
     const [label,tool] = selected();
     insert('Use the local ComfyUI bridge tool '+tool+' for this request ('+label+'). If unavailable, explain what is missing. Do not substitute another workflow or cloud service. Report the actual result and any output paths.'+(get('action').selectedIndex<4?' Details:':''));

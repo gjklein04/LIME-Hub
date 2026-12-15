@@ -62,7 +62,7 @@ jobs:
           - **Modern Installed-Only Model Picker**: Sleek top-bar Chat model switcher showing installed local models only (no clutter or cloud nags).
           - **Per-Model Strata Engine Settings**: Configure Context Length (Auto, 8K–256K), KV Cache quantization, Resident KV, VRAM Reserve, Resource Profile, Prefill Chunk, CPU Workers, Thinking/Reasoning Effort, Drafting, Spec Tokens, and Vision directly in the Models & Speed tabs with automatic DSH context-window sync and headless reload.
           - **Fixed Embedded Chat Sidebar Layout**: Resolved inner sidebar clipping/overlap across normal, narrow, and fullscreen window sizes.
-          - **`/swarm` & `/comfyui` Slash Commands**: Launch the Swarm and optional ComfyUI drawers directly from Chat; ComfyUI remains fully optional.
+          - **Sequential Local-GPU Swarm & `/comfyui` Slash Commands**: Purpose-built single-GPU LIME Swarm (`Full Build`, `Plan & Review`, `Debug & Fix`) runs strictly one role at a time with Coordinator + specialist handoffs and live pipeline tracking — zero parallel GPU contention. Launch `/swarm` or optional `/comfyui` directly from Chat.
           - **Quick Command (`Ctrl+K`) Polish**: Works reliably even when focus is inside the embedded WebView2 chat and dismisses cleanly when clicking outside.
           - **DSH Session & Project Folder Fixes**: Creating/opening sessions and selecting project folders work cleanly inside the embedded DeepSeek Harness view.
           - **Zero Stray Desktop Windows on Apply**: Applying plugins, MCP servers, Strata tweaks, or settings refreshes the embedded runtimes cleanly without spawning standalone Strata or DeepSeek Harness windows.

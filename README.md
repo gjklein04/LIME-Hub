@@ -8,7 +8,7 @@
 
 For Windows x64, download **`LIME-Harness-*-Setup.exe`** from [Releases](https://github.com/synklein/LIME-Hub/releases/latest) for a 1-click install (it downloads and SHA-256 verifies the latest Unified release from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, and creates Start Menu & Desktop shortcuts). For offline or manual installs, choose **`LIME-Harness-*-Unified-win-x64.zip`**, extract the entire folder, and keep `runtimes` beside `LIME Harness.exe` — it includes .NET, Strata, and DeepSeek Harness. See the [first-run checklist](docs/START-HERE.txt).
 
-In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. **Swarm** adds a review plan and displays available DSH activity. See [Chat tools](docs/chat-studio.md).
+In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. **Swarm** runs a single-GPU-friendly **sequential 1-at-a-time Coordinator pipeline** (`Full Build`, `Plan & Review`, or `Debug & Fix`) with live role-stage tracking and zero parallel GPU contention. See [Chat tools](docs/chat-studio.md).
 
 <p align="center">
   <strong>An all-in-one Windows control center that installs, bridges, tunes, and manages your complete local AI workstation.</strong><br/>
