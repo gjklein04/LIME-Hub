@@ -1799,6 +1799,9 @@ public sealed partial class MainForm
             foreach (var m in _strataSnap.Models) { m.IsCurrentlyLoaded = false; m.LoadedState = null; }
             _strataSnap.LoadedModelConfigPath = null;
 
+            SyncChatDefaultToRunningStrata();
+            UpdateChatActiveModelHeader();
+
             var matched = nowLoadedInfo is not null ? StrataService.MatchLoadedModel(_strataSnap.Models, nowLoadedInfo) : null;
             if (matched is not null)
             {

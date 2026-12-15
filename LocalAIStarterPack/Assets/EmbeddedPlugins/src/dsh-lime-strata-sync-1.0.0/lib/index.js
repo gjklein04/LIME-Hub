@@ -71,7 +71,6 @@ export function apply(ctx, config) {
   if (config?.enabled === false) return;
 
   const baseUrl = baseUrlOf(config);
-  let lastSyncedModelId = null;
   let lastKnownReadyModel = null;
 
   async function syncActiveModelOnce() {
@@ -87,27 +86,23 @@ export function apply(ctx, config) {
     }
 
     if (config?.autoSyncDefaultModel !== false && activeReady?.apiModelId) {
-      const targetModel =
-        state.instances.filter((i) => i.status === "ready").length > 1
-          ? activeReady.apiModelId
-          : "lime-active-model";
-
-      if (targetModel !== lastSyncedModelId) {
-        const defaultSvc = ctx.get?.("agentDefaultModel");
-        if (defaultSvc && typeof defaultSvc.saveSelection === "function") {
-          try {
-            const current = typeof defaultSvc.currentSelection === "function" ? defaultSvc.currentSelection() : null;
-            if (!current || current.provider === "strata") {
+      const targetModel = "lime-active-model";
+      const defaultSvc = ctx.get?.("agentDefaultModel");
+      if (defaultSvc && typeof defaultSvc.saveSelection === "function") {
+        try {
+          const current = typeof defaultSvc.currentSelection === "function" ? defaultSvc.currentSelection() : null;
+          // Auto-track whatever Strata is running when unset or using Strata; never override explicit Unsloth/other providers.
+          if (!current || !current.provider || current.provider === "strata") {
+            if (current?.provider !== "strata" || current?.model !== targetModel) {
               await defaultSvc.saveSelection({
                 provider: "strata",
                 model: targetModel,
                 ...(current?.reasoningEffort ? { reasoningEffort: current.reasoningEffort } : {}),
               });
-              lastSyncedModelId = targetModel;
             }
-          } catch {
-            // Non-fatal: Strata gateway still auto-routes lime-active-model
           }
+        } catch {
+          // Non-fatal: Strata gateway still auto-routes lime-active-model
         }
       }
     }

@@ -811,12 +811,17 @@ public sealed partial class MainForm : Form
             _dshSnap.IsDshRunning = _appsSnap.DshRunning;
             _appsSnap.ComfyUiRunning = _comfyHost.IsRunning || snap.ComfyUiOnline || AppInstallerService.IsProcessRunning("ComfyUI");
 
-            if (snap.StrataApiOnline && (_mainTabs.SelectedIndex == 8 || (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4)))
+            bool strataModelChanged = !string.Equals(snap.StrataApiModelId, _lastTelemetryStrataModelId, StringComparison.OrdinalIgnoreCase);
+            _lastTelemetryStrataModelId = snap.StrataApiModelId;
+
+            if (snap.StrataApiOnline &&
+                (strataModelChanged || _strataNativeState is null || _mainTabs.SelectedIndex == 8 || (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4)))
             {
                 await RefreshStrataNativeStateAsync(forceRefresh: false);
             }
             else
             {
+                SyncChatDefaultToRunningStrata();
                 UpdateChatActiveModelHeader();
             }
 

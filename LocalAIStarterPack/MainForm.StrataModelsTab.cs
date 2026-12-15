@@ -50,7 +50,7 @@ public sealed partial class MainForm
                 _strataSnap = _strataService.ScanEnvironment();
             }
 
-            PreferReadyStrata();
+            SyncChatDefaultToRunningStrata();
             UpdateChatActiveModelHeader();
 
             if (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4 && !_isBusy)
@@ -184,7 +184,10 @@ public sealed partial class MainForm
                     var res = await _strataHost.EnsureStartedAsync(AppendLog);
                     _statusBanner.ShowMessage(res.Message, res.Success ? AppleBadgeTone.Green : AppleBadgeTone.Red);
                     if (res.Success)
+                    {
                         _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+                        SyncChatDefaultToRunningStrata();
+                    }
                     UpdateChatActiveModelHeader();
                 }
                 finally
@@ -1674,6 +1677,7 @@ public sealed partial class MainForm
                 var loadRes = await _strataHost.LoadModelAsync(loadedModelId, unloadOthersFirst: true);
                 AppendLog($"[Strata Settings] Reload {loadedModelId}: {loadRes.Message}");
                 _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
+                SyncChatDefaultToRunningStrata();
                 UpdateChatActiveModelHeader();
 
                 string ctxNote = syncedCtx ? $" · Chat context synced ({FormatStrataTokensShort(draft.MaxContext)})" : "";

@@ -72,6 +72,11 @@ public sealed class StrataNativeStateSnapshot
         Instances.FirstOrDefault(i => i.IsDefault && i.Status.Equals("ready", StringComparison.OrdinalIgnoreCase))
         ?? Instances.FirstOrDefault(i => i.Status.Equals("ready", StringComparison.OrdinalIgnoreCase));
 
+    public StrataNativeInstanceInfo? ActiveOrLoadingInstance =>
+        ActiveReadyInstance
+        ?? Instances.FirstOrDefault(i => i.IsDefault && i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase))
+        ?? Instances.FirstOrDefault(i => i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase));
+
     public StrataNativeJobInfo? ActiveJob =>
         Jobs.LastOrDefault(j => j.State.Equals("running", StringComparison.OrdinalIgnoreCase));
 }
