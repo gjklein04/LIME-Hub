@@ -4,7 +4,9 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.4
+## Using LIME Harness 4.4.1
+
+**Swarm** starts a guided task and opens a honeycomb graph beside Chat. Follow the gold bee and arrow as the model moves between roles. The arrow beside Swarm opens the graph and presets without sending anything. The green panel icon opens the Chat sidebar. Moving the pointer outside for two seconds closes it.
 
 - **Chat** follows the running Strata model. Use the model badge to switch providers. Open **Projects** for local notes, file references, preferred models and pins. **Chat tools** includes loop protection, voice, code export and conversation actions.
 - **Models** lets you star a model or compare memory estimates and saved speed tests. **Presets & tuning → More profiles** offers thinking budgets and a custom preset for each model.
@@ -30,9 +32,9 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[Chat](docs/screenshots/studio/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
+[Swarm graph](docs/screenshots/swarm/active.png) · [Handoffs](docs/screenshots/swarm/history.png) · [Light theme](docs/screenshots/swarm/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/swarm/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 
-The desktop screenshots show the Windows build running under Wine with sample Strata data. Chat shows the DSH client in Chromium with the embedded theme, toolbar and a simulated desktop bridge.
+The desktop screenshots show the Windows build running under Wine with sample Strata data. Chat shows the DSH client in Chromium with the embedded theme, toolbar and a simulated desktop bridge. The graph shows sample role changes.
 
 ## Getting started on another Windows PC
 

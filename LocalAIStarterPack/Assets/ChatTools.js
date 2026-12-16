@@ -19,7 +19,7 @@
     const finish = pendingDirectory;
     pendingDirectory = null;
     finish(data.path || null);
-    window.setTimeout(() => evaluatePointer(0), 60);
+    window.setTimeout(evaluatePointer, 60);
   });
   window.addEventListener('keydown', event => {
     if(event.ctrlKey && !event.altKey && !event.shiftKey && event.code==='KeyK'){
@@ -28,327 +28,105 @@
       if(!event.repeat) bridge.postMessage({type:'lime-quick-commands'});
     }
   },true);
-  // Keep DSH in its native small-screen / collapsed sidebar state at all window sizes,
-  // and cleanly expand via DSH's own native toggle/opener after a deliberate ~300ms hover dwell.
-  const OPEN_DWELL_MS = 300;
-  const CLOSE_GRACE_MS = 250;
-  const DRAWER_EDGE_PX = 14;
-  const DRAWER_OPEN_SETTLE_MS = 350;
-
-  let openTimer = null;
-  let closeTimer = null;
-  let autoCollapseTimer = null;
-  let hoverOpened = false;
-  let openedAt = 0;
-  let programmaticToggle = false;
-  let lastManualToggleAt = 0;
-  let suppressHoverUntilLeave = false;
-  let autoCollapseAttempts = 0;
-  let lastPointer = null;
-  let observedFrame = null;
-  let frameObserver = null;
-
-  function getFrame(){
-    return document.querySelector('#root [class$="_frame"]:has(> [class$="_sidebarCol"])')
-      || document.querySelector('#root [class$="_frame"]');
-  }
-  function getSidebarCol(frame){
-    return frame?.querySelector(':scope > [class$="_sidebarCol"]') || null;
-  }
-  function getLeading(frame){
-    return frame?.querySelector(':scope > [data-shell-leading]') || null;
-  }
-  function isCollapsed(frame){
-    return !!frame?.hasAttribute('data-sidebar-collapsed');
-  }
-  function isDrawer(frame){
-    return !!frame?.hasAttribute('data-sidebar-drawer');
-  }
-  function isClaudePeeking(frame){
-    return !!frame?.hasAttribute('data-dsh-claude-sidebar-peek');
-  }
-  function isFocusMode(){
-    return !!document.documentElement?.hasAttribute('data-lime-focus');
-  }
-  function pointInRect(rect, x, y){
-    return !!rect && rect.width > 0 && rect.height > 0 &&
-      x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-  }
-  function hasOpenFloatingOverlay(side){
-    const overlays = document.querySelectorAll('[role="menu"],[data-menu-popup],[role="listbox"],[role="dialog"][aria-modal="true"]');
-    for(const el of overlays){
-      if(el.getAttribute('data-shortcut-modal') === 'sidebar') continue;
-      if(side && el === side) continue;
-      if(el.closest('[hidden]')) continue;
-      if(el.getClientRects().length > 0) return true;
-    }
-    return false;
-  }
-  function hasFocusedSidebarInput(side){
-    const active = document.activeElement;
-    if(!side || !active || !side.contains(active)) return false;
-    if(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) return true;
-    return active instanceof HTMLElement && active.isContentEditable;
-  }
-  function findToggleButton(frame){
-    return frame?.querySelector('[data-sidebar-toggle],[class$="_sidebarCol"] button[class*="_toggle"],[class$="_sidebarCol"] button[aria-label="Open sidebar"],[class$="_sidebarCol"] button[aria-label="Collapse sidebar"]') || null;
-  }
-  function findOpenerButton(frame){
-    return frame?.querySelector('[data-sidebar-opener],[data-shell-leading] button') || null;
-  }
-  function clearOpenTimer(){
-    if(openTimer !== null){ window.clearTimeout(openTimer); openTimer = null; }
-  }
-  function clearCloseTimer(){
-    if(closeTimer !== null){ window.clearTimeout(closeTimer); closeTimer = null; }
-  }
-  function clearPeekStyle(frame){
-    if(!frame) return;
-    frame.removeAttribute('data-lime-sidebar-peek');
-    frame.style.removeProperty('--lime-peek-columns');
-  }
-  function isPointerInOpenTrigger(frame, x, y){
-    if(isDrawer(frame)){
-      const leading = getLeading(frame);
-      if(leading && pointInRect(leading.getBoundingClientRect(), x, y)) return true;
-      const fr = frame.getBoundingClientRect();
-      return fr.width > 0 && fr.height > 0 &&
-        x >= fr.left && x <= fr.left + DRAWER_EDGE_PX && y >= fr.top && y <= fr.bottom;
-    }
-    const side = getSidebarCol(frame);
-    return side ? pointInRect(side.getBoundingClientRect(), x, y) : false;
-  }
-  function isPointerKeepingOpen(frame, x, y){
-    const side = getSidebarCol(frame);
-    if(side && pointInRect(side.getBoundingClientRect(), x, y)) return true;
-    if(isDrawer(frame) && Date.now() - openedAt < DRAWER_OPEN_SETTLE_MS){
-      return isPointerInOpenTrigger(frame, x, y);
-    }
-    return false;
-  }
-  function clickNative(btn){
-    if(!btn) return false;
-    programmaticToggle = true;
-    try { btn.click(); return true; }
-    finally { programmaticToggle = false; }
-  }
+  // Use the native DSH toggle. Pointer movement may dismiss the panel, never open it.
+  const CLOSE_GRACE_MS = 2000;
+  let closeTimer, observedFrame, frameObserver, lastPointer, dragging = false;
+  const getFrame = () => document.querySelector('#root [class$="_frame"]:has(> [class$="_sidebarCol"])')
+    || document.querySelector('#root [class$="_frame"]');
+  const getSidebarCol = frame => frame?.querySelector(':scope > [class$="_sidebarCol"]');
+  const isCollapsed = frame => frame?.hasAttribute('data-sidebar-collapsed');
+  const isDrawer = frame => frame?.hasAttribute('data-sidebar-drawer');
+  const isFocusMode = () => document.documentElement.hasAttribute('data-lime-focus');
+  const findToggleButton = frame => frame?.querySelector('[data-sidebar-toggle]');
   function openNativeSidebar(frame){
-    if(!frame || !isCollapsed(frame) || isFocusMode() || isClaudePeeking(frame)) return false;
-    clearOpenTimer();
-    clearCloseTimer();
-    if(isDrawer(frame)){
-      const opener = findOpenerButton(frame);
-      if(!opener) return false;
-      hoverOpened = true;
-      openedAt = Date.now();
-      return clickNative(opener);
-    }
-    const toggle = findToggleButton(frame);
-    if(!toggle) return false;
-    const cols = frame.style.getPropertyValue('grid-template-columns') || window.getComputedStyle(frame).gridTemplateColumns;
-    if(cols && cols !== 'none') frame.style.setProperty('--lime-peek-columns', cols);
-    frame.setAttribute('data-lime-sidebar-peek', 'open');
-    hoverOpened = true;
-    openedAt = Date.now();
-    return clickNative(toggle);
+    if(!frame || !isCollapsed(frame) || isFocusMode()) return;
+    (isDrawer(frame) ? frame.querySelector('[data-sidebar-opener]') : findToggleButton(frame))?.click();
   }
-  function closeNativeSidebar(frame){
-    clearOpenTimer();
-    clearCloseTimer();
-    if(!frame || isCollapsed(frame) || isClaudePeeking(frame)){
-      hoverOpened = false;
-      clearPeekStyle(frame);
-      return;
-    }
-    const btn = isDrawer(frame)
-      ? (findToggleButton(frame) || frame.querySelector('[data-sidebar-mask]'))
-      : findToggleButton(frame);
-    if(!btn) return;
-    hoverOpened = false;
-    clickNative(btn);
-    window.setTimeout(() => {
-      if(isCollapsed(frame)) clearPeekStyle(frame);
-    }, 60);
+  function stopCountdown(){
+    clearTimeout(closeTimer);
+    closeTimer = undefined;
   }
-  function ensureCollapsedOnWide(frame){
-    if(!frame || isFocusMode()) return;
-    if(isCollapsed(frame)){
-      autoCollapseAttempts = 0;
-      hoverOpened = false;
-      clearPeekStyle(frame);
-      return;
-    }
-    if(isDrawer(frame)){
-      clearPeekStyle(frame);
-      return;
-    }
-    if(hoverOpened || isClaudePeeking(frame)) return;
-    if(Date.now() - lastManualToggleAt < 500) return;
-    const side = getSidebarCol(frame);
-    if(hasOpenFloatingOverlay(side) || hasFocusedSidebarInput(side)) return;
-    if(autoCollapseAttempts >= 3) return;
-    const toggle = findToggleButton(frame);
-    if(!toggle) return;
-    autoCollapseAttempts++;
-    clickNative(toggle);
-    if(autoCollapseTimer !== null) window.clearTimeout(autoCollapseTimer);
-    autoCollapseTimer = window.setTimeout(() => {
-      autoCollapseTimer = null;
-      ensureCollapsedOnWide(getFrame());
-    }, 180);
+  function pointerInside(frame){
+    const rect = getSidebarCol(frame)?.getBoundingClientRect();
+    return rect && lastPointer && lastPointer.x >= rect.left && lastPointer.x < rect.right &&
+      lastPointer.y >= rect.top && lastPointer.y < rect.bottom;
   }
-  function evaluatePointer(buttons){
-    const frame = getFrame();
-    if(!frame || isFocusMode()){
-      clearOpenTimer();
-      clearCloseTimer();
+  function evaluatePointer(){
+    const frame = observedFrame;
+    if(!frame?.isConnected || isCollapsed(frame) || isFocusMode() || dragging || pendingDirectory || pointerInside(frame)){
+      stopCountdown();
       return;
     }
-    if(isClaudePeeking(frame)){
-      clearOpenTimer();
-      clearCloseTimer();
-      clearPeekStyle(frame);
-      hoverOpened = false;
-      return;
-    }
-    const side = getSidebarCol(frame);
-    if(isCollapsed(frame)){
-      clearCloseTimer();
-      const inTrigger = !!lastPointer && isPointerInOpenTrigger(frame, lastPointer.x, lastPointer.y);
-      if(!inTrigger){
-        suppressHoverUntilLeave = false;
-        clearOpenTimer();
-        return;
-      }
-      if(suppressHoverUntilLeave || buttons !== 0 || hasOpenFloatingOverlay(side)){
-        clearOpenTimer();
-        return;
-      }
-      if(openTimer === null){
-        openTimer = window.setTimeout(() => {
-          openTimer = null;
-          const f = getFrame();
-          if(!f || !isCollapsed(f) || isFocusMode() || isClaudePeeking(f) || suppressHoverUntilLeave || !lastPointer) return;
-          if(!isPointerInOpenTrigger(f, lastPointer.x, lastPointer.y)) return;
-          if(hasOpenFloatingOverlay(getSidebarCol(f))) return;
-          openNativeSidebar(f);
-        }, OPEN_DWELL_MS);
-      }
-      return;
-    }
-    clearOpenTimer();
-    const keepOpen = buttons !== 0
-      || !!pendingDirectory
-      || (!!lastPointer && isPointerKeepingOpen(frame, lastPointer.x, lastPointer.y))
-      || hasOpenFloatingOverlay(side)
-      || hasFocusedSidebarInput(side);
-    if(keepOpen){
-      clearCloseTimer();
-      return;
-    }
-    if(closeTimer === null){
-      closeTimer = window.setTimeout(() => {
-        closeTimer = null;
-        const f = getFrame();
-        if(!f || isCollapsed(f) || isClaudePeeking(f)) return;
-        const s = getSidebarCol(f);
-        if(!!pendingDirectory
-          || (!!lastPointer && isPointerKeepingOpen(f, lastPointer.x, lastPointer.y))
-          || hasOpenFloatingOverlay(s)
-          || hasFocusedSidebarInput(s)) return;
-        closeNativeSidebar(f);
-      }, CLOSE_GRACE_MS);
-    }
+    // Keep a single deadline even while the mouse continues moving outside.
+    if(closeTimer !== undefined) return;
+    closeTimer = setTimeout(()=>{
+      closeTimer = undefined;
+      if(frame!==observedFrame || !frame.isConnected || isCollapsed(frame) || isFocusMode() ||
+          dragging || pendingDirectory || pointerInside(frame)) return;
+      const popup = document.querySelector('[role="menu"]:not([hidden]),[role="listbox"]:not([hidden]),[role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"])');
+      if(popup?.getClientRects().length){ evaluatePointer(); return; }
+      (findToggleButton(frame) || frame.querySelector('[data-sidebar-mask]'))?.click();
+    },CLOSE_GRACE_MS);
   }
   function syncFrameObserver(){
     const frame = getFrame();
-    if(!frame) return;
-    if(frame !== observedFrame){
-      frameObserver?.disconnect();
-      observedFrame = frame;
-      autoCollapseAttempts = 0;
-      frameObserver = new MutationObserver(() => {
-        if(!observedFrame || !observedFrame.isConnected) return;
-        if(isCollapsed(observedFrame)){
-          clearPeekStyle(observedFrame);
-          hoverOpened = false;
-          autoCollapseAttempts = 0;
-          clearCloseTimer();
-          return;
-        }
-        if(isDrawer(observedFrame)){
-          clearPeekStyle(observedFrame);
-          return;
-        }
-        if(isClaudePeeking(observedFrame)){
-          clearPeekStyle(observedFrame);
-          clearOpenTimer();
-          clearCloseTimer();
-          hoverOpened = false;
-          return;
-        }
-        ensureCollapsedOnWide(observedFrame);
-      });
-      frameObserver.observe(frame, {
-        attributes: true,
-        attributeFilter: ['data-sidebar-collapsed', 'data-sidebar-drawer', 'data-dsh-claude-sidebar-peek']
-      });
-    }
-    ensureCollapsedOnWide(frame);
-  }
-  document.addEventListener('pointermove', e => {
-    lastPointer = { x: e.clientX, y: e.clientY };
-    evaluatePointer(e.buttons);
-  }, { capture: true, passive: true });
-  document.addEventListener('pointerdown', e => {
-    clearOpenTimer();
-    lastPointer = { x: e.clientX, y: e.clientY };
-  }, true);
-  document.addEventListener('pointerup', e => {
-    lastPointer = { x: e.clientX, y: e.clientY };
-    evaluatePointer(e.buttons);
-  }, true);
-  function bindDocumentLeave(){
-    const el = document.documentElement;
-    if(!el || el.__limePointerLeaveBound) return;
-    el.__limePointerLeaveBound = true;
-    el.addEventListener('pointerleave', () => {
-      lastPointer = null;
-      suppressHoverUntilLeave = false;
-      clearOpenTimer();
-      evaluatePointer(0);
-    });
-  }
-  window.addEventListener('blur', () => {
-    clearOpenTimer();
-  });
-  document.addEventListener('focusout', () => {
-    window.setTimeout(() => evaluatePointer(0), 60);
-  }, true);
-  document.addEventListener('click', e => {
-    if(programmaticToggle) return;
-    const target = e.target instanceof Element ? e.target : null;
-    const isToggleControl = !!target?.closest('[data-sidebar-toggle],[data-sidebar-opener],[data-sidebar-mask]');
-    if(isToggleControl){
-      clearOpenTimer();
-      clearCloseTimer();
-      lastManualToggleAt = Date.now();
-      const frame = getFrame();
-      if(frame && !isCollapsed(frame)){
-        hoverOpened = false;
-        suppressHoverUntilLeave = true;
-      } else if(frame && isCollapsed(frame)){
-        hoverOpened = true;
-        openedAt = Date.now();
-        suppressHoverUntilLeave = false;
+    if(!frame || frame===observedFrame) return;
+    frameObserver?.disconnect();
+    stopCountdown();
+    observedFrame = frame;
+    let initial = true;
+    function sync(){
+      if(isCollapsed(frame) || isDrawer(frame)){
+        frame.removeAttribute('data-lime-sidebar-peek');
+        frame.style.removeProperty('--lime-peek-columns');
       }
-      return;
+      if(initial && !isCollapsed(frame) && !isDrawer(frame) && !isFocusMode()){
+        const toggle = findToggleButton(frame);
+        if(!toggle) return;
+        initial=false;
+        toggle.click();
+        return;
+      }
+      initial=false;
+      evaluatePointer();
     }
-    window.setTimeout(() => evaluatePointer(0), 60);
-  }, true);
-  window.addEventListener('resize', () => {
-    window.setTimeout(() => syncFrameObserver(), 80);
-  }, { passive: true });
+    frameObserver = new MutationObserver(sync);
+    frameObserver.observe(frame,{attributes:true,attributeFilter:['data-sidebar-collapsed','data-sidebar-drawer']});
+    sync();
+    // The plugin may mount the toggle after the shell frame.
+    if(initial) setTimeout(()=>{if(frame===observedFrame && initial) sync();},350);
+  }
+  document.addEventListener('click',e=>{
+    const frame = observedFrame;
+    if(!frame || !isCollapsed(frame) || isDrawer(frame) || !e.target.closest?.('[data-sidebar-toggle]')) return;
+    // Keep the collapsed grid track while the expanded sidebar floats over the chat.
+    const columns = frame.style.gridTemplateColumns || getComputedStyle(frame).gridTemplateColumns;
+    if(columns && columns!=='none') frame.style.setProperty('--lime-peek-columns',columns);
+    frame.setAttribute('data-lime-sidebar-peek','open');
+  },true);
+  for(const type of ['pointermove','pointerdown','pointerup','pointercancel']){
+    document.addEventListener(type,e=>{
+      dragging = e.buttons !== 0 && type!=='pointercancel';
+      lastPointer = type==='pointercancel' ? null : {x:e.clientX,y:e.clientY};
+      evaluatePointer();
+    },{capture:true,passive:true});
+  }
+  function leaveWindow(){
+    dragging=false;
+    lastPointer=null;
+    evaluatePointer();
+  }
+  window.addEventListener('blur',leaveWindow);
+  window.addEventListener('resize',evaluatePointer,{passive:true});
+  const bee = `<g stroke="#392b19" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 13C-1 14 0 1 8 3Q12 4 14 13ZM18 13C33 14 32 1 24 3Q20 4 18 13Z" fill="#e0f4ff"/>
+    <path d="M14 26l2 4 2-4M13 8l-3-5m9 5 3-5" fill="none" stroke="#ae7922"/>
+    <ellipse cx="16" cy="18" rx="8.5" ry="10" fill="#ffcb45"/>
+    <path d="M8 15q8 3 16 0M9 22q7 3 14 0" fill="none" stroke-width="3.4"/>
+    <ellipse cx="16" cy="10" rx="6.5" ry="5.5" fill="#392b19"/>
+    <path d="M14 9v1m4-1v1" stroke="#fff" stroke-width="1.9"/>
+  </g>`;
+  const beeIcon = `<svg viewBox="0 0 32 32" aria-hidden="true">${bee}</svg>`;
   const host = document.createElement('div');
   host.style.cssText = 'flex:none;min-width:0;position:relative;z-index:10';
   const root = host.attachShadow({mode:'open'});
@@ -396,11 +174,23 @@
       #pins p{white-space:pre-wrap;max-height:180px;overflow:auto}
       #pins button{margin-right:6px}
       #more{margin-left:auto}
-      .row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+      .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
       nav{
-        padding:6px 14px 6px max(14px,var(--dsh-frame-leading-clearance,14px));
+        padding:9px 14px 9px max(14px,var(--dsh-frame-leading-clearance,14px));
         background:var(--bg-base);
         border-bottom:.5px solid var(--line);
+      }
+      :host{container-type:inline-size}
+      @container(max-width:682px){
+        nav.row{gap:4px;padding-right:6px}
+        nav.row button{padding-inline:7px;font-size:12px}
+        nav.row button.chev{padding-inline:3px}
+        nav.row #session,nav.row #folder{font-size:0;gap:0}
+      }
+      #more svg,#projectsBtn svg{display:none}
+      @container(max-width:545px){
+        nav.row #more,nav.row #projectsBtn{font-size:0;gap:0}
+        nav.row #more svg,nav.row #projectsBtn svg{display:block}
       }
       nav button{
         height:28px;
@@ -538,68 +328,60 @@
         color:var(--accent-fg);
         border-color:transparent;
       }
-      .swarm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:12px 0 5px}
-      .swarm-head .label{margin:0}
-      .badge{
-        display:inline-flex;
-        align-items:center;
-        gap:5px;
-        font-size:11px;
-        font-weight:500;
-        padding:2px 8px;
-        border-radius:999px;
-        border:.5px solid var(--line-strong);
-        background:var(--bg-layer);
-        color:var(--fg-2);
-        white-space:nowrap;
+      :host{--honey:#f9c65b;--cell:#20252c;--hive-line:#39434f;--warm:#352e1d;--pass:#123526}
+      :host-context([data-lime-theme="light"]){--honey:#915609;--cell:#f5f7fa;--hive-line:#c9d0d7;--warm:#fff1c9;--pass:#e3f8ea}
+      nav #swarm svg{width:19px;height:19px;stroke:none}
+      #swarm[aria-expanded=true],#swarmMenu[aria-expanded=true]{background:var(--warm);color:var(--honey);box-shadow:none}
+      #hive{
+        top:0;right:auto;left:100%;width:var(--hive-width);height:var(--hive-height);
+        max-height:none;border:0;border-left:1px solid var(--line);border-radius:0;
+        box-shadow:none;padding:0 15px 16px;overscroll-behavior:contain;
       }
-      .badge::before{
-        content:"";
-        width:6px;
-        height:6px;
-        border-radius:999px;
-        background:var(--dsw-alias-state-success-primary,var(--accent));
-        flex:none;
-      }
-      .seq-graph{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:5px 0 4px}
-      .seq-node{
-        border:.5px solid var(--line);
-        border-radius:var(--r-md);
-        padding:7px 10px;
-        background:var(--bg-layer);
-        display:flex;
-        align-items:center;
-        justify-content:space-between;
-        gap:8px;
-        transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease;
-      }
-      .seq-node.is-done{border-color:var(--sel-line);background:var(--sel-fill)}
-      .seq-node.is-active{border-color:var(--accent);background:var(--sel-fill);box-shadow:0 0 0 1px var(--accent)}
-      .seq-left{display:flex;align-items:center;gap:9px;min-width:0}
-      .step-num{
-        width:20px;
-        height:20px;
-        flex:none;
-        border-radius:999px;
-        border:.5px solid var(--line-strong);
-        background:var(--bg-subtle);
-        display:grid;
-        place-items:center;
-        font-size:11px;
-        font-weight:600;
-        color:var(--fg-2);
-      }
-      .seq-node.is-done .step-num,.seq-node.is-active .step-num{
-        border-color:transparent;
-        color:var(--accent-fg);
-        background:var(--accent);
-      }
-      .seq-title{font-size:12.5px;font-weight:500;line-height:1.25;color:var(--fg)}
-      .seq-state{font-size:10.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--fg-3);flex:none}
-      .seq-node.is-done .seq-state,.seq-node.is-active .seq-state{color:var(--accent)}
-      .seq-arrow{display:flex;justify-content:center;height:15px;align-items:center}
-      .seq-arrow svg{width:14px;height:14px;margin:0;stroke:var(--fg-3);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-      .seq-arrow.is-done svg{stroke:var(--accent)}
+      #hive.floating{top:calc(100% + 5px);right:6px;left:auto;height:auto;max-height:calc(100dvh - 84px);
+        border:1px solid var(--line-strong);border-radius:15px;box-shadow:var(--shadow);z-index:3}
+      #hive header{position:sticky;top:0;z-index:1;background:var(--bg-panel);padding:13px 0 9px;gap:8px}
+      #hive header svg{width:25px;height:25px}
+      #hive header strong{flex:1;font-size:15px}
+      #hive header button{border:0;background:var(--bg-layer);padding:0;width:27px;height:27px}
+      #hive #swarmMode{height:33px;margin:0}
+      #hive button:disabled{opacity:.48;cursor:default}
+      #hive .actions-row{margin-top:11px}
+      #hive .actions-row button{flex:1;padding:0 6px;white-space:nowrap;font-size:12px}
+      #activity{display:flex;align-items:center;gap:7px;font-weight:600;margin:14px 0 2px;color:var(--fg)}
+      #activity:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fg-3)}
+      #activity[data-phase=live]:before{background:var(--honey);box-shadow:0 0 0 4px var(--warm)}
+      #activity[data-phase=finished]:before{background:var(--accent)}
+      #swarmGraph{margin:7px auto 0;max-width:282px}
+      #swarmGraph>svg{display:block;width:100%;height:auto}
+      .comb{fill:var(--cell);stroke:var(--hive-line);stroke-width:1.3}
+      .worker text{fill:var(--fg-2);font:600 12px "Segoe UI",sans-serif;text-anchor:middle}
+      .worker .mini{font-size:10.5px;font-weight:500;fill:var(--fg-3)}
+      .worker.waiting use{filter:grayscale(1);opacity:.45}
+      .worker.seen .comb{stroke:var(--accent);fill:var(--pass)}
+      .worker.seen .mini{fill:var(--lime-link,var(--accent))}
+      .worker.active .comb{stroke:var(--honey);stroke-width:2.4;fill:var(--warm)}
+      .worker.active text{fill:var(--honey)}
+      .worker.active use{transform-box:fill-box;transform-origin:center;animation:drift 1.6s ease-in-out infinite}
+      .transfer{fill:none;stroke:var(--hive-line);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+      .transfer.waiting .link{stroke-dasharray:3 5}
+      .transfer.seen{stroke:var(--lime-link,var(--accent))}
+      .transfer.active{stroke:var(--honey);stroke-width:2.6}
+      .transfer.active .link{stroke-dasharray:6 5;animation:handoff .75s linear infinite}
+      @keyframes handoff{to{stroke-dashoffset:-22}}
+      @keyframes drift{50%{transform:translateY(-2px) rotate(-6deg)}}
+      @media(prefers-reduced-motion:reduce){.worker.active use,.transfer.active .link{animation:none}}
+      #transition{display:block;text-align:center;font-size:12px;color:var(--fg-2);margin:6px 0}
+      #handoffs{margin:10px 0;border-top:1px solid var(--line);padding-top:10px;color:var(--fg-2);font-size:12px}
+      #handoffs summary{cursor:pointer;font-weight:500}
+      #handoffs ol{list-style:none;margin:7px 0;padding:0}
+      #handoffs li{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+      #handoffs time{font-variant-numeric:tabular-nums;color:var(--fg-3)}
+      #swarmHint{margin-top:2px}
+      #hive:not(.floating) #minHive{display:none}
+      #hiveRibbon{display:flex;align-items:center;gap:10px;background:var(--warm);color:var(--honey);
+        border:0;border-bottom:1px solid var(--line);font:inherit;width:100%;padding:7px 14px;cursor:pointer}
+      #hiveRibbon svg{width:20px;height:20px}
+      #hiveRibbon span{flex:1;text-align:left}
       small{display:block;font-size:11.5px;font-weight:400;color:var(--fg-2)}
       .label{color:var(--fg-3);font-size:11.5px;letter-spacing:.02em;font-weight:500;margin:12px 0 4px}
       .info{border-top:.5px solid var(--line);margin-top:12px;padding-top:10px;overflow-wrap:anywhere}
@@ -621,19 +403,48 @@
       <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
       <button id="folder" title="Add project folder" aria-label="Add project folder"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 4.3A1.3 1.3 0 0 1 3.5 3h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.9a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/></svg>Folder</button>
       <span class="split">
-        <button id="swarm" title="Send a prompt to plan a Swarm task together"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.2" r="1.7"/><circle cx="8" cy="8" r="1.7"/><circle cx="8" cy="12.8" r="1.7"/><path d="M8 4.9v1.4M8 9.7v1.4"/></svg>Swarm</button>
+        <button id="swarm" aria-expanded="false" aria-controls="hive" title="Start Swarm and follow the roles">${beeIcon}Swarm</button>
         <button id="swarmMenu" class="chev" aria-expanded="false" aria-label="Swarm pipeline and presets" title="Swarm pipeline &amp; presets"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
       <span class="split">
         <button id="comfy" title="Send a prompt to choose a ComfyUI workflow together"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
         <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
-      <button id="projectsBtn">Projects</button>
+      <button id="projectsBtn" title="Projects" aria-label="Projects"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"/></svg>Projects</button>
       <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
-      <button id="more" title="Loop protection, voice, code and conversation actions">Chat tools</button>
+      <button id="more" aria-label="Chat tools" title="Chat tools · Loop protection, voice, code and conversation actions"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
     </nav>
     <div id="status" hidden role="status"><span id="statusText"></span><button id="dismiss" aria-label="Dismiss">×</button></div>
-    <aside hidden aria-label="Chat tools">
+    <button id="hiveRibbon" hidden>${beeIcon}<span></span>View graph ↗</button>
+    <aside id="hive" aria-label="Swarm activity" hidden>
+      <header>${beeIcon}<strong>Swarm</strong>
+        <button id="minHive" aria-label="Minimize Swarm">−</button>
+        <button id="closeHive" aria-label="Close Swarm panel" title="Close panel and keep Chat running">×</button>
+      </header>
+      <select id="swarmMode" aria-label="Swarm mode">
+        <option value="full">Full build</option>
+        <option value="plan">Plan &amp; review · Read only</option>
+        <option value="debug">Debug &amp; fix</option>
+      </select>
+      <div id="activity" role="status"></div>
+      <small id="swarmHint"></small>
+      <div id="swarmGraph"></div>
+      <span id="transition"></span>
+      <div class="actions-row">
+        <button id="resumeSwarm" hidden>Resume in draft</button>
+        <button id="plan">Add plan to draft</button>
+        <button id="swarmKick" class="go">Ask in chat</button>
+        <button id="cancelSwarm" hidden>Stop turn</button>
+      </div>
+      <details id="handoffs" hidden>
+        <summary>Handoff history</summary>
+        <ol></ol>
+      </details>
+      <div id="members"></div>
+      <button id="details" hidden>Show turn details</button>
+      <small>One model, sequential roles. Progress follows the headings in Chat.</small>
+    </aside>
+    <aside id="drawer" hidden aria-label="Chat tools">
       <header><span id="title"></span><button id="close" aria-label="Close">×</button></header>
       <section id="projects" hidden>
         <div class="label">Local project</div>
@@ -670,28 +481,6 @@
         <div class="label">Privacy</div>
         <label><input type="checkbox" id="drafts"> Keep text drafts on this PC</label>
         <p>Restore drafts in Projects. Attached files are excluded.</p>
-      </section>
-      <section id="agents">
-        <div class="swarm-head">
-          <div class="label">Swarm mode</div>
-          <span class="badge">Sequential · 1 at a time (Local GPU)</span>
-        </div>
-        <select id="swarmMode" aria-label="Swarm mode">
-          <option value="full" selected>Full Build Swarm · Coordinator → Planner → Builder → Reviewer → Coordinator</option>
-          <option value="plan">Plan &amp; Review (Read-Only) · Coordinator → Planner → Reviewer → Coordinator</option>
-          <option value="debug">Debug &amp; Fix Swarm · Coordinator → Investigator → Fixer → Verifier → Coordinator</option>
-        </select>
-        <div class="label">Execution pipeline</div>
-        <div class="seq-graph" id="swarmGraph" aria-live="polite"></div>
-        <p>Runs one role at a time on your local model — Coordinator plans, hands off sequentially to each specialist, then verifies and synthesizes with zero parallel GPU contention.</p>
-        <div class="actions-row">
-          <button class="go" id="plan">Add plan to chat</button>
-          <button id="swarmKick">Ask in chat</button>
-        </div>
-        <div class="info"><div class="label">Swarm &amp; DSH activity</div><div id="activity"></div><div id="members"></div>
-          <div class="actions-row"><button id="resumeSwarm">Resume in draft</button><button id="cancelSwarm">Stop turn</button></div>
-          <button id="details" hidden>Show turn details</button>
-        </div>
       </section>
       <section id="studio">
         <div class="label">Local engine</div>
@@ -736,7 +525,7 @@
       <div id="notice" role="status"></div><textarea id="copy" readonly hidden aria-label="Copy instructions"></textarea>
     </aside>`;
   const get = id => root.getElementById(id);
-  const panel = root.querySelector('aside');
+  const panel = get('drawer');
   function nativeAction(selector){
     show('');
     const frame = getFrame();
@@ -774,9 +563,10 @@
         { role: 'planner', isFinal: false, name: 'Planner', desc: 'Inspect files & map implementation' },
         { role: 'builder', isFinal: false, name: 'Builder', desc: 'Implement changes step by step' },
         { role: 'reviewer', isFinal: false, name: 'Reviewer', desc: 'Audit diffs, risks & verification' },
-        { role: 'coordinator', isFinal: true, name: 'Coordinator Synthesis', desc: 'Fix flagged issues & summarize' }
+        { role: 'corrector', isFinal: false, name: 'Corrector', desc: 'Address review findings and recheck changes' },
+        { role: 'summary', isFinal: true, name: 'Summary', desc: 'Summarize verified results' }
       ],
-      prompt: 'LIME Swarm (Full Build — Local Sequential): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Follow these exact sections in order, passing concrete findings forward to the next role: 1) ### [Coordinator — Scope] define scope, constraints, and acceptance criteria; 2) ### [Planner] inspect relevant files and write a step-by-step plan; 3) ### [Builder] implement the planned changes cleanly; 4) ### [Reviewer — Risks & Verification] review diffs for bugs, edge cases, regressions, and run verification checks; 5) ### [Coordinator — Final Summary] fix any issues Reviewer flagged, re-verify, and summarize results, evidence, and any failures honestly. Task:'
+      prompt: 'LIME Swarm (Full Build — Local Sequential): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Follow these exact sections in order, passing concrete findings forward to the next role: 1) ### [Coordinator — Scope] define scope, constraints, and acceptance criteria; 2) ### [Planner] inspect relevant files and write a step-by-step plan; 3) ### [Builder] implement the planned changes cleanly; 4) ### [Reviewer — Risks & Verification] review diffs for bugs, edge cases, regressions, and run verification checks; 5) ### [Corrector] fix any issues Reviewer flagged and re-verify, or report that no correction is needed; 6) ### [Coordinator — Final Summary] summarize results, evidence, and any failures honestly. Task:'
     },
     plan: {
       title: 'Plan & Review (Read-Only)',
@@ -784,7 +574,7 @@
         { role: 'coordinator', isFinal: false, name: 'Coordinator', desc: 'Frame goal & constraints (read-only)' },
         { role: 'planner', isFinal: false, name: 'Planner', desc: 'Inspect codebase & propose plan' },
         { role: 'reviewer', isFinal: false, name: 'Reviewer', desc: 'Find risks, gaps & test plan' },
-        { role: 'coordinator', isFinal: true, name: 'Coordinator Synthesis', desc: 'Reconcile findings & final plan' }
+        { role: 'summary', isFinal: true, name: 'Summary', desc: 'Reconcile findings & final plan' }
       ],
       prompt: 'LIME Swarm (Plan & Review — Local Sequential, Read-Only): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Stay strictly read-only (no file edits or external actions). Follow these exact sections in order, passing concrete findings forward: 1) ### [Coordinator — Scope] define scope, constraints, and review criteria; 2) ### [Planner] inspect the codebase and propose a concrete solution with file references; 3) ### [Reviewer — Risks & Verification] independently challenge the proposal for risks, edge cases, and verification tests; 4) ### [Coordinator — Final Summary] reconcile both passes into an actionable recommendation and report any uncertainties honestly. Task:'
     },
@@ -795,139 +585,206 @@
         { role: 'investigator', isFinal: false, name: 'Investigator', desc: 'Isolate root cause with evidence' },
         { role: 'fixer', isFinal: false, name: 'Fixer', desc: 'Apply minimal targeted fix' },
         { role: 'verifier', isFinal: false, name: 'Verifier', desc: 'Re-test & check for regressions' },
-        { role: 'coordinator', isFinal: true, name: 'Coordinator Synthesis', desc: 'Confirm fix & summarize outcome' }
+        { role: 'summary', isFinal: true, name: 'Summary', desc: 'Confirm fix & summarize outcome' }
       ],
       prompt: 'LIME Swarm (Debug & Fix — Local Sequential): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Follow these exact sections in order, passing concrete findings forward: 1) ### [Coordinator — Scope] triage the symptom and define reproduction and success criteria; 2) ### [Investigator] inspect code, logs, and behavior to isolate the verified root cause with evidence; 3) ### [Fixer] implement the minimal targeted fix for the confirmed root cause; 4) ### [Verifier] run tests/repro checks to verify the fix and catch regressions; 5) ### [Coordinator — Final Summary] resolve any issues Verifier flagged, confirm final verification evidence, and report any failures honestly. Task:'
     }
   };
-  const ROLE_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:\*{1,2}\s*)?\[(Coordinator|Planner|Builder|Reviewer|Investigator|Fixer|Verifier)(?:\s*[—–:\-]\s*([^\]]+))?\](?:\s*\*{1,2})?\s*:?\s*$/i;
+  // All labels inserted into SVG come from these static presets. Only the role
+  // index is derived from a response. A heading does not guarantee success.
+  const ROLE_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:\*{1,2}\s*)?\[?(Coordinator|Planner|Builder|Reviewer|Corrector|Investigator|Fixer|Verifier|Summary)(?:\s*[—–:\-]\s*([^\]]+))?\]?(?:\s*\*{1,2})?\s*:?\s*$/i;
   function currentSwarmPreset(){
     return swarmPresets[get('swarmMode').value] || swarmPresets.full;
   }
-  let lastGraphState = '';
-  function renderSwarmGraph(activeStepIdx = -1){
-    const modeKey = get('swarmMode').value;
-    const stateKey = modeKey + ':' + activeStepIdx;
-    if(stateKey === lastGraphState) return;
-    lastGraphState = stateKey;
-    const preset = currentSwarmPreset();
-    const graph = get('swarmGraph');
-    graph.replaceChildren();
-    preset.steps.forEach((step, idx) => {
-      const done = activeStepIdx > idx;
-      const active = activeStepIdx === idx;
-      const node = document.createElement('div');
-      node.className = 'seq-node' + (done ? ' is-done' : active ? ' is-active' : '');
-      const left = document.createElement('div');
-      left.className = 'seq-left';
-      const num = document.createElement('span');
-      num.className = 'step-num';
-      num.textContent = done ? '✓' : String(idx + 1);
-      const body = document.createElement('div');
-      const title = document.createElement('div');
-      title.className = 'seq-title';
-      title.textContent = step.name;
-      const desc = document.createElement('small');
-      desc.textContent = step.desc;
-      body.append(title, desc);
-      left.append(num, body);
-      const state = document.createElement('span');
-      state.className = 'seq-state';
-      state.textContent = done ? 'Done' : active ? (idx === preset.steps.length - 1 ? 'Final' : 'Active') : '';
-      node.append(left, state);
-      graph.append(node);
-      if(idx < preset.steps.length - 1){
-        const arrow = document.createElement('div');
-        arrow.className = 'seq-arrow' + (activeStepIdx > idx ? ' is-done' : '');
-        arrow.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v12M4.5 9.5L8 13.5 11.5 9.5"/></svg>';
-        graph.append(arrow);
-      }
-    });
+  const hive = get('hive'), ribbon = get('hiveRibbon');
+  let hiveOpen=false, hiveTimer, hiveLayout, hiveObserver, lastTurn, mode='', timer;
+  let monitoredSession='', history=[], lastGraph='', lastStatus='', baseline=new WeakSet();
+  function resetRun(ignoreOld=false){
+    history=[];
+    monitoredSession=sessionKey();
+    lastGraph=lastStatus='';
+    baseline=new WeakSet(ignoreOld ? conversation()?.querySelectorAll('[data-chat-flow-kind="assistant-step"]') || [] : []);
   }
-  function scanTranscriptRoles(center){
-    const found = [];
-    for(const el of center.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li')){
-      if(host.contains(el) || el.closest('[class*="_composerStack"],[class*="_composerSeat"],textarea,[contenteditable="true"]')) continue;
-      if(el.matches('li') && el.querySelector(':scope > p,:scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > h5,:scope > h6')) continue;
-      if(!el.getClientRects().length) continue;
-      const text = (el.innerText || el.textContent || '').trim();
-      if(!text || text.includes('Run strictly ONE role at a time')) continue;
-      for(const line of text.split(/\r?\n/)){
-        const m = ROLE_HEADING_RE.exec(line);
-        if(!m) continue;
-        const role = m[1].toLowerCase();
-        const detail = (m[2] || '').trim();
-        const label = '[' + m[1] + (detail ? ' — ' + detail : '') + ']';
-        const prev = found.at(-1);
-        if(prev && prev.role === role && prev.detail.toLowerCase() === detail.toLowerCase()) continue;
-        found.push({ role, detail, label });
-      }
-    }
-    let startIdx = 0;
-    for(let i = found.length - 1; i >= 0; i--){
-      if(found[i].role === 'coordinator' && !/final|summary|synth/i.test(found[i].detail)){
-        startIdx = i;
-        break;
-      }
-    }
-    return found.slice(startIdx);
-  }
-  get('swarmMode').onchange = () => {
-    renderSwarmGraph(-1);
-    if(mode === 'swarm') activity();
-  };
-  renderSwarmGraph(-1);
-  let mode = '', timer, lastTurn;
-  function activity(){
-    const center = host.parentElement;
+  function resizeHive(){
+    const center=host.parentElement;
     if(!center) return;
-    const preset = currentSwarmPreset();
-    const events = scanTranscriptRoles(center);
-    const matched = new Set();
-    let activeStepIdx = -1;
-    for(const ev of events){
-      let idx = -1;
-      if(ev.role === 'coordinator'){
-        idx = (/final|summary|synth/i.test(ev.detail) || matched.has(0)) ? preset.steps.length - 1 : 0;
-      } else {
-        idx = preset.steps.findIndex(s => s.role === ev.role);
-      }
-      if(idx >= 0){
-        matched.add(idx);
-        if(idx > activeStepIdx) activeStepIdx = idx;
-      }
-    }
-    renderSwarmGraph(activeStepIdx);
-    lastTurn = [...center.querySelectorAll('[data-turn-process-subagents]')].at(-1);
-    const parts = ['Local Sequential Mode · 1 active role at a time'];
-    if(activeStepIdx >= 0){
-      const cur = preset.steps[activeStepIdx];
-      parts.push((activeStepIdx === preset.steps.length - 1 ? 'Final: ' : 'Active: ') + cur.name + ' (' + (activeStepIdx + 1) + '/' + preset.steps.length + ')');
-    } else if(events.length){
-      parts.push('Latest role: ' + events.at(-1).label);
-    }
-    if(lastTurn){
-      const calls = lastTurn.dataset.turnProcessToolCalls || '0';
-      parts.push('Latest turn: ' + calls + ' tool calls');
-    }
-    get('activity').textContent = parts.join(' · ');
-    get('details').hidden = !lastTurn;
-    get('members').replaceChildren();
-    events.forEach((ev, idx) => {
-      const entry = document.createElement('div');
-      entry.textContent = (idx < events.length - 1 ? '✓ ' : '● ') + ev.label;
-      get('members').append(entry);
-    });
-    for(const member of document.querySelectorAll('[data-member-status]')){
-      if(!member.getClientRects().length) continue;
-      const entry = document.createElement('div');
-      entry.textContent = (member.getAttribute('aria-label') || member.innerText.split('\n')[0]).slice(0,80) + ' · ' + member.dataset.memberStatus;
-      get('members').append(entry);
-    }
+    const width=center.clientWidth;
+    const docked=hiveOpen && width>=740;
+    const size=Math.min(320,Math.max(268,Math.round(width*.31)),width-12);
+    center.style.setProperty('--lime-hive-space',docked ? size+'px' : '0px');
+    host.style.setProperty('--hive-width',size+'px');
+    host.style.setProperty('--hive-height',center.clientHeight+'px');
+    hive.classList.toggle('floating',!docked);
+    if(docked && hiveOpen){hive.hidden=false;ribbon.hidden=true;}
   }
+  function setHive(open){
+    hiveOpen=open;
+    clearTimeout(hiveTimer);
+    hiveTimer=undefined;
+    hiveObserver?.disconnect();
+    hiveLayout?.disconnect();
+    hive.hidden=!open;
+    ribbon.hidden=true;
+    get('swarmMenu').setAttribute('aria-expanded',String(open));
+    get('swarm').setAttribute('aria-expanded',String(open));
+    resizeHive();
+    if(!open) return;
+    show('');
+    hiveLayout=new ResizeObserver(resizeHive);
+    hiveLayout.observe(host.parentElement,{box:'border-box'});
+    activity();
+    // Streamed tokens can arrive faster than a paint. Coalesce updates and
+    // leave a quiet conversation idle. The panel is in a separate shadow tree.
+    hiveObserver=new MutationObserver(()=>{
+      if(hiveTimer!==undefined) return;
+      hiveTimer=setTimeout(()=>{hiveTimer=undefined;activity();},180);
+    });
+    hiveObserver.observe(host.parentElement,{
+      childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['data-conversation-session','data-member-status','data-turn-process-tool-calls','hidden','aria-label']
+    });
+  }
+  function minimizeHive(){
+    if(!hiveOpen || !hive.classList.contains('floating')) return;
+    hive.hidden=true;
+    ribbon.hidden=false;
+  }
+  document.addEventListener('visibilitychange',activity);
+  get('minHive').onclick=minimizeHive;
+  get('closeHive').onclick=()=>setHive(false);
+  ribbon.onclick=()=>setHive(true);
+  function scanTranscriptRoles(body){
+    const steps=currentSwarmPreset().steps;
+    const found=[];
+    let user,latest;
+    for(const row of body?.querySelectorAll('[data-message-bubble],[data-chat-flow-kind="assistant-step"]') || []){
+      if(row.hasAttribute('data-message-bubble')){
+        user=row;
+        if(/^(Start LIME Swarm|LIME Swarm \()/i.test(row.textContent.trim())) found.length=0;
+        continue;
+      }
+      if(baseline.has(row) || row.dataset.chatGroupPart==='reasoning' || row.closest('[hidden]')) continue;
+      for(const el of row.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li')){
+        if(el.closest('[data-tool],[data-variant="think"],pre,code,blockquote,[hidden]') ||
+           el.matches('li:has(> p),li:has(> h3)') || el.querySelector('code')) continue;
+        const text=el.textContent.trim();
+        if(text.length>125 || (!el.matches('h1,h2,h3,h4,h5,h6') && !text.startsWith('[') && !text.startsWith('#'))) continue;
+        const match=ROLE_HEADING_RE.exec(text);
+        if(!match) continue;
+        const role=match[1].toLowerCase();
+        const final=role==='summary' || (role==='coordinator' && /final|summary|synth/i.test(match[2]||''));
+        const index=final ? steps.length-1 : steps.findIndex(s=>s.role===role);
+        if(index<0) continue;
+        if(index===0 && found.some(e=>e.index===0)) found.length=0;
+        if(found.at(-1)?.index!==index) found.push({index,role:steps[index].name,el});
+        latest=user;
+      }
+    }
+    return {found,current:latest===user};
+  }
+  function renderSwarmGraph(steps,live,finished){
+    const key=[get('swarmMode').value,live,finished,...history.map(e=>e.index)].join(':');
+    if(key===lastGraph) return;
+    lastGraph=key;
+    const current=history.at(-1)?.index;
+    const previous=history.at(-2)?.index;
+    const point=i=>[i%2 ? 215 : 71,57+i*60];
+    const seen=new Set(history.map(e=>e.index));
+    const edges=new Set(steps.slice(1).map((_,i)=>i+'-'+(i+1)));
+    const traversed=new Set();
+    history.slice(1).forEach((e,i)=>{
+      const link=history[i].index+'-'+e.index;
+      edges.add(link);
+      traversed.add(link);
+    });
+    let svg='<defs><g id="workerBee">'+bee+'</g></defs>';
+    for(const pair of edges){
+      const [from,to]=pair.split('-').map(Number);
+      const [x,y]=point(from),[u,v]=point(to);
+      const active=live && from===previous && to===current;
+      const state=active?'active':traversed.has(pair)?'seen':'waiting';
+      const dx=u-x,dy=v-y;
+      const length=Math.hypot(dx,dy);
+      const angle=Math.atan2(dy,dx)*180/Math.PI;
+      const tip=length-55;
+      // Route skipped roles along the outside lane.
+      let shape='<g transform="translate('+x+' '+y+') rotate('+angle+')"><path class="link" d="M55 0H'+tip+'"/><path d="M'+(tip-7)+' -5l7 5-7 5"/></g>';
+      if(Math.abs(to-from)>1){
+        const rail=x<140?7:279;
+        const start=x<140?x-49:x+49;
+        const end=u<140?u-50:u+50;
+        const dir=u<140?-1:1;
+        const mid=(v+y)/2;
+        const path=x===u ? 'H'+rail+'V'+v : 'H'+rail+'V'+mid+'H'+(286-rail)+'V'+v;
+        shape='<path class="link" d="M'+start+' '+y+path+'H'+end+'"/><path d="M'+(end+dir*6)+' '+(v-4)+'l'+(-dir*6)+' 4 '+(dir*6)+' 4"/>';
+      }
+      svg+='<g class="transfer '+state+'" data-handoff="'+pair+'">'+shape+'</g>';
+    }
+    steps.forEach((step,i)=>{
+      const [x,y]=point(i);
+      const state=live && current===i ? 'active' : seen.has(i)?'seen':'waiting';
+      const label=state==='active'?'Working':state==='waiting'?'Waiting':i===current && !finished?'Last seen':i===current?'Reported':'Passed on';
+      svg+='<g class="worker '+state+'" data-role="'+step.role+'" transform="translate('+x+' '+y+')">'+
+        '<title>'+step.name+' · '+label+'</title>'+
+        '<path class="comb" d="M-5 -53Q0 -56 5 -53L44 -31Q49 -28 49 -22V22Q49 28 44 31L5 53Q0 56 -5 53L-44 31Q-49 28 -49 22V-22Q-49 -28 -44 -31Z"/>'+
+        '<use href="#workerBee" x="-14" y="-36" width="28" height="28"/>'+
+        '<text y="10">'+step.name+'</text><text class="mini" y="25">'+label+'</text></g>';
+    });
+    get('swarmGraph').innerHTML='<svg viewBox="0 0 286 '+(114+60*(steps.length-1))+'" role="img" aria-label="Sequential Swarm progress">'+svg+'</svg>';
+    const list=get('handoffs').querySelector('ol');
+    list.replaceChildren();
+    for(const [i,entry] of history.entries()){
+      const row=document.createElement('li');
+      const time=document.createElement('time');
+      time.textContent=entry.time || 'Earlier';
+      row.append((i ? history[i-1].role+' → ' : '')+entry.role,time);
+      list.prepend(row);
+    }
+    get('handoffs').hidden=!history.length;
+    get('transition').textContent=previous===undefined ? '' : steps[previous].name+' → '+steps[current].name;
+  }
+  function activity(){
+    if(!hiveOpen || !host.isConnected || document.hidden) return;
+    const body=conversation();
+    if(monitoredSession!==sessionKey()) resetRun();
+    const {found,current}=scanTranscriptRoles(body);
+    const busy=!!stopButton();
+    const steps=currentSwarmPreset().steps;
+    const now=new Date().toLocaleTimeString([], {hour12:false});
+    history=found.map((e,i)=>{
+      const saved=history.find(h=>h.el===e.el && h.index===e.index) || (history[i]?.index===e.index ? history[i] : null);
+      return {...e,time:saved?.time ?? (busy && current && i===found.length-1 ? now : '')};
+    });
+    const latest=history.at(-1);
+    const live=!!latest && current && busy;
+    const finished=!busy && latest?.index===steps.length-1;
+    renderSwarmGraph(steps,live,finished);
+    lastTurn=Array.from(body?.querySelectorAll('[data-turn-process-subagents]')||[]).at(-1);
+    const status=live ? latest.role+' is working' : busy ? 'Waiting for a role update' :
+      finished ? 'Summary received' : latest ? 'Last seen · '+latest.role : 'Waiting for a task';
+    const hint=live ? steps[latest.index].desc : finished ? 'Review the final response in Chat.' :
+      latest && !busy ? 'Turn ended. Review the last step in Chat.' : 'Role headings will light up the graph.';
+    const members=Array.from(body?.querySelectorAll('[data-member-status]')||[]).map(el=>
+      (el.getAttribute('aria-label')||el.textContent).slice(0,70)+' · '+el.dataset.memberStatus);
+    const key=[status,hint,!!lastTurn,lastTurn?.dataset.turnProcessToolCalls,...members].join('|');
+    if(key===lastStatus) return;
+    lastStatus=key;
+    get('activity').textContent=status;
+    get('activity').dataset.phase=live?'live':finished?'finished':'idle';
+    get('swarmHint').textContent=hint;
+    ribbon.querySelector('span').textContent='Swarm · '+status;
+    get('cancelSwarm').hidden=get('cancelSwarm').disabled=!busy;
+    get('resumeSwarm').hidden=busy || !latest || finished;
+    get('plan').hidden=busy || !get('resumeSwarm').hidden;
+    get('swarmKick').hidden=busy;
+    get('swarmMode').disabled=busy;
+    get('details').hidden=!lastTurn;
+    if(lastTurn) get('details').textContent='Turn details · '+(lastTurn.dataset.turnProcessToolCalls || '0')+' tool calls';
+    get('members').textContent=members.join(' · ');
+  }
+  get('swarmMode').onchange=()=>{resetRun(true);activity();};
   function update(){
     if (!host.isConnected || document.hidden) return;
-    if(mode === 'swarm') activity();
     if(mode === 'comfy') bridge.postMessage({type:'lime-comfy-status'});
   }
   function show(next){
@@ -936,7 +793,7 @@
     panel.hidden = !next;
     get('notice').textContent = '';
     get('copy').hidden = true;
-    get('title').textContent = next === 'swarm' ? 'LIME Swarm' : 'ComfyUI';
+    get('title').textContent = next === 'swarm' ? 'Swarm instructions' : 'ComfyUI';
     get('projects').hidden = next!=='projects';
     get('options').hidden = next!=='options';
     if(next==='projects'){
@@ -944,19 +801,26 @@
       bridge.postMessage({type:'lime-project-models'});
     }
     if(next==='options'){get('title').textContent='Chat tools'; renderOptions();}
-    get('agents').hidden = next !== 'swarm';
+    if(next) minimizeHive();
     get('studio').hidden = next !== 'comfy';
-    get('swarmMenu').setAttribute('aria-expanded', String(next==='swarm'));
     get('comfyMenu').setAttribute('aria-expanded', String(next==='comfy'));
-    if(next){ update(); timer = setInterval(update,next==='swarm'?1500:5000); }
+    if(next==='comfy'){ update(); timer = setInterval(update,5000); }
   }
-  get('swarmMenu').onclick = () => show(mode==='swarm'?'':'swarm');
+  get('swarmMenu').onclick = () => setHive(!hiveOpen || hive.hidden);
   get('comfyMenu').onclick = () => show(mode==='comfy'?'':'comfy');
-  get('swarm').oncontextmenu = e => { e.preventDefault(); show(mode==='swarm'?'':'swarm'); };
+  get('swarm').oncontextmenu = e => { e.preventDefault(); get('swarmMenu').click(); };
   get('comfy').oncontextmenu = e => { e.preventDefault(); show(mode==='comfy'?'':'comfy'); };
   get('close').onclick = () => show('');
-  document.addEventListener('pointerdown', e => { if(mode && !e.composedPath().includes(host)) show(''); }, true);
-  document.addEventListener('keydown', e => { if(mode && e.key==='Escape') show(''); });
+  document.addEventListener('pointerdown', e => {
+    if(e.composedPath().includes(host)) return;
+    if(mode) show('');
+    minimizeHive();
+  }, true);
+  document.addEventListener('keydown', e => {
+    if(e.key!=='Escape') return;
+    if(mode) show('');
+    else if(hiveOpen && !hive.hidden) setHive(false);
+  });
   get('details').onclick = () => {
     show('');
     if(lastTurn?.isConnected){
@@ -1074,7 +938,11 @@
       }
     }
   });
-  const SWARM_KICKOFF_PROMPT = 'Start LIME Swarm. Ask what I want to build, plan or debug and clarify my requirements. Wait for my reply before using tools or making changes. Then work sequentially on this GPU: Coordinator → Planner → Builder → Reviewer → Summary. Never launch parallel agents.';
+  function swarmPrompt(){
+    const preset=currentSwarmPreset();
+    const headings=preset.steps.map(step=>step.isFinal?'[Coordinator — Final Summary]':'['+step.name+']').join(' → ');
+    return 'Start LIME Swarm ('+preset.title+'). Ask what I want to do and clarify the goal first. Wait for my reply before using tools or beginning the task. Then work sequentially, one role at a time. Never launch parallel agents. Start each pass with its own Markdown heading in this order: '+headings+'. Pass findings forward. '+(get('swarmMode').value==='plan'?'Remain read only. No edits or external actions.':'Check the work and report any unresolved issues.');
+  }
   const COMFY_KICKOFF_PROMPT = 'Start LIME ComfyUI. Ask what I want to create or edit (image, video or 3D), then help me choose a local workflow. Wait for my reply before using tools or running anything.';
   const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the request below. Do not substitute cloud services. Report the actual result and output paths. Request:';
   function findComposerInput(){
@@ -1150,6 +1018,9 @@
         window.setTimeout(sendWhenReady, 60);
         return;
       }
+      else if(fallbackDrawer==='swarm' && unchanged){
+        notify('Swarm instructions are in your draft. Choose a model or workspace, then send.');
+      }
       window.setTimeout(() => { submittingPrompt = false; }, 300);
     }
     window.requestAnimationFrame(sendWhenReady);
@@ -1162,9 +1033,13 @@
       if(!window.confirm('Include your current draft in the guided chat prompt? Cancel to keep editing.')) return;
       prompt += ' Here is my draft for context:';
     }
+    if(mode==='swarm'){resetRun(true);activity();}
     submitChatPrompt(prompt, { fallbackDrawer: mode });
   }
-  get('swarm').onclick = get('swarmKick').onclick = () => startGuided('swarm', SWARM_KICKOFF_PROMPT);
+  get('swarm').onclick = get('swarmKick').onclick = () => {
+    setHive(true);
+    if(!stopButton() && !submittingPrompt) startGuided('swarm',swarmPrompt());
+  };
   get('comfy').onclick = () => startGuided('comfy', COMFY_KICKOFF_PROMPT);
   get('plan').onclick = () => insert(currentSwarmPreset().prompt);
   get('prepare').onclick = () => {
@@ -1220,7 +1095,9 @@
       }
       window.requestAnimationFrame(() => {
         if(id === 'swarm'){
-          submitChatPrompt(hasTask ? currentSwarmPreset().prompt : SWARM_KICKOFF_PROMPT, { fallbackDrawer: 'swarm' });
+          resetRun(true);
+          setHive(true);
+          submitChatPrompt(hasTask ? currentSwarmPreset().prompt : swarmPrompt(), { fallbackDrawer: 'swarm' });
         } else {
           submitChatPrompt(hasTask ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' });
         }
@@ -1285,7 +1162,7 @@
     get('instructions').value = project().instructions;
     get('memory').value = project().memory;
     get('searchPins').value = '';
-    get('projectsBtn').title = project().name;
+    get('projectsBtn').title = 'Projects · '+project().name;
     renderPins();
   }
   function renderPins(){
@@ -1517,19 +1394,20 @@
   get('cancelSwarm').onclick = () => stopButton()?.click();
   get('resumeSwarm').onclick = () => {
     if(stopButton()) return notify('Stop or finish the current turn first.');
-    const role = scanTranscriptRoles(host.parentElement).at(-1)?.role;
+    activity();
+    const role = history.at(-1)?.role;
     if(!role) return notify('No role checkpoint in view.');
     insert('Resume the sequential Swarm at the last visible role ('+role+'). Review what completed and ask before retrying any action. Do not repeat completed work.');
   };
   function watchChat(){
     if(!host.isConnected) return;
     const busy=!!stopButton();
+    if(lastBusy!==busy && hiveOpen) activity();
     if(lastBusy!==busy || Date.now()-heartbeat>=3000){
       heartbeat=Date.now(); lastBusy=busy;
       bridge.postMessage({type:'lime-activity',busy});
     }
     get('answer').hidden=!busy;
-    get('cancelSwarm').disabled=!busy;
     if(!loaded || !busy || document.hidden || ![3,4].includes(book.sensitivity) || cancelling || !sessionKey()) return;
     const body=conversation();
     const turn=[...body.querySelectorAll('[data-chat-turn]')].at(-1)?.dataset.chatTurn;
@@ -1544,7 +1422,10 @@
   setInterval(watchChat,850);
   function mount(){
     const center = document.querySelector('#root [class$="_centerCol"]');
-    if(center && host.parentElement!==center) center.prepend(host);
+    if(center && host.parentElement!==center){
+      center.prepend(host);
+      if(hiveOpen) setHive(true);
+    }
     if(center && !announced){
       announced=true;
       bridge.postMessage({type:'lime-studio-ready'});
@@ -1552,14 +1433,12 @@
     syncFrameObserver();
   }
   function start(){
-    bindDocumentLeave();
+    document.documentElement.addEventListener('pointerleave',leaveWindow);
     mount();
     const obsTarget = document.body || document.documentElement;
     if(obsTarget){
       new MutationObserver(() => {
-        if(!host.isConnected || !observedFrame || !observedFrame.isConnected) mount();
-        else if(observedFrame && !isCollapsed(observedFrame) && !hoverOpened && !isDrawer(observedFrame) && !isClaudePeeking(observedFrame))
-          ensureCollapsedOnWide(observedFrame);
+        if(!host.isConnected || !observedFrame?.isConnected) mount();
       }).observe(obsTarget,{subtree:true,childList:true});
     }
   }

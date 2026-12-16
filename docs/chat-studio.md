@@ -51,16 +51,22 @@ LIME copies inputs to ComfyUI under unique names. Its direct workflows save new 
 
 Use **Full editor** for other models, node graphs and templates. **Back to chat** preserves the editor in the current LIME session. To ask the bridge to reuse a graph, run it in the editor first, then select **Reuse last workflow** and **Add to chat**. Check your draft before sending. The bridge selects the most recently executed local graph across clients. Unsaved canvas changes do not count.
 
-## Swarm (Sequential Local-GPU Pipeline)
+## Sidebar
 
-LIME Swarm is purpose-built for **single-GPU local PCs**. Instead of spawning parallel subagents that contend for local GPU memory and KV cache, it runs **strictly one role at a time in sequence** with full Coordinator authority and explicit handoffs between specialist passes.
+Click the green panel icon at the top left to expand navigation. Hovering keeps the compact rail in place. Move away for two seconds to close it. Coming back before the timer expires keeps it open. The timer pauses during a drag or while using a menu or folder picker.
 
-1. Open the **Swarm** dropdown and choose a **Swarm mode**:
-   - **Full Build Swarm**: `Coordinator → Planner → Builder → Reviewer → Coordinator`
-   - **Plan & Review (Read-Only)**: `Coordinator → Planner → Reviewer → Coordinator` (no file edits)
-   - **Debug & Fix Swarm**: `Coordinator → Investigator → Fixer → Verifier → Coordinator`
-2. Write your task and click **Add plan to chat** (or type `/swarm <your task>` and press Enter to send directly), review the draft, and send. This works independently of the optional `/lime-swarm` skill.
+## Swarm
 
-Each pass uses clearly marked role headings (`### [Coordinator — Scope]`, `### [Planner]`, `### [Builder]`, `### [Reviewer — Risks & Verification]`, `### [Coordinator — Final Summary]`, or the Debug roles) so concrete findings flow forward cleanly and any issues flagged during review are fixed and verified by the Coordinator. Role boundaries are prompt instructions, not OS-level isolation.
+Click **Swarm** to send the setup prompt. The assistant asks about your task before starting work. The graph opens beside Chat. On a narrow screen, click back in Chat to minimize the graph to a live status strip. Click the strip to reopen it. Closing the graph leaves the conversation running.
 
-The vertical pipeline diagram highlights completed and active role passes live as headings appear in the conversation, and **Swarm & DSH activity** shows sequential progress alongside any DSH tool-call counters (**Show turn details** jumps to the latest visible turn).
+Choose the arrow next to **Swarm** to open the graph without sending anything. Choose a mode and click **Ask in chat**, or use **Add plan to draft** to review the instructions first. The shortcut `/swarm <task>` sends the selected plan and task together.
+
+| Mode | Role order |
+| --- | --- |
+| Full build | Coordinator → Planner → Builder → Reviewer → Corrector → Summary |
+| Plan & review | Coordinator → Planner → Reviewer → Summary |
+| Debug & fix | Coordinator → Investigator → Fixer → Verifier → Summary |
+
+The gold bee shows the latest role heading while the model is responding. The moving arrow shows which role passed work to it. Green cells show observed earlier steps. Gray cells are waiting for a heading. After a turn ends, use **Resume in draft** to review the next instruction if needed. **Stop turn** stops generation.
+
+Swarm uses one model following sequential instructions. LIME reads headings like `[Reviewer]` and `[Corrector]` from the assistant's visible response. Hidden or skipped headings may leave gaps. Handoff history shows the local time LIME observed each change. **Earlier** means an exact time was unavailable. Review the response and tool results to verify the work.

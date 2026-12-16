@@ -872,7 +872,8 @@ public sealed partial class MainForm
                         2. ### [Planner] — inspect relevant files and write a step-by-step plan.
                         3. ### [Builder] — implement changes within the original request (skip edits if read-only review was requested).
                         4. ### [Reviewer — Risks & Verification] — audit diffs/plan for bugs, edge cases, regressions, and verification checks.
-                        5. ### [Coordinator — Final Summary] — fix any issues Reviewer flagged, re-verify, and summarize outcomes, evidence, and any failures or uncertainties honestly.
+                        5. ### [Corrector] — address verified findings within scope and recheck, or explain why no change is needed.
+                        6. ### [Coordinator — Final Summary] — summarize outcomes, evidence, and remaining uncertainties.
                         """, saveToDshDir: true);
                     if (result.Success) QueueChatRefresh();
                     help = result.Success ? "Chat will refresh to discover the new skill.\n" + help : result.Message;
@@ -1351,7 +1352,13 @@ public sealed partial class MainForm
           var SKIN_CSS = [
             '#root { width:100%; min-width:0; height:100dvh; }',
             '#root [style*="grid-template-columns"]:has(> [data-rightbar-col]) { width:100%; min-width:0; box-sizing:border-box; }',
-            // Keep DSH's native small-screen / collapsed sidebar untouched; only float the expanded sidebar as an overlay while hover-peeking on >=768px so chat never reflows.
+            '#root [class$="_centerCol"] { box-sizing:border-box; padding-inline-end:var(--lime-hive-space, 0px); }',
+            // Always expose the native expand icon on the compact rail. Expanded navigation floats over Chat.
+            '#root [data-sidebar-toggle] [class*="_railMark"] { display:none !important; }',
+            '#root [data-sidebar-toggle] [class*="_panelIcon"] { display:block !important; opacity:1 !important; visibility:visible !important; transform:none !important; }',
+            '#root [data-sidebar-collapsed] [data-sidebar-toggle], #root [data-sidebar-opener] { color:var(--lime-link) !important; background:var(--lime-accent-soft) !important; border-radius:10px; }',
+            '#root [class$="_sidebarCol"] button[class*="_newSession"], #root [data-composer-card] button[aria-label="Add files or run commands"] { background:var(--lime-input) !important; color:var(--lime-text) !important; }',
+            '#root [class$="_sidebarCol"] button[class*="_newSession"]:hover, #root [data-composer-card] button[aria-label="Add files or run commands"]:hover { background:var(--lime-accent-soft) !important; }',
             'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) { grid-template-columns:var(--lime-peek-columns, 56px minmax(0,1fr) minmax(0,0px)) !important; transition:none !important; }',
             'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) > [class$="_sidebarCol"] { position:absolute; grid-area:auto; inset:0 auto 0 0; z-index:40; width:max-content; box-shadow:6px 0 24px rgba(0, 0, 0, 0.28); }',
             'html:not([data-lime-focus]) #root [class$="_frame"][data-lime-sidebar-peek="open"]:not([data-sidebar-drawer]) > [class$="_handle"][data-side="sidebar"] { display:none; }',
@@ -1419,6 +1426,8 @@ public sealed partial class MainForm
             ':root { --lime-mark: url("data:image/png;base64,{{limeIcon}}"); }',
             '[data-slot="sidebar.brand.mark"] > svg, [data-slot="conversation.hero.brand.mark"] > svg { display:none !important; }',
             '[data-slot="sidebar.brand.mark"]::before, [data-slot="conversation.hero.brand.mark"]::before { content:""; display:inline-block; width:26px; height:26px; background:var(--lime-mark) center/contain no-repeat; vertical-align:middle; }',
+            '[data-slot="sidebar.brand.name"] > * { display:none !important; }',
+            '[data-slot="sidebar.brand.name"]::before { content:"LIME Harness"; font:600 15px "Segoe UI",sans-serif; color:var(--lime-text); }',
             '[data-slot="conversation.hero.brand.mark"]::before { width:40px; height:40px; }',
             '[class*="_headline"]:has([data-slot="conversation.hero.brand.mark"]) [class*="_titleGroup"] > span { display:none; }',
             '[class*="_headline"]:has([data-slot="conversation.hero.brand.mark"]) [class*="_titleGroup"]::before { content:"LIME Harness"; font-weight:600; }',

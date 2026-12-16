@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.4.0) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.4.1) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.4.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.4.1" }
           New-Item -ItemType Directory -Force -Path "dist\out" | Out-Null
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -67,17 +67,16 @@ jobs:
           $setupSize = if ($setupLen -ge 1MB) { "{0:N1} MB" -f ($setupLen / 1MB) } else { "{0:N0} KB" -f ([Math]::Ceiling($setupLen / 1KB)) }
 
           $notes = @'
-          ## LIME Harness __TAG__ — Chat projects, loop protection and a simpler desktop
+          ## LIME Harness __TAG__ — Live Swarm graph and click-to-expand Chat sidebar
 
           **Install or update on Windows x64** by running `LIME-Harness-__TAG__-Setup.exe`. Close LIME before updating. Setup verifies and installs the Unified bundle, including .NET, Strata and DeepSeek Harness. Chat models download separately.
 
           ### What changed
-          - Chat, Models, Create and Settings are the main destinations. Look under Settings for Setup and under Advanced tools for extensions and hardware.
-          - Chat tools can interrupt repeated visible thinking and request a short answer from Strata. Repeated tool errors stop for review. This works separately from the included optional Qwen4-35B-A3B Loop adapter.
-          - Keep project notes, file references, pinned excerpts and draft text on this PC. Add project context manually. Disable draft storage in Chat tools to clear saved drafts.
-          - Star models, compare VRAM estimates and saved speed tests, or adjust thinking budgets under More profiles. Stock resets model tuning.
-          - Create provides local ComfyUI shortcuts and a gallery. Removing a solid background runs locally without new model weights.
-          - Settings includes repair, diagnostics, crash recovery, idle unload, text size and GPU memory options. Use Ctrl+K to search.
+          - Click **Swarm** to start a guided task and open a honeycomb graph beside Chat. The small arrow opens the graph without sending a prompt.
+          - Follow the gold bee and moving arrow to see the current role and handoff. Full build now has a separate Corrector pass. Expand Handoff history for observed times.
+          - Progress is based on visible role headings in the active conversation. Swarm still uses a single model working sequentially.
+          - The Chat sidebar stays compact on hover. Click the green panel icon to expand it. Move outside for two seconds to collapse it, or move back inside to cancel.
+          - Narrow windows have compact controls and a minimized Swarm status strip. Arrow and bee motion respect reduced motion settings.
 
           ### Offline installation
           Extract all of `LIME-Harness-__TAG__-Unified-win-x64.zip` and follow `START-HERE.txt`. Keep the runtimes and Adapters folders with the app. Embedded Chat requires WebView2.
@@ -104,7 +103,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
-          $title = "LIME Harness $tag — Chat projects, loop protection and a simpler desktop"
+          $title = "LIME Harness $tag — Live Swarm graph and click-to-expand Chat sidebar"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
@@ -146,7 +145,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.4.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.4.1" }
           $unifiedZip = "dist\LIME-Harness-$tag-Unified-win-x64.zip"
           .\scripts\bundle-unified.ps1 -ZipPath $unifiedZip
 

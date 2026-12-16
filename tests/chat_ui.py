@@ -5,7 +5,14 @@ from playwright.sync_api import sync_playwright, expect
 
 toolbar = Path(__file__).resolve().parents[1] / "LocalAIStarterPack/Assets/ChatTools.js"
 fixture = """
-<div id="root"><main class="test_centerCol">
+<style>
+  body{margin:0} .test_frame{display:flex;height:100vh}
+  .test_sidebarCol{flex:none;width:200px} [data-sidebar-collapsed] .test_sidebarCol{width:48px}
+  .test_centerCol{flex:1;min-width:0;box-sizing:border-box;padding-right:var(--lime-hive-space,0px)}
+</style>
+<div id="root"><div class="test_frame" data-sidebar-collapsed="true">
+<div class="test_sidebarCol"><button data-sidebar-toggle>☰</button></div>
+<main class="test_centerCol">
 <section data-conversation-session="one" data-conversation-content>
   <div data-message-bubble>Review my code</div>
   <div data-chat-flow-kind="assistant-step" data-chat-turn="1">
@@ -17,8 +24,13 @@ fixture = """
     <button aria-label="Stop generating" hidden>Stop</button>
     <button aria-label="Send message">Send</button>
   </div>
-</section></main></div>
+</section></main></div></div>
 <script>
+const frame=document.querySelector('.test_frame');
+document.querySelector('[data-sidebar-toggle]').onclick=()=>{
+  if(frame.hasAttribute('data-sidebar-collapsed')) frame.removeAttribute('data-sidebar-collapsed');
+  else frame.setAttribute('data-sidebar-collapsed','true');
+};
 window.chrome ??= {};
 const bridge=chrome.webview=new EventTarget();
 window.events=[]; window.sent=[]; window.stops=0;
@@ -45,6 +57,23 @@ with sync_playwright() as p:
     page.add_script_tag(path=str(toolbar))
     page.set_default_timeout(4000)
     el = page.locator
+    sidebar = el("[data-sidebar-toggle]")
+    frame = el(".test_frame")
+    sidebar.hover()
+    page.wait_for_timeout(700)
+    expect(frame).to_have_attribute("data-sidebar-collapsed","true")
+    sidebar.click()
+    page.wait_for_timeout(500)
+    page.mouse.move(700,380)
+    page.wait_for_timeout(1100)
+    sidebar.hover()
+    page.wait_for_timeout(1200)
+    assert frame.get_attribute("data-sidebar-collapsed") is None, "returning cancels collapse"
+    page.mouse.move(700,380)
+    page.wait_for_timeout(1500)
+    assert frame.get_attribute("data-sidebar-collapsed") is None
+    page.mouse.move(750,390)
+    expect(frame).to_have_attribute("data-sidebar-collapsed","true",timeout=1200)
     el("#projectsBtn").click()
     expect(el("#project")).to_have_value("0")
     el("#instructions").fill("Review before editing")
@@ -66,6 +95,47 @@ with sync_playwright() as p:
     el("#swarm").click()
     page.wait_for_function("sent.length===1")
     assert "Start LIME Swarm" in page.evaluate("sent[0]")
+    expect(el("#hive")).to_be_visible()
+    assert "[Corrector]" in page.evaluate("sent[0]")
+    expect(el("#swarmGraph .worker")).to_have_count(6)
+    draft.click()
+    expect(el("#hive")).to_be_visible()
+    page.evaluate("""()=>{
+      const row=document.createElement('div');
+      row.dataset.chatFlowKind='assistant-step';
+      row.id='answerRow';
+      row.innerHTML='<div data-variant="think"><h3>[Reviewer]</h3></div><pre><code>[Corrector]</code></pre>';
+      document.querySelector('section').append(row);
+      window.role=label=>{const h=document.createElement('h3');h.textContent='['+label+']';row.append(h)};
+      run('Thinking about the request.');
+    }""")
+    page.wait_for_timeout(550)
+    expect(el(".worker.active")).to_have_count(0)
+    for name in ["Coordinator — Scope", "Planner", "Builder", "Reviewer", "Corrector"]:
+        page.evaluate("role", name)
+        expect(el(".worker.active")).to_have_attribute("data-role", name.split()[0].lower())
+    expect(el(".transfer.active")).to_have_attribute("data-handoff","3-4")
+    expect(el("#transition")).to_have_text("Reviewer → Corrector")
+    expect(el("#handoffs li")).to_have_count(5)
+    el("#swarm").click()
+    assert page.evaluate("sent.length===1"), "opening a busy swarm must not send a second request"
+    page.evaluate("role('Coordinator — Final Summary');stopBtn.hidden=true")
+    expect(el("#activity")).to_have_text("Summary received")
+    expect(el(".worker.active")).to_have_count(0)
+    page.set_viewport_size({"width":600,"height":650})
+    expect(el("#hive")).to_have_class("floating")
+    draft.click(position={"x":5,"y":5})
+    expect(el("#hiveRibbon")).to_be_visible()
+    el("#hiveRibbon").click()
+    el("#closeHive").click()
+    expect(el("#hive")).to_be_hidden()
+    page.set_viewport_size({"width":1280,"height":800})
+    page.evaluate("document.getElementById('answerRow').remove()")
+    el("#swarmMenu").click()
+    el("#swarmMode").select_option("plan")
+    expect(el("#swarmGraph .worker")).to_have_count(4)
+    el("#closeHive").click()
+    assert page.evaluate("sent.length===1")
     page.wait_for_timeout(450)
     page.evaluate("receive({type:'lime-open',tool:'guided'})")
     page.wait_for_function("sent.length===2")

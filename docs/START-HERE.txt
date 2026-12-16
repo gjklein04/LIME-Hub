@@ -1,4 +1,4 @@
-LIME Harness 4.4.0 | Windows x64
+LIME Harness 4.4.1 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -16,7 +16,9 @@ LIME Harness 4.4.0 | Windows x64
    on this PC. Disable draft saving in Chat tools to clear those copies.
    Open Chat. Models lets you change the active provider. Unsloth
    options appear only when configured locally. Swarm asks the current model
-   to take one role at a time. Review its progress before retrying work.
+   to take one role at a time. Follow the gold bee on the Swarm graph.
+   Click the top-left panel icon to open the Chat sidebar. Move outside
+   for two seconds to close it.
 
 3. Open Create for media tools. In Chat, open the ComfyUI menu, choose a
    workflow and click Check & install. Complete ComfyUI Desktop's first
