@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\LimeHub.ico</ApplicationIcon>
     <AssemblyName>LIME Harness</AssemblyName>
     <RootNamespace>LocalAIStarterPack</RootNamespace>
-    <Version>4.6.2</Version>
+    <Version>4.7.0</Version>
     <AssemblyTitle>LIME Harness — Unified Local AI Suite</AssemblyTitle>
     <Product>LIME Harness</Product>
     <Description>LIME Harness (Local AI Model Environment) — Unified all-in-one Windows Local AI suite with embedded Strata engine/model manager, embedded DeepSeek Harness Chat tab, DSH Plugin Hub, Skills Hub, MCP Servers, and hardware-tuned 8GB–24GB Local AI optimization</Description>
@@ -31,6 +31,10 @@
     <Content Include="Assets\Qwen4-35B-A3B-experimental-speed-projection.gguf"
              Link="Adapters\Qwen4-35B-A3B-experimental-speed-projection.gguf"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <EmbeddedResource Include="Assets\ChatLab.js" LogicalName="ChatLab.js" />
+    <EmbeddedResource Include="Assets\PromptEnhancer.js" LogicalName="PromptEnhancer.js" />
+    <EmbeddedResource Include="Assets\SwarmMemory.js" LogicalName="SwarmMemory.js" />
+    <EmbeddedResource Include="Assets\GpuQueue.js" LogicalName="GpuQueue.js" />
     <EmbeddedResource Include="Assets\ChatTools.js" LogicalName="ChatTools.js" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-claude-style-0.23.0-lime.zip" LogicalName="EmbeddedPlugin:dsh-claude-style-0.23.0-lime.zip" />
     <EmbeddedResource Include="Assets\EmbeddedPlugins\dsh-comfyui-bridge-2.3.0.zip" LogicalName="EmbeddedPlugin:dsh-comfyui-bridge-2.3.0.zip" />

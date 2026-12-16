@@ -23,3 +23,6 @@ Desktop.ini
 release-dist/
 dist/
 runtimes/
+
+# Python UI test cache
+__pycache__/

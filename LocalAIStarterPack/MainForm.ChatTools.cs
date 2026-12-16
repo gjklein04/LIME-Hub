@@ -158,9 +158,16 @@ public sealed partial class MainForm
 
     private async Task RunMediaAsync(JsonElement request)
     {
-        if (_sendingMedia) return;
-        if (_mediaActive) { SendMedia(new { type="lime-media-result", message="Wait for the active workflow to finish." }); return; }
+        if (_sendingMedia || _mediaActive) { SendMedia(new { type="lime-media-result", message="Wait for the active workflow to finish." }); return; }
+        if (_chatGenerating || _enhancing!=null || _swarmRun!=null || _isBusy)
+        {
+            SendMedia(new {type="lime-media-result",message="GPU already in use. Retry after the current task."});
+            SendMedia(new {type="lime-gpu-media",busy=false});
+            return;
+        }
+        _mediaRestoreError = null;
         _sendingMedia = true;
+        SendMedia(new {type="lime-gpu-media",busy=true});
         try
         {
             var mode = request.GetProperty("mode").GetString()!;
@@ -206,7 +213,12 @@ public sealed partial class MainForm
             await ReportComfyQueueAsync();
         }
         catch (Exception ex) { SendMedia(new { type = "lime-media-result", message = ex.Message }); }
-        finally { if (!_mediaActive) await ResumeAfterMediaAsync(ComfyOrigin); _sendingMedia = false; }
+        finally
+        {
+            if (!_mediaActive) await ResumeAfterMediaAsync(ComfyOrigin);
+            _sendingMedia = false;
+            if (!_mediaActive) SendMedia(new {type="lime-gpu-media",busy=false,error=_mediaRestoreError});
+        }
     }
     private static readonly HttpClient ComfyStatus = new(new HttpClientHandler
     {

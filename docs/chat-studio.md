@@ -2,6 +2,37 @@
 
 Click **Swarm** or **ComfyUI** to send a guided prompt in embedded Chat. The assistant is asked to clarify your goal before using tools. If you already have a draft, LIME asks before including it. Use the adjacent arrow for presets or manual workflows. Standalone DSH is unchanged.
 
+## Enhance a prompt
+
+Type your idea and click **Enhance** beside ComfyUI. **Ask me questions** uses the running Strata model to clarify your goal. Answer the questions that matter and choose **Build detailed prompt**. Review the result, then choose **Use in Chat** to replace your draft or **Copy** to keep both versions. You decide when to send. **Offline template** works without a loaded model. The embedded plugin sends the brief and answers to local Strata and has no project tools.
+
+## Project testing and changes
+
+1. Open your project in DSH. Under **Chat tools → Project testing & changes**, use **Link folder** to select the same trusted project directory. This grants access to local files for the current Chat page. It does not switch DSH workspaces. Link before starting Swarm.
+2. Select an HTML page and device size. The preview scales to fit and refreshes after local saves. Turn off **Live reload** to keep the current view. The frame runs local scripts. It limits network access, forms, storage and navigation. Use trusted projects with local dependencies. A build or development server may still be needed for source projects.
+3. **Send issue to Swarm** includes your description, the page and viewport, up to five recent click targets and five errors. Check for private data before sending. The Coordinator starts a new task.
+4. **Test results → Run checks** runs desktop and phone previews. LIME checks for startup errors, missing resources, blank content, missing link targets and horizontal overflow. Each size has a nine-second timeout. Keep **Run during review** on to repeat these checks before Swarm approves the selected page. Failures go back to the Coordinator for up to two correction rounds, even if the Reviewer says the page passed. Read-only plans skip automatic launches.
+5. **Changes** shows supported files added, changed or deleted during specialist turns. Click a filename to compare versions. After Swarm stops, **Approve** keeps the current file and **Undo file** restores the earlier copy or removes a new file after confirmation. Edits have already been written to disk. Newer edits block undo. Manual edits during a turn can appear under the bee’s name. Keep a separate backup.
+
+For a functional test, expose a function in the page. It may return a promise. Throw an error or return false on failure. For example, a counter with a reset button could use this check.
+
+```js
+window.limeTest = async () => {
+  document.querySelector('#increment').click()
+  if (document.querySelector('#count').textContent !== '1') throw Error('Increment failed')
+  document.querySelector('#reset').click()
+  if (document.querySelector('#count').textContent !== '0') throw Error('Reset failed')
+}
+```
+
+Without a hook, the results indicate that functionality still needs checking. For other applications the Reviewer is asked to run local tests and the finished application with DSH tools, subject to permissions and the available runtime. Read the reported evidence before relying on results.
+
+Comparisons and undo copies stay in memory until Chat reloads or you link another folder. The tracker covers common source and image formats up to 2 MiB per file, 5,000 files and 48 MiB per snapshot. It skips dotfiles, links and common dependency folders. Large text and binary files show size and checksum. PNG, JPEG, GIF and WebP files also show before and after images.
+
+## GPU queue
+
+Chat, Swarm, Enhance and direct ComfyUI workflows in the embedded toolbar wait their turn. Click a waiting item to cancel it. Swarm holds its place between handoffs, including while waiting for an answer. A chat message queued during Swarm waits for successful completion. If you stop early, check your draft. Wait for the GPU before sending attachments. Waiting jobs belong to this Chat page and clear on reload. Jobs launched in other programs or through DSH tools use their own scheduling.
+
 ## Projects and drafts
 
 Open **Chat tools** in the upper right. Under **Workspace**, choose **Open folder** to select a DSH workspace or **Projects** to manage saved context. The back arrow in Projects returns to Chat tools.
@@ -68,6 +99,12 @@ Load one Strata model, select the running model in embedded Chat and click **Swa
 Each bee has its own color. The working bee bobs and the resting bees show a small Z. The arrows follow handoffs. There is no fixed team size. Browse six bees at a time around the Coordinator with the arrow buttons. The graph follows the next handoff automatically. Expand **Handoff history** to inspect the tasks and reports. Hover over an entry for the model.
 
 The panel pauses before the next assignment after each group of eight. Click **Continue** to keep the same team working. This limits unattended work on a local PC. Review assignments count toward this checkpoint. Model context and available memory still limit long runs.
+
+### Resume work
+
+Open the arrow beside **Swarm**, expand **Resume Swarm** and click **Resume**. After restarting, reopen the original DSH workspace and link the same folder again if you used project testing. The Coordinator checks the workspace against the saved goal, assignments, reports and recent checks before assigning further work. You may need to approve model switches again. After a successful run choose **View history**.
+
+LIME saves the latest run for each LIME project in plain text in `studio.json` alongside drafts and notes. Reports are limited to 24,000 characters each. The library size limit still applies. Use **Delete save** to clear one run or turn off **Save Swarm progress on this PC** in Chat tools to clear all runs. DSH messages, local files, pending approvals and live processes are separate.
 
 ### Choose a model for a bee
 

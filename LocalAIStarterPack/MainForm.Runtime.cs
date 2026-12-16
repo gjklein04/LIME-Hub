@@ -13,6 +13,7 @@ public sealed partial class MainForm
     private readonly Queue<DateTime> _recoveryAttempts = new();
     private string? _pausedModel;
     private bool _mediaActive;
+    private string? _mediaRestoreError;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct LastInput { public uint Size, Tick; }
@@ -26,7 +27,7 @@ public sealed partial class MainForm
         SetThreadExecutionState(value ? 0x80000001u : 0x80000000u);
     }
 
-    private bool ChatIdle => _swarmRun == null && !_chatStarting && !_chatGenerating &&
+    private bool ChatIdle => _enhancing == null && _swarmRun == null && !_chatStarting && !_chatGenerating &&
         (!_dshHost.IsRunning || DateTime.UtcNow - _lastHeartbeat < TimeSpan.FromSeconds(12));
 
     private async Task MonitorRuntimeAsync()
@@ -96,7 +97,22 @@ public sealed partial class MainForm
         var unload = await _strataHost.UnloadInstanceAsync(state.ActiveReadyInstance!.Id);
         if (!unload.Success) throw new InvalidOperationException(unload.Message);
         _pausedModel = id;
+        await WaitForMediaModelAsync(null);
         return true;
+    }
+
+    private async Task WaitForMediaModelAsync(string? model)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        while (!IsDisposed)
+        {
+            var state = await _strataHost.GetNativeStateAsync(false,timeout.Token);
+            if (state.HostReachable && !state.Checking && state.ActiveJob==null &&
+                (model==null ? state.Instances.Count==0 : StudioPolicy.SingleReadyModel(state)==model)) return;
+            if (!state.HostReachable || state.Instances.Any(i=>i.Status=="error" || i.Model!=(model??_pausedModel)))
+                throw new InvalidOperationException("Strata changed during GPU scheduling. Check Models.");
+            await Task.Delay(500,timeout.Token);
+        }
     }
 
     private async Task FollowMediaJobAsync(string origin, string id)
@@ -132,6 +148,7 @@ public sealed partial class MainForm
         {
             if (!IsDisposed) await ResumeAfterMediaAsync(origin);
             _mediaActive = false;
+            SendMedia(new {type="lime-gpu-media",busy=false,error=_mediaRestoreError});
         }
     }
 
@@ -155,14 +172,18 @@ public sealed partial class MainForm
                 }
             }
             var state = await _strataHost.GetNativeStateAsync();
-            if (!state.HostReachable || _isBusy || state.ActiveJob != null || state.Instances.Count > 0) return;
+            if (StudioPolicy.SingleReadyModel(state)==id) return;
+            if (!state.HostReachable || _isBusy || state.ActiveJob != null || state.Instances.Count > 0)
+                throw new InvalidOperationException("Strata changed while running the workflow.");
             var result = await _strataHost.LoadModelAsync(id,false);
             if (!result.Success) throw new InvalidOperationException(result.Message);
+            await WaitForMediaModelAsync(id);
             await RefreshStrataNativeStateAsync(true);
         }
         catch (Exception ex)
         {
-            _statusBanner.ShowMessage($"Load {id} from Models to resume. {ex.Message}",AppleBadgeTone.Orange);
+            _mediaRestoreError=$"Load {id} from Models to resume. {ex.Message}";
+            _statusBanner.ShowMessage(_mediaRestoreError,AppleBadgeTone.Orange);
         }
     }
 }

@@ -33,7 +33,7 @@ public sealed partial class MainForm
         bool locked = false, markedBusy = false;
         try
         {
-            if (string.IsNullOrWhiteSpace(run) || _swarmSwitch != null || _isBusy || _chatGenerating ||
+            if (string.IsNullOrWhiteSpace(run) || _swarmSwitch != null || _isBusy || _enhancing!=null || _chatGenerating ||
                 _chatStarting || _mediaActive || _sendingMedia)
                 throw new InvalidOperationException("Finish the current model, Chat or media operation first.");
             if (!LocalSwarmRoute()) throw new InvalidOperationException("Choose the running Strata model in Chat to use Swarm.");
@@ -64,7 +64,7 @@ public sealed partial class MainForm
                 return true;
             }, timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
-            if (!LocalSwarmRoute() || _chatGenerating || _swarmRun != run)
+            if (!LocalSwarmRoute() || _enhancing!=null || _chatGenerating || _swarmRun != run)
                 throw new InvalidOperationException("Chat changed while preparing this bee.");
             _strataNativeState = ready;
             if (changing) UpdateChatActiveModelHeader();

@@ -1,4 +1,4 @@
-LIME Harness 4.6.2 | Windows x64
+LIME Harness 4.7.0 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -21,6 +21,11 @@ LIME Harness 4.6.2 | Windows x64
    see its context and success check. The Reviewer checks the combined work.
    Bees share the loaded Strata model. To assign other installed models,
    click the arrow beside Swarm and select Choose models before work.
+   Use Enhance beside ComfyUI to turn a short idea into a detailed draft.
+   Link your trusted DSH folder under Chat tools > Project testing & changes
+   before starting Swarm. Preview HTML, test it and review completed edits.
+   Use the Swarm menu to resume a saved run. Link the same folder again
+   after restarting. File comparisons and undo copies last only in memory.
    Click the top-left panel icon to open the Chat sidebar. Move outside
    for two seconds to close it.
 

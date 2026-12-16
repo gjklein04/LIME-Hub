@@ -4,7 +4,11 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.6.2
+## Using LIME Harness 4.7.0
+
+Open **Chat tools → Project testing & changes** and link the same folder you opened in DSH. Preview HTML on desktop or phone, see errors as you edit, and send an issue to Swarm. The Reviewer repeats the checks and routes failures for correction. **Changes** compares files by bee and lets you keep or undo completed edits individually.
+
+**Enhance** beside ComfyUI asks clarifying questions and builds a detailed draft. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Open the **Swarm** menu to resume the last saved run for your project. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
 
 Click **Swarm** and describe the task. The Coordinator starts alone. It inspects the project and gives the first specialist a concrete assignment. After each report it decides whether to reuse a bee, create another specialist or send the combined work for review. Expand the assignment to see the context and how the bee will check its work. **Handoff history** keeps the briefs and reports for this run.
 
@@ -36,7 +40,9 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/swarm/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
+[Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
+
+[First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/lab/chat.png) · [Chat tools](docs/screenshots/lab/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 
 The desktop screenshots show the Windows build running under Wine with sample Strata data. Chat shows the DSH client in Chromium with the embedded theme, toolbar and a simulated desktop bridge. The graph shows simulated role handoffs and model selections.
 

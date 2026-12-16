@@ -1096,8 +1096,10 @@ public sealed partial class MainForm
                 _chatWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
                     BuildLimeHarnessEmbedScript(AppleTheme.Current.IsDark));
-                using var script = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("ChatTools.js")!);
-                await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script.ReadToEnd());
+                SetupProjectAssets(_chatWebView.CoreWebView2);
+                var modules = new[] { "ChatLab.js", "PromptEnhancer.js", "SwarmMemory.js", "GpuQueue.js" };
+                var script = ChatResource("ChatTools.js").Replace("/* LIME_MODULES */", string.Join("\n", modules.Select(ChatResource)));
+                await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
 
                 _chatWebView.KeyDown += (_, ke) =>
                 {
@@ -1106,7 +1108,16 @@ public sealed partial class MainForm
                     BeginInvoke(OpenCommandPalette);
                 };
                 _chatWebView.CoreWebView2.WebMessageReceived += ChatWebView_WebMessageReceived;
-                _chatWebView.CoreWebView2.NavigationStarting += (_,_) => { ClearSwarm(); _libraryLoaded = false; _lastHeartbeat = default; };
+                _chatWebView.CoreWebView2.NavigationStarting += (_,_) =>
+                {
+                    ClearSwarm();
+                    _projectWatch?.Dispose();
+                    _projectWatch = null;
+                    _review = null;
+                    _enhancing?.Cancel();
+                    _libraryLoaded = false;
+                    _lastHeartbeat = default;
+                };
                 _chatWebView.CoreWebView2.NavigationCompleted += ChatWebView_NavigationCompleted;
                 _chatWebView.CoreWebView2.NewWindowRequested += (_, args) =>
                 {
@@ -1173,7 +1184,20 @@ public sealed partial class MainForm
 
             string? msgType = typeProp.GetString();
             if (msgType == "lime-quick-commands") { BeginInvoke(OpenCommandPalette); return; }
-            if (msgType == "lime-studio-ready") { _ = LibraryAsync(); return; }
+            if (msgType == "lime-studio-ready")
+            {
+                _ = LibraryAsync();
+                SendMedia(new {type="lime-gpu-media",busy=_mediaActive || _sendingMedia});
+                return;
+            }
+            if (msgType == "lime-lab")
+            {
+                var request=doc.RootElement.Clone();
+                BeginInvoke(()=>_ = ProjectRequestAsync(request));
+                return;
+            }
+            if (msgType == "lime-enhance") { _ = EnhanceAsync(doc.RootElement.Clone()); return; }
+            if (msgType == "lime-enhance-cancel") { _enhancing?.Cancel(); return; }
             if (msgType == "lime-swarm-route")
             {
                 _ = PrepareBeeAsync(doc.RootElement.Clone());
@@ -1334,6 +1358,7 @@ public sealed partial class MainForm
         string initialDark = isDark ? "true" : "false";
         return $$"""
         (function () {
+          if (top !== self) return;
           if (window.__limeHarnessEmbedInstalled) {
             if (window.__limeApplyTheme) window.__limeApplyTheme({{initialDark}});
             return;

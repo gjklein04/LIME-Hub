@@ -1,50 +1,7 @@
 """Exercise the embedded LIME toolbar with a local DSH DOM fixture and no network."""
-from pathlib import Path
+from chat_fixture import fixture, source
 import shutil
 from playwright.sync_api import sync_playwright, expect
-
-toolbar = Path(__file__).resolve().parents[1] / "LocalAIStarterPack/Assets/ChatTools.js"
-fixture = """
-<style>
-  body{margin:0} .test_frame{display:flex;height:100vh}
-  .test_sidebarCol{flex:none;width:200px} [data-sidebar-collapsed] .test_sidebarCol{width:48px}
-  .test_centerCol{flex:1;min-width:0;box-sizing:border-box;padding-right:var(--lime-hive-space,0px)}
-</style>
-<div id="root"><div class="test_frame" data-sidebar-collapsed="true">
-<div class="test_sidebarCol"><button data-sidebar-toggle>☰</button><button aria-label="Add workspace" onclick="window.folderOpened=true">Add</button></div>
-<main class="test_centerCol">
-<section data-conversation-session="one" data-conversation-content>
-  <div data-message-bubble>Review my code</div>
-  <div data-chat-flow-kind="assistant-step" data-chat-turn="1">
-    <p>Visible answer</p><pre><code>print(123)</code></pre>
-    <div data-variant="think" data-state="running"><div class="thinkBody">private</div></div>
-    <div id="tools"></div>
-  </div>
-  <div data-composer-card><textarea></textarea>
-    <button aria-label="Stop generating" hidden>Stop</button>
-    <button aria-label="Send message">Send</button>
-  </div>
-</section></main></div></div>
-<script>
-const frame=document.querySelector('.test_frame');
-document.querySelector('[data-sidebar-toggle]').onclick=()=>{
-  if(frame.hasAttribute('data-sidebar-collapsed')) frame.removeAttribute('data-sidebar-collapsed');
-  else frame.setAttribute('data-sidebar-collapsed','true');
-};
-window.chrome ??= {};
-const bridge=chrome.webview=new EventTarget();
-window.events=[]; window.sent=[]; window.stops=0;
-window.receive=data=>bridge.dispatchEvent(new MessageEvent('message',{data}));
-bridge.postMessage=m=>{
-  events.push(m);
-  if(m.type==='lime-studio-ready') setTimeout(()=>receive({type:'lime-library',library:{},local:true}),0);
-};
-const [stopBtn,sendBtn]=document.querySelectorAll('[data-composer-card] button');
-stopBtn.onclick=()=>{window.stops++;stopBtn.hidden=true;};
-sendBtn.onclick=()=>{sent.push(document.querySelector('textarea').value);document.querySelector('textarea').value='';};
-window.run=text=>{document.querySelector('.thinkBody').textContent=text;stopBtn.hidden=false;};
-</script>
-"""
 
 with sync_playwright() as p:
     exe = shutil.which("google-chrome") or shutil.which("chromium")
@@ -54,7 +11,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route("**/*", lambda r: r.fulfill(body=fixture, content_type="text/html"))
     page.goto("http://127.0.0.1/")
-    page.add_script_tag(path=str(toolbar))
+    page.add_script_tag(content=source)
     page.set_default_timeout(4000)
     el = page.locator
     sidebar = el("[data-sidebar-toggle]")
@@ -266,6 +223,11 @@ with sync_playwright() as p:
     assert "Read-only" in page.evaluate("sent.at(-1)")
     page.evaluate("reply('LIME TASK: UI <script> | Test | Details | Verify')")
     expect(el("#activity")).to_have_text("Swarm ended")
+    # Confirm replacing the interrupted runs in the following independent test cases.
+    def replace_run(dialog):
+        assert 'replace this project' in dialog.message
+        dialog.accept()
+    page.on("dialog",replace_run)
     # A specialist cannot schedule more work. Replaying a brief cannot spin.
     for invalid in ["LIME REPORT","LIME TASK: Other | Do more | Files | Check"]:
         el("#swarmKick").click()

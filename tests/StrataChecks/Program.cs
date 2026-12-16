@@ -5,6 +5,34 @@ using System.Text.Json.Nodes;
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    var folder=Path.Combine(dir.FullName,"project");
+    Directory.CreateDirectory(folder);
+    var page=Path.Combine(folder,"index.html");
+    var js=Path.Combine(folder,"code.js");
+    var css=Path.Combine(folder,"layout.css");
+    File.WriteAllText(page,"before");
+    File.WriteAllText(js,"let i=0;");
+    File.WriteAllText(Path.Combine(folder,".env"),"ignored");
+    var review=new ProjectReview(folder);
+    review.Begin("UI Editor");
+    File.WriteAllText(page,"after");
+    File.WriteAllText(css,"body{}");
+    File.Delete(js);
+    review.Finish();
+    Check(review.List().Length==3 && review.Html("index.html")=="after","capture added, deleted and modified source");
+    try {review.Html("../index.html");throw new Exception("escaped project");}catch(IOException){}
+    review.Decide("code.js",review.Version("code.js"),true);
+    review.Decide("layout.css",review.Version("layout.css"),true);
+    Check(File.ReadAllText(js)=="let i=0;" && !File.Exists(css),"restore deleted file and undo created file");
+    File.WriteAllText(page,"manual change");
+    try {review.Decide("index.html",review.Version("index.html"),true);throw new Exception("overwrote manual edit");}catch(IOException){}
+    Check(File.ReadAllText(page)=="manual change","protect newer edits");
+    review.Begin("Renderer");
+    File.WriteAllText(page,"updated");
+    review.Finish();
+    review.Decide("index.html",review.Version("index.html"),false);
+    Check(review.List().Length==0 && File.ReadAllText(page)=="updated","approve edited file");
+    Console.WriteLine("Project review and undo passed");
     // Real switching logic, with a deterministic in-memory Strata host.
     var actions = new List<string>();
     string running = "A";

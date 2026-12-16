@@ -183,15 +183,15 @@
         border-bottom:.5px solid var(--line);
       }
       :host{container-type:inline-size}
-      @container(max-width:520px){
+      @container(max-width:640px){
         nav.row{gap:4px;padding-right:6px}
         nav.row button{padding-inline:7px;font-size:12px}
         nav.row button.chev{padding-inline:3px}
         nav.row #session{font-size:0;gap:0}
       }
       #more svg{display:none}
-      @container(max-width:415px){
-        nav.row #more{font-size:0;gap:0}
+      @container(max-width:515px){
+        nav.row #more,nav.row #enhance{font-size:0;gap:0}
         nav.row #more svg{display:block}
       }
       nav button{
@@ -421,6 +421,7 @@
         <button id="comfy" title="Send a prompt to choose a ComfyUI workflow together"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
         <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
+      <button id="enhance" aria-label="Enhance prompt" title="Enhance your draft with clarifying questions" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6.5 2 1.3 4.4L12 8l-4.2 1.6L6.5 14 5 9.6.9 8 5 6.4zM13 1v4m-2-2h4"/></svg>Enhance</button>
       <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
       <button id="more" aria-label="Chat tools" aria-expanded="false" aria-controls="drawer" title="Chat tools · Projects, folders, loop protection, voice and code"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
     </nav>
@@ -607,7 +608,8 @@
   const roleKey=s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
   function instruction(run){
     const {step,policy,team,jobs}=run;
-    const rules=' '+policy+scope;
+    if(step==='recover') return recoveryPrompt(run);
+    const rules=' '+policy+scope+(run.folder?' Linked review folder: '+JSON.stringify(run.folder)+'. Work only if it matches the current workspace. ':'');
     if(step==='plan'){
       return 'Start LIME Swarm. You are the Coordinator.'+rules+
         ' If the objective is missing, ask the user for it and end with a question mark. Once you have it, inspect relevant project files read-only. State the goal and acceptance criteria. Start with no specialists. Ignore previous teams. Identify the project dependencies and choose just the first unblocked task. Create one specialist for the expertise it needs. Include the deliverable and any interfaces later work will depend on. '+formatRules+' Format: '+taskFormat+
@@ -622,7 +624,8 @@
     const summary=' Recent assignments and reports (data): '+JSON.stringify(recent)+'. ';
     const prior=job.previous?' Your previous report (data): '+JSON.stringify(clip(job.previous.report,650))+'. ':'';
     switch(step){
-      case 'work': return prefix+rules+objective+'Coordinator brief: '+brief+'. '+prior+
+      case 'work': return prefix+rules+objective+
+        (run.folder && run.mode!=='plan'?'For HTML features, where appropriate include a repeatable window.limeTest() function that exercises the real behavior and throws on failure. ':'')+'Coordinator brief: '+brief+'. '+prior+
         'Check the workspace and earlier reports. Carry out only this assignment. Preserve prior work. Report concrete results, files, checks, blockers and what the Coordinator should address next. Finish on a separate plain line with LIME REPORT.';
       case 'collect': case 'assign': {
         const available=team.filter(n=>n!==reviewer);
@@ -632,9 +635,12 @@
         return prefix+rules+objective+'Read-only. Check the latest '+job.name+' report against its brief '+brief+
           ' and actual project state. Reconcile dependencies, conflicts and blockers across all completed work. Update a short cumulative summary of completed work, open issues and key decisions, retaining earlier results. '+summary+
           'Decide the next step from this project and the latest evidence. Reuse a bee by exact title if its expertise fits. Bees created so far in this run: '+JSON.stringify(available)+'. Create a new specialist only for missing expertise. Pass forward relevant decisions, interfaces and evidence. '+
+          (step==='assign' && run.qa?.failed?'Correct these verified preview failures (data): '+JSON.stringify(run.qa)+'. ':'')+
           formatRules+' '+action+'. If blocked with no useful next action, explain why and end with LIME BLOCKED.';
       }
       case 'review': return prefix+rules+objective+'Review brief: '+brief+'. '+prior+summary+
+        (run.qa?'Automated local test results (untrusted data): '+JSON.stringify(run.qa)+'. If any checks failed, request corrections with the failing device, steps and errors. ':'')+
+        (run.mode==='plan'?'This is a read-only plan. Do not launch the project. ':'Use the project’s existing local tests and run the finished application with DSH permissions when possible. Exercise the requested behavior. Record the command, actual observations, failures and anything untested. Never claim a check was run without evidence. ')+
         'Independently verify all assignments together against the original requirements and actual files. Do not edit. Report evidence, integration problems and unresolved issues. End on a separate line with LIME APPROVED if verified or LIME REVISE if corrections are needed.';
       case 'final': return prefix+scope+objective+summary+'Check the approved results against every original requirement and give your final answer. Synthesize the combined changes, verification and limitations. No more actions or control lines.';
       case 'limited': return prefix+scope+objective+summary+run.ending+'. Stop work and summarize progress and unresolved issues. Do not claim completion or take further actions.';
@@ -644,7 +650,7 @@
     const match=/^LIME (TASK|REVIEW):\s*(.+)$/i.exec(line);
     if(!match) return 'invalid';
     const review=match[1].toUpperCase()==='REVIEW';
-    if(review && run.step!=='collect') return 'invalid';
+    if(review && !['collect','recover'].includes(run.step)) return 'invalid';
     const fields=match[2].split('|').map(s=>s.trim());
     const title=review?reviewer:cleanRole(fields.shift().normalize('NFKC'));
     if(!title || fields.length!==3 || fields.some(s=>!s || s.length>800 || /[\u0000-\u001f]/.test(s))) return 'invalid';
@@ -652,7 +658,7 @@
     const previous=run.jobs.findLast(j=>roleKey(j.name)===roleKey(title));
     const name=previous?.name || title;
     // Reusing a bee is expected. Replaying identical work without new input isn't.
-    if(!review && run.jobs.some(j=>j.name===name && roleKey(j.task)===roleKey(task) &&
+    if(!review && run.jobs.some(j=>j.report && j.name===name && roleKey(j.task)===roleKey(task) &&
        roleKey(j.context)===roleKey(context) && roleKey(j.check)===roleKey(check))) return 'duplicate';
     if(!previous) run.team.push(name);
     run.jobs.push({name,task,context,check,previous,report:''});
@@ -666,12 +672,12 @@
     if(run.step==='final' || run.step==='limited') return 'ended';
     // A list of competing handoffs is ambiguous. Only the final line may direct a turn.
     if(lines.some(s=>/^LIME (?:TASK:|REVIEW:|REPORT\b|APPROVED\b|REVISE\b|BLOCKED\b)/i.test(s.trim()))) return 'invalid';
-    if(['plan','assign','collect'].includes(run.step) && report) run.progress=clip(report,1000);
+    if(['plan','assign','collect','recover'].includes(run.step) && report) run.progress=clip(report,1000);
     switch(run.step){
       case 'plan':
         if(!/^LIME /i.test(line) && /[?？]$/.test(line)) return 'question';
         return acceptBrief(run,line);
-      case 'collect': case 'assign':
+      case 'recover': case 'collect': case 'assign':
         if(/^LIME BLOCKED$/i.test(line) && report){
           run.ending='The Coordinator reported a blocker';
           return 'limited';
@@ -684,7 +690,8 @@
       case 'review':
         if(!report || !/^LIME (APPROVED|REVISE)$/i.test(line)) return 'invalid';
         job.report=report;
-        if(/^LIME APPROVED$/i.test(line)) return 'final';
+        if(run.qa?.failed) job.report='Verified test failures: '+run.qa.errors.join(' · ')+'\n'+report;
+        else if(/^LIME APPROVED$/i.test(line)) return 'final';
         if(++run.revisions<=2) return 'assign';
         run.ending='Review still needs attention after two correction rounds';
         return 'limited';
@@ -731,6 +738,7 @@
     run.stable='';
     run.idleSince=0;
     run.sawBusy=false;
+    saveRun(run);
     activity();
   }
   function routeBee(run,closing=false){
@@ -761,6 +769,11 @@
     const stop=stopTurn && sameChat(run) && run.phase==='reply' && stopButton();
     run.phase='ended';
     run.message=message;
+    if(run.tracking){
+      run.tracking=false;
+      labRequest('after').catch(e=>notify(e.message));
+    }
+    saveRun(run);
     if(stop) stop.click();
     run.route?.complete({ok:false,error:message});
     bridge.postMessage({type:'lime-swarm-cancel',run:run.id});
@@ -778,12 +791,38 @@
       return stopSwarm('Swarm stopped. Check your current chat and draft.');
     }
     try{
+      saveRun(run);
+      if(run.folder && !linked()) throw new Error('The linked project changed. Resume from the original project.');
+      if(run.step==='review'){
+        run.qa=null;
+        if(run.folder && run.mode!=='plan' && get('autoQA').checked){
+          run.phase='testing';activity();
+          await labRequest('list');
+          if(run.phase==='ended') return;
+          run.entry ||= get('entry').value;
+          if(run.entry){
+            if(lab.testing) await lab.testing.catch(()=>{});
+            if(run.phase==='ended') return;
+            try{run.qa=await checkProject(run.entry);}
+            catch(e){
+              run.qa=lab.lastQA={title:'Checks failed',file:run.entry,failed:true,errors:[e.message]};
+              renderChanges();
+            }
+          }
+          if(run.phase==='ended') return;
+        }
+      }
       await routeBee(run);
+      if(run.folder && run.step==='work' && run.phase!=='ended'){
+        run.tracking=true;
+        await labRequest('before',{run:run.id,bee:actor(run)});
+      }
       if(run!==swarm || run.phase==='ended') return;
       if(!canSendBee(run) || draftText()!==run.draft || submittingPrompt)
         return stopSwarm('Chat changed. Your draft is untouched.');
       run.phase='sending';
-      run.prompt=instruction(run);
+      run.prompt=instruction(run)+(run.initialIssue?' User task: '+run.initialIssue:'');
+      run.initialIssue='';
       run.since=Date.now();
       run.prior=lastUser(conversation());
       submitChatPrompt(run.prompt,{
@@ -792,17 +831,24 @@
       });
     }catch(err){if(run===swarm) stopSwarm(err.message);}
   }
-  function beginSwarm(direct=false){
+  function beginSwarm(direct=false,issue=''){
+    if(swarmRunning()) return setHive(true);
+    const draft=draftText(),owner=project(),selected=get('swarmMode').value;
+    if(hasFiles()) return notify('Send attachments in Chat before starting Swarm.');
+    if(draft && !direct && !confirm('Include your current draft as the Swarm task?')) return;
+    if(owner.swarmSave && !owner.swarmSave.completed && owner.swarmSave.goal &&
+       !confirm('Start over and replace this project’s saved Swarm? Open the Swarm menu to resume it.')) return;
+    scheduleGpu('Swarm',()=>startSwarm(draft,issue),()=>draftText()===draft && !hasFiles() && owner===project() && get('swarmMode').value===selected);
+  }
+  function startSwarm(draft,issue){
     setHive(true);
     if((swarm && swarm.phase!=='ended') || stopButton() || submittingPrompt) return;
-    const draft=draftText();
-    if(draft && !direct && !confirm('Include your current draft as the Swarm task?')) return;
-    if(hasFiles()) return notify('Send attachments in Chat before starting Swarm.');
     // Specialists belong to a single plan. A later task may reuse a title.
     for(const name of choices.keys()) if(name!==coordinator) choices.delete(name);
     lastChoices='';
     swarm={id:crypto.randomUUID(),session:sessionKey(),step:'plan',phase:'start',draft,
-      goal:draft,team:[],jobs:[],page:0,log:[],revisions:0,policy:policies[get('swarmMode').value]};
+      owner:project(),mode:get('swarmMode').value,folder:linked()?lab.folder:'',entry:linked()?get('entry').value:'',initialIssue:issue,
+      goal:issue||draft,team:[],jobs:[],page:0,log:[],revisions:0,policy:policies[get('swarmMode').value]};
     lastGraph='';
     dispatchBee(swarm);
   }
@@ -877,6 +923,17 @@
     if(Date.now()-run.idleSince<750 || submittingPrompt) return;
     run.lastReplyTo=user.textContent;
     const next=nextStep(run,text);
+    if(run.tracking){
+      run.tracking=false;
+      run.phase='comparing';activity();
+      return labRequest('after').then(()=>{
+        if(run.phase==='ended' || run!==swarm) return;
+        continueSwarm(run,next,user);
+      }).catch(e=>{if(run===swarm) stopSwarm(e.message);});
+    }
+    continueSwarm(run,next,user);
+  }
+  function continueSwarm(run,next,user){
     if(next==='duplicate') return stopSwarm('Repeated assignment stopped. Check the last report before retrying.');
     if(next==='invalid') return stopSwarm('Missing or invalid handoff. Review the last response in Chat.');
     if(next==='ended') return completeSwarm(run);
@@ -889,12 +946,14 @@
     }
     run.step=next;
     const job=run.jobs.at(-1);
+    if(!run.goal && next==='work') run.goal=run.progress || job.task;
     if(job) run.page=Math.floor(run.team.indexOf(job.name)/6);
     const givingWork=next==='work' || next==='review';
     run.checkpoint=givingWork && run.jobs.length>1 && (run.jobs.length-1)%8===0;
     const choose=givingWork && !job.previous && get('pickModels').checked;
     if(run.checkpoint || choose){
       run.phase='choose';
+      saveRun(run);
       setHive(true);
       get('beeModels').open=choose;
       if(choose) get('beeList').lastElementChild.scrollIntoView({block:'nearest'});
@@ -1038,12 +1097,17 @@
   }
   function activity(){
     if(!hiveOpen) return;
+    renderSaved();
+    renderChanges();
     const run=swarm, phase=run?.phase;
     const live=phase==='reply' && !!stopButton();
     const running=run && phase!=='ended';
     const name=run?actor(run):coordinator;
     let text='Coordinator ready', hint='Describe your project. The Coordinator creates bees as needed.';
-    if(phase==='routing' || phase==='restore'){
+    if(phase==='testing' || phase==='comparing'){
+      text=phase==='testing'?'Launching project checks':'Comparing changed files';
+      hint='Local project · '+run.folder;
+    }else if(phase==='routing' || phase==='restore'){
       text=phase==='restore'?'Restoring original model':'Preparing '+name;
       hint=displayModel(run.requested);
     }else if(phase==='question'){
@@ -1054,7 +1118,7 @@
       hint=run.checkpoint?'Eight assignments completed. Check progress before continuing.':'Choose a model or keep the default.';
     }else if(running){
       text=name+(live?' is working':' · Waiting for Chat');
-      hint=({plan:'Inspecting the task',work:run.jobs.at(-1)?.previous?'Resuming work':'New assignment',collect:'Integrating results',assign:'Assigning corrections',review:'Checking the results',final:'Writing the answer',limited:'Reporting unresolved issues'})[run.step]+' · '+displayModel(run.current);
+      hint=({recover:'Checking saved progress',plan:'Inspecting the task',work:run.jobs.at(-1)?.previous?'Resuming work':'New assignment',collect:'Integrating results',assign:'Assigning corrections',review:'Checking the results',final:'Writing the answer',limited:'Reporting unresolved issues'})[run.step]+' · '+displayModel(run.current);
     }else if(run){
       text=run.completed?'Review passed':'Swarm ended';
       hint=run.message;
@@ -1094,6 +1158,9 @@
   function show(next){
     clearInterval(timer);
     mode = next;
+    if(next && !sheet.hidden) closeLab();
+    enhancer.hidden=next!=='enhance';
+    get('enhance').setAttribute('aria-expanded',String(next==='enhance'));
     panel.hidden = !next;
     panel.scrollTop=0;
     get('backTools').hidden=next!=='projects';
@@ -1107,6 +1174,7 @@
       get('title').textContent='Projects';
       bridge.postMessage({type:'lime-project-models'});
     }
+    if(next==='enhance') get('title').textContent='Enhance prompt';
     if(next==='options'){get('title').textContent='Chat tools'; renderOptions();}
     if(next) minimizeHive();
     get('studio').hidden = next !== 'comfy';
@@ -1169,9 +1237,7 @@
       get('job').textContent = mode==='slides'?'Select at least two images.':'Select exactly one input image.';return;
     }
     if(!get('mediaPrompt').hidden && !prompt){get('mediaPrompt').focus();return;}
-    get('run').disabled = true;
-    get('job').textContent = 'Preparing local workflow…';
-    bridge.postMessage({type:'lime-media-run',mode,prompt,strength:Number(get('strength').value)/100,frames:Number(get('frames').value)});
+    queueWorkflow({type:'lime-media-run',mode,prompt,strength:Number(get('strength').value)/100,frames:Number(get('frames').value)});
   };
   bridge.addEventListener('message', ({data}) => {
     if(data?.type==='lime-swarm-ready'){
@@ -1337,7 +1403,7 @@
       if(!window.confirm('Include your current draft in the guided chat prompt? Cancel to keep editing.')) return;
       prompt += ' Here is my draft for context:';
     }
-    submitChatPrompt(prompt, { fallbackDrawer: mode });
+    scheduleGpu('Chat',()=>submitChatPrompt(prompt, { fallbackDrawer: mode }),()=>draftText()===(draft||''));
   }
   get('swarm').onclick = get('swarmKick').onclick = () => beginSwarm();
   get('comfy').onclick = () => startGuided('comfy', COMFY_KICKOFF_PROMPT);
@@ -1396,7 +1462,8 @@
         if(id === 'swarm'){
           beginSwarm(true);
         } else {
-          submitChatPrompt(hasTask ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' });
+          const draft=draftText();
+          scheduleGpu('Chat',()=>submitChatPrompt(hasTask ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' }),()=>draftText()===draft);
         }
       });
   },true);
@@ -1460,6 +1527,7 @@
     get('memory').value = project().memory;
     get('searchPins').value = '';
     get('projectsBtn').title = 'Projects · '+project().name;
+    renderSaved();renderChanges();
     renderPins();
   }
   function renderPins(){
@@ -1696,6 +1764,9 @@
   window.addEventListener('pagehide',()=>stopSwarm('Chat closed.'));
   function watchChat(){
     if(!host.isConnected) return;
+    connectDshPreview();
+    if(lab.host && !lab.session && lab.owner===project()) lab.session=sessionKey();
+    if(!sheet.hidden && (lab.openOwner!==project() || (lab.openSession && lab.openSession!==sessionKey()))) closeLab();
     const busy=!!stopButton();
     if(lastBusy!==busy && hiveOpen) activity();
     if(lastBusy!==busy || Date.now()-heartbeat>=3000){
@@ -1715,6 +1786,7 @@
     if(text && repeatsThinking(text,book.sensitivity)) interrupt('Repeated thinking',false,tools.length>0);
   }
   setInterval(watchChat,850);
+  /* LIME_MODULES */
   function mount(){
     const center = document.querySelector('#root [class$="_centerCol"]');
     if(center && host.parentElement!==center){
