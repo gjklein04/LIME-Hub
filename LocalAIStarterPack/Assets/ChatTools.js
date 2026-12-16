@@ -169,6 +169,8 @@
       #projects textarea{width:100%;resize:vertical}
       #projects textarea,#projects .actions-row,#options .actions-row{margin:8px 0}
       #options select{margin-bottom:6px}
+      #title{flex:1}
+      #workspaceActions button{flex:1}
       #pins{font-size:13px;padding:6px 0;overflow-wrap:anywhere}
       #pins summary{padding:8px 0;cursor:pointer}
       #pins p{white-space:pre-wrap;max-height:180px;overflow:auto}
@@ -181,16 +183,16 @@
         border-bottom:.5px solid var(--line);
       }
       :host{container-type:inline-size}
-      @container(max-width:682px){
+      @container(max-width:520px){
         nav.row{gap:4px;padding-right:6px}
         nav.row button{padding-inline:7px;font-size:12px}
         nav.row button.chev{padding-inline:3px}
-        nav.row #session,nav.row #folder{font-size:0;gap:0}
+        nav.row #session{font-size:0;gap:0}
       }
-      #more svg,#projectsBtn svg{display:none}
-      @container(max-width:545px){
-        nav.row #more,nav.row #projectsBtn{font-size:0;gap:0}
-        nav.row #more svg,nav.row #projectsBtn svg{display:block}
+      #more svg{display:none}
+      @container(max-width:415px){
+        nav.row #more{font-size:0;gap:0}
+        nav.row #more svg{display:block}
       }
       nav button{
         height:28px;
@@ -411,7 +413,6 @@
     </style>
     <nav class="row" aria-label="LIME tools">
       <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
-      <button id="folder" title="Add project folder" aria-label="Add project folder"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 4.3A1.3 1.3 0 0 1 3.5 3h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.9a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/></svg>Folder</button>
       <span class="split">
         <button id="swarm" aria-expanded="false" aria-controls="hive" title="Start Swarm and follow the roles">${beeIcon}Swarm</button>
         <button id="swarmMenu" class="chev" aria-expanded="false" aria-label="Swarm pipeline and presets" title="Swarm pipeline &amp; presets"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
@@ -420,9 +421,8 @@
         <button id="comfy" title="Send a prompt to choose a ComfyUI workflow together"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
         <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
-      <button id="projectsBtn" title="Projects" aria-label="Projects"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"/></svg>Projects</button>
       <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
-      <button id="more" aria-label="Chat tools" title="Chat tools · Loop protection, voice, code and conversation actions"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
+      <button id="more" aria-label="Chat tools" aria-expanded="false" aria-controls="drawer" title="Chat tools · Projects, folders, loop protection, voice and code"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
     </nav>
     <div id="status" hidden role="status"><span id="statusText"></span><button id="dismiss" aria-label="Dismiss">×</button></div>
     <button id="hiveRibbon" hidden>${beeIcon}<span></span>View graph ↗</button>
@@ -466,7 +466,7 @@
       <small>One bee at a time · Local Strata</small>
     </aside>
     <aside id="drawer" hidden aria-label="Chat tools">
-      <header><span id="title"></span><button id="close" aria-label="Close">×</button></header>
+      <header><button id="backTools" hidden aria-label="Back to Chat tools" title="Back to Chat tools">←</button><span id="title"></span><button id="close" aria-label="Close">×</button></header>
       <section id="projects" hidden>
         <div class="label">Local project</div>
         <select id="project" aria-label="Current project"></select>
@@ -483,6 +483,11 @@
         <div id="pins"></div>
       </section>
       <section id="options" hidden>
+        <div class="label">Workspace</div>
+        <div class="actions-row" id="workspaceActions">
+          <button id="folder" title="Add a DSH workspace">Open folder</button>
+          <button id="projectsBtn" aria-controls="projects">Projects</button>
+        </div>
         <div class="label">Repeated thinking</div>
         <select id="sensitivity" aria-label="Loop protection">
           <option value="3">Stop after 3 repeats · Recommended</option>
@@ -562,7 +567,7 @@
     },260);
   }
   get('session').onclick = () => nativeAction('button[class*="_newSession"],button[aria-label="New session"]');
-  get('folder').onclick = () => nativeAction('button[aria-label="Add workspace"],button[aria-label="添加工作区"],button[aria-keyshortcuts*="O" i]');
+  get('projectFolder').onclick = get('folder').onclick = () => nativeAction('button[aria-label="Add workspace"],button[aria-label="添加工作区"],button[aria-keyshortcuts*="O" i]');
   const actions = [
     ['Generate an image','comfyui_generate_image','Describe the image, dimensions, seed and preferred model.'],
     ['Text to 3D','comfyui_text_to_3d','Describe the object, style and intended use.'],
@@ -1090,6 +1095,9 @@
     clearInterval(timer);
     mode = next;
     panel.hidden = !next;
+    panel.scrollTop=0;
+    get('backTools').hidden=next!=='projects';
+    get('more').setAttribute('aria-expanded',String(next==='options' || next==='projects'));
     get('notice').textContent = '';
     get('copy').hidden = true;
     get('title').textContent = next === 'swarm' ? 'Swarm instructions' : 'ComfyUI';
@@ -1518,9 +1526,9 @@
       }
     },100);
   }
-  get('projectsBtn').onclick = () => show(mode==='projects'?'':'projects');
-  get('more').onclick = () => show(mode==='options'?'':'options');
-  get('projectFolder').onclick = () => get('folder').click();
+  get('projectsBtn').onclick = () => { show('projects'); get('project').focus(); };
+  get('backTools').onclick = () => { show('options'); get('projectsBtn').focus(); };
+  get('more').onclick = () => show(mode==='options' || mode==='projects'?'':'options');
   get('project').onchange = e => { book.current = Number(e.target.value); renderProject(); persist(true); };
   get('addProject').onclick = () => {
     const name = prompt('Project name')?.trim().slice(0,80);

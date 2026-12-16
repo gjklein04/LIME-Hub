@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.6.1) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.6.2) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.1" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.2" }
           New-Item -ItemType Directory -Force -Path "dist\out" | Out-Null
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -67,13 +67,13 @@ jobs:
           $setupSize = if ($setupLen -ge 1MB) { "{0:N1} MB" -f ($setupLen / 1MB) } else { "{0:N0} KB" -f ([Math]::Ceiling($setupLen / 1KB)) }
 
           $notes = @'
-          ## LIME Harness __TAG__ — Project-specific Swarm roles
+          ## LIME Harness __TAG__ — Simpler Chat toolbar
 
           **Install or update on Windows x64** by running `LIME-Harness-__TAG__-Setup.exe`. Close LIME before updating. Setup verifies and installs the Unified bundle, including .NET, Strata and DeepSeek Harness. Chat models download separately.
 
           ### What changed
-          - Each Swarm begins with the Coordinator alone. It creates specialists based on project dependencies and passes their results to the next assignment.
-          - The old Button Programmer label now maps to Core Programmer if a model returns it. Neither role is preloaded.
+          - The Chat toolbar keeps New, Swarm, ComfyUI and Chat tools visible. Answer now appears during generation.
+          - Open **Chat tools → Workspace** to find **Open folder** and **Projects**. Use the back arrow in Projects to return to Chat tools.
 
           ### Offline installation
           Extract all of `LIME-Harness-__TAG__-Unified-win-x64.zip` and follow `START-HERE.txt`. Keep the runtimes and Adapters folders with the app. Embedded Chat requires WebView2.
@@ -100,7 +100,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
-          $title = "LIME Harness $tag — Project-specific Swarm roles"
+          $title = "LIME Harness $tag — Simpler Chat toolbar"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
@@ -142,7 +142,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.1" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.2" }
           $unifiedZip = "dist\LIME-Harness-$tag-Unified-win-x64.zip"
           .\scripts\bundle-unified.ps1 -ZipPath $unifiedZip
 

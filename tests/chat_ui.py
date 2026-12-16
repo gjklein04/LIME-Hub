@@ -11,7 +11,7 @@ fixture = """
   .test_centerCol{flex:1;min-width:0;box-sizing:border-box;padding-right:var(--lime-hive-space,0px)}
 </style>
 <div id="root"><div class="test_frame" data-sidebar-collapsed="true">
-<div class="test_sidebarCol"><button data-sidebar-toggle>☰</button></div>
+<div class="test_sidebarCol"><button data-sidebar-toggle>☰</button><button aria-label="Add workspace" onclick="window.folderOpened=true">Add</button></div>
 <main class="test_centerCol">
 <section data-conversation-session="one" data-conversation-content>
   <div data-message-bubble>Review my code</div>
@@ -74,8 +74,19 @@ with sync_playwright() as p:
     assert frame.get_attribute("data-sidebar-collapsed") is None
     page.mouse.move(750,390)
     expect(frame).to_have_attribute("data-sidebar-collapsed","true",timeout=1200)
+    expect(el('nav[aria-label="LIME tools"] #projectsBtn, nav[aria-label="LIME tools"] #folder')).to_have_count(0)
+    expect(el("#projectsBtn")).to_be_hidden()
+    el("#more").click()
+    el("#folder").click()
+    page.wait_for_function("window.folderOpened===true")
+    expect(el("#drawer")).to_be_hidden()
+    el("#more").click()
     el("#projectsBtn").click()
     expect(el("#project")).to_have_value("0")
+    el("#backTools").click()
+    expect(el("#projectsBtn")).to_be_focused()
+    el("#projectsBtn").click()
+    expect(el("#project")).to_be_focused()
     el("#instructions").fill("Review before editing")
     el("#pin").click()
     pin = page.evaluate("events.filter(m=>m.type==='lime-library-save').at(-1).library.projects[0].pins[0]")

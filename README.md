@@ -4,7 +4,7 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.6.1
+## Using LIME Harness 4.6.2
 
 Click **Swarm** and describe the task. The Coordinator starts alone. It inspects the project and gives the first specialist a concrete assignment. After each report it decides whether to reuse a bee, create another specialist or send the combined work for review. Expand the assignment to see the context and how the bee will check its work. **Handoff history** keeps the briefs and reports for this run.
 
@@ -12,7 +12,7 @@ One bee at a time uses your loaded Strata model. To pick a model for each new be
 
 The green panel icon opens the Chat sidebar. Moving the pointer outside for two seconds closes it.
 
-- **Chat** follows the running Strata model. Use the model badge to switch providers. Open **Projects** for local notes, file references, preferred models and pins. **Chat tools** includes loop protection, voice, code export and conversation actions.
+- **Chat** follows the running Strata model. Use the model badge to switch providers. Find **Open folder** and **Projects** under **Chat tools → Workspace**. Projects stores local notes, file references, preferred models and pins. Chat tools also includes loop protection, voice and code export.
 - **Models** lets you star a model or compare memory estimates and saved speed tests. **Presets & tuning → More profiles** offers thinking budgets and a custom preset for each model.
 - **Create** opens local image and video workflows and lists recent outputs. Start with **Ask ComfyUI** for guided setup.
 - **Settings** contains **Setup**, search, repair and diagnostics. Expand **Performance & recovery** to set text size, chat zoom, idle unload and GPU memory sharing. Find plugins, skills and MCP under **Advanced tools → Extensions**.

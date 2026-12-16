@@ -4,6 +4,8 @@ Click **Swarm** or **ComfyUI** to send a guided prompt in embedded Chat. The ass
 
 ## Projects and drafts
 
+Open **Chat tools** in the upper right. Under **Workspace**, choose **Open folder** to select a DSH workspace or **Projects** to manage saved context. The back arrow in Projects returns to Chat tools.
+
 Select a project to group notes, instructions, file paths, pinned conversation excerpts and text drafts. **Add context** copies the instructions and notes into the composer for review. File references are paths only. Use Chat attachments for file contents or **Open folder** to choose a DSH workspace. **Load model** asks before switching to a project's saved Strata model. You can leave the project on **Follow running model**.
 
 LIME keeps these items as plain text in `%LOCALAPPDATA%\StrataDesktopTweaks\studio.json`. Anyone with access to that Windows profile can read them. The library is limited to about 3.5 million characters. Each project keeps up to 12 recent text drafts, up to 64,000 characters each. Turn off **Chat tools → Keep text drafts** to clear those copies. DSH maintains its own sessions.
