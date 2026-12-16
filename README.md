@@ -4,11 +4,11 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.5.0
+## Using LIME Harness 4.6.0
 
-Click **Swarm** and describe the task. The Coordinator inspects the project, picks specialists and collects their reports. A Reviewer checks the work before the Coordinator answers. Each bee has its own color. Follow the moving bee and arrows to see who is working.
+Click **Swarm** and describe the task. The Coordinator starts alone. It inspects the project and gives the first specialist a concrete assignment. After each report it decides whether to reuse a bee, create another specialist or send the combined work for review. Expand the assignment to see the context and how the bee will check its work. **Handoff history** keeps the briefs and reports for this run.
 
-One bee at a time uses your loaded Strata model. To change models, open the arrow beside **Swarm**, check **Choose models before work**, then start a task. Assign installed models when the team appears and click **Start work**. See [Swarm controls and limitations](docs/chat-studio.md#swarm).
+One bee at a time uses your loaded Strata model. To pick a model for each new bee, open the arrow beside **Swarm**, check **Choose models before work**, then start a task. Returning bees keep their model selection. See [Swarm controls and limitations](docs/chat-studio.md#swarm).
 
 The green panel icon opens the Chat sidebar. Moving the pointer outside for two seconds closes it.
 
@@ -36,7 +36,7 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[Swarm graph](docs/screenshots/hive/active.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/swarm/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
+[First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/swarm/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 
 The desktop screenshots show the Windows build running under Wine with sample Strata data. Chat shows the DSH client in Chromium with the embedded theme, toolbar and a simulated desktop bridge. The graph shows simulated role handoffs and model selections.
 

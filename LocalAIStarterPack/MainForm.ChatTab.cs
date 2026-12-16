@@ -866,10 +866,12 @@ public sealed partial class MainForm
                         Use only for an explicit swarm request. Ask for the objective if missing.
                         Run strictly ONE role at a time in sequence — do NOT launch parallel subagents
                         or concurrent tool calls, because this PC runs a single local GPU model.
-                        The Coordinator inspects the project read-only, defines scope and chooses
-                        one to five specialist roles for the actual task. Give each a clear assignment.
-                        After each specialist, return findings and evidence to the Coordinator.
-                        Respect read-only requests throughout. The Reviewer checks the results.
+                        Begin with the Coordinator alone. Inspect the project read-only and define scope.
+                        Assign one task with context and a success check. Reuse a specialist by title
+                        when possible. Create a new role only if a different skill is needed.
+                        Each specialist returns findings and evidence to the Coordinator. Integrate
+                        each result before choosing the next assignment. Respect read-only requests.
+                        Once integrated, ask a Reviewer to check the complete result.
                         Route issues through the Coordinator for up to two rounds of corrections
                         and review. The Coordinator summarizes evidence and any unresolved issues.
                         """, saveToDshDir: true);

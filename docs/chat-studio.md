@@ -59,18 +59,22 @@ Click the green panel icon at the top left to expand navigation. Hovering keeps 
 
 Load one Strata model, select the running model in embedded Chat and click **Swarm**. Describe your task when asked. You can also type `/swarm <task>`. Use the arrow beside **Swarm** to open the panel without sending anything. Choose automatic editing, read-only planning or debugging. These modes give the model instructions. DSH still controls workspace permissions and tool approvals.
 
-1. The Coordinator inspects the project and assigns one to five specialists to the task. For example, a change to a toolbar might need a UI Editor and a Button Programmer.
-2. Each specialist works alone, then sends a report back to the Coordinator. The active bee bobs in its cell. Resting bees show a small Z. Arrows show who passed work to whom. **Handoff history** records local turn start times. Hover over a row for its model.
-3. The Reviewer checks the results. If changes are needed, the Coordinator assigns a correction and sends the result through review again. The Coordinator gives the final response after approval. After two unsuccessful correction rounds it reports unresolved issues.
+1. The Coordinator starts alone. It inspects the project and creates one bee for the first task. Expand the assignment to see the relevant context and how to check success.
+2. Each bee reports to the Coordinator. It checks the result against the assignment, reconciles changes across the project, and chooses one next action. For example, a UI Editor might improve toolbar spacing and discover that Save has no handler. The Coordinator can then create a Button Programmer to connect it.
+3. Once the work fits together, the Coordinator creates a Reviewer to check the whole result. If the Reviewer finds an overlap on small screens, the Coordinator can bring back the same UI Editor. Returning bees receive a fresh brief and an excerpt of their previous report. After approval the Coordinator summarizes the combined results. After two unsuccessful correction rounds it reports unresolved issues.
+
+Each bee has its own color. The working bee bobs and the resting bees show a small Z. The arrows follow handoffs. There is no fixed team size. Browse six bees at a time around the Coordinator with the arrow buttons. The graph follows the next handoff automatically. Expand **Handoff history** to inspect the tasks and reports. Hover over an entry for the model.
+
+The panel pauses before the next assignment after each group of eight. Click **Continue** to keep the same team working. This limits unattended work on a local PC. Review assignments count toward this checkpoint. Model context and available memory still limit long runs.
 
 ### Choose a model for a bee
 
-By default everyone uses the Strata model loaded when the run began. For a custom setup, open the arrow beside **Swarm** and expand **Bee models**. You can set the Coordinator and Reviewer here. Check **Choose models before work** and click **Ask in chat**. When the Coordinator forms the team, assign any specialist a different installed model and click **Start work**. That checkbox also pauses for correction assignments. Specialist choices reset on the next run.
+By default everyone uses the Strata model loaded when the run began. Open the arrow beside **Swarm** and expand **Bee models** to set the Coordinator model. Check **Choose models before work** and click **Ask in chat** to pause as each new bee appears, including the Reviewer. Select an installed model or keep the default, then click **Start work**. Returning bees keep their selection. The team, its reports and its specialist model choices belong to one run. Starting a new Swarm clears them from the panel.
 
 LIME asks before switching to a new alternate model. It unloads the current model and waits for the next one to be ready. This can take time. Unassigned bees use the starting model. LIME restores it after a normal finish. If you stop during a switch or a load fails, check **Models** before continuing. The starting model may need to be loaded again.
 
 ### Stop or inspect a run
 
-Each bee uses a separate DSH turn in the same conversation and shares the chat history, workspace and approvals. The Reviewer can use the same model as the specialists. Review the evidence and test important changes yourself. Models must follow the requested handoff format. LIME stops on a missing or invalid handoff, a changed conversation or a conflicting draft. A question from the Coordinator during planning waits for your reply.
+Each bee uses a separate DSH turn in the same conversation and shares the chat history, workspace and approvals. The Reviewer can use the same model as the specialists. Review the evidence and test important changes yourself. Models must follow the requested handoff format. LIME stops on a missing or ambiguous handoff, a repeated specialist brief, an empty report, a changed conversation or a conflicting draft. A question from the Coordinator during planning waits for your reply.
 
 Closing the graph leaves the run active. On small screens, click back in Chat to minimize the panel and click the status strip to reopen it. Use **Stop Swarm** to end the sequence. Stopping leaves completed edits in place. The optional standalone `/lime-swarm` skill runs separately from the embedded Chat controls.
