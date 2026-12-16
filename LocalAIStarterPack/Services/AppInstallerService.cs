@@ -1417,18 +1417,51 @@ public sealed class AppInstallerService
         CancellationToken ct)
     {
         string tmp = destPath + ".part";
+        string marker = tmp + ".etag";
+        // Persist only the URL fingerprint and strong ETag, never a signed URL.
+        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(url)));
         try
         {
-            onLog?.Invoke($"[Download] GET {url}");
-            using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            onLog?.Invoke($"[Download] {label}");
+            long offset = 0;
+            using var request = new HttpRequestMessage(HttpMethod.Get,url);
+            if (File.Exists(tmp) && File.Exists(marker) && File.ReadAllLines(marker) is [var hash, var tag] &&
+                hash == key && System.Net.Http.Headers.EntityTagHeaderValue.TryParse(tag,out var etag) && !etag.IsWeak)
+            {
+                offset = new FileInfo(tmp).Length;
+                if (offset > 0)
+                {
+                    request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(offset,null);
+                    request.Headers.IfRange = new System.Net.Http.Headers.RangeConditionHeaderValue(etag);
+                }
+            }
+            using var resp = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable && offset > 0)
+            {
+                File.Delete(marker);
+                return await DownloadFileAsync(url,destPath,label,onProgress,onLog,ct);
+            }
             resp.EnsureSuccessStatusCode();
-            long? total = resp.Content.Headers.ContentLength;
+            if (resp.StatusCode == System.Net.HttpStatusCode.PartialContent)
+            {
+                if (offset == 0 || resp.Content.Headers.ContentRange?.From != offset ||
+                    resp.Headers.ETag?.Tag != request.Headers.IfRange?.EntityTag?.Tag)
+                {
+                    File.Delete(marker);
+                    throw new InvalidDataException("The remote file changed. Retry for a fresh download.");
+                }
+            }
+            else { offset = 0; File.Delete(marker); }
+            long? total = resp.Content.Headers.ContentRange?.Length ?? resp.Content.Headers.ContentLength + offset;
+            var clock = Stopwatch.StartNew();
 
             await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using (var dst = File.Create(tmp))
+            await using (var dst = new FileStream(tmp,offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write,FileShare.None))
             {
+                if (dst.Length != offset) throw new IOException("Download changed on disk.");
+                if (resp.Headers.ETag is { IsWeak: false } version) File.WriteAllLines(marker,[key,version.ToString()]);
                 var buffer = new byte[81920];
-                long readTotal = 0;
+                long readTotal = offset;
                 int lastPct = -1;
                 int n;
                 while ((n = await src.ReadAsync(buffer, ct)) > 0)
@@ -1444,7 +1477,9 @@ public sealed class AppInstallerService
                             lastPct = whole;
                             double mb = readTotal / (1024.0 * 1024.0);
                             double totMb = total.Value / (1024.0 * 1024.0);
-                            onProgress?.Invoke(pct, $"Downloading {label}: {mb:0.1} / {totMb:0.1} MB ({readTotal * 100 / total.Value}%)");
+                            double seconds = (total.Value-readTotal)*clock.Elapsed.TotalSeconds/Math.Max(1,readTotal-offset);
+                            string eta = seconds is > 1 and < 86400 ? $" · ~{TimeSpan.FromSeconds(seconds):g} left" : "";
+                            onProgress?.Invoke(pct, $"Downloading {label}: {mb:0.1} / {totMb:0.1} MB ({readTotal * 100 / total.Value}%){eta}");
                         }
                     }
                     else
@@ -1455,13 +1490,14 @@ public sealed class AppInstallerService
                 }
             }
 
+            if (total.HasValue && new FileInfo(tmp).Length != total) throw new IOException("Incomplete download. Retry to resume.");
+            File.Delete(marker);
             File.Move(tmp, destPath, overwrite: true);
             onLog?.Invoke($"[Download] Saved {destPath}");
             return new OperationResult(true, $"Downloaded {label}.");
         }
         catch (Exception ex)
         {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* Ignore */ }
             onLog?.Invoke($"[Download] Error: {ex.Message}");
             return new OperationResult(false, $"Download failed ({label}): {ex.Message}");
         }

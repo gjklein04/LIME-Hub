@@ -159,6 +159,8 @@ public sealed partial class MainForm : Form
     public MainForm(int initialMainTab = 0, int initialSubTab = 0)
     {
         _prefs = UserPrefsService.Load();
+        AppleTheme.TextScale = _prefs.TextScale / 100f;
+        _settingsShowAdvanced = _prefs.ShowExtraSettings;
         _prefs.PreferredDshProfile = "desktop";
         LocalizationService.Initialize(_prefs.PreferredLanguage);
 
@@ -198,6 +200,9 @@ public sealed partial class MainForm : Form
             Size = new Size(SidebarWidth, DefaultFormHeight - BottomBarHeight),
             AppVersionText = $"v{AppUpdateService.CurrentVersion}",
         };
+        _studioSidebar.AdvancedExpanded = _prefs.AdvancedNav;
+        _studioSidebar.ExpansionChanged += (_, _) => { _prefs.AdvancedNav = _studioSidebar.AdvancedExpanded; UserPrefsService.Save(_prefs); };
+        _studioSidebar.ExtensionsClicked += (_, _) => OpenExtensions();
         _studioSidebar.SetSelectedSilent(clampedMain);
         _studioSidebar.SelectedIndexChanged += (_, _) =>
         {
@@ -297,11 +302,13 @@ public sealed partial class MainForm : Form
             Location = new Point(0, 0),
             Size = new Size(10, 10),
             Visible = false,
-            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata & Models", "◉ Hardware", "", "⚙ Settings", "Chat"],
+            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata & Models", "◉ Hardware", "Create", "⚙ Settings", "Chat"],
             SelectedIndex = clampedMain,
         };
         _mainTabs.SelectedIndexChanged += async (_, _) =>
         {
+            if (!_goingBack && _lastBuiltTabIndex >= 0 && _lastBuiltTabIndex != _mainTabs.SelectedIndex)
+                _navigation.Push(_lastBuiltTabIndex);
             _studioSidebar.SetSelectedSilent(_mainTabs.SelectedIndex);
             RebuildActiveMainTab();
             UpdateBottomBar();
@@ -318,6 +325,17 @@ public sealed partial class MainForm : Form
         // System Tray Icon (activated when Minimize to Tray is enabled)
         var trayMenu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
         trayMenu.Items.Add("Open LIME Harness", null, (_, _) => RestoreFromTray());
+        var switcher = new ToolStripMenuItem("Switch model");
+        switcher.DropDownOpening += (_, _) =>
+        {
+            switcher.DropDownItems.Clear();
+            foreach (var entry in _strataNativeState?.Catalog.Where(m => m.IsReady || m.IsLoaded) ?? [])
+                switcher.DropDownItems.Add(entry.Label, null, async (_, _) => await LoadStrataModelAndSyncChatAsync(entry.ModelId, entry.Label));
+            if (switcher.DropDownItems.Count == 0) switcher.DropDownItems.Add("Open Models", null, (_, _) => { RestoreFromTray(); OpenModelSection(4); });
+        };
+        switcher.DropDownItems.Add("Models");
+        trayMenu.Items.Add(switcher);
+        trayMenu.Items.Add("Unload active model", null, async (_, _) => await UnloadActiveStrataModelFromChatAsync());
         trayMenu.Items.Add("Launch Local AI Stack (Strata + Chat + ComfyUI)", null, async (_, _) => await LaunchLocalAiStackAsync());
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Restart Strata Engine", null, async (_, _) => await ExecuteRestartOnlyAsync());
@@ -459,6 +477,8 @@ public sealed partial class MainForm : Form
         _liveTimer = new System.Windows.Forms.Timer { Interval = 2200 };
         _liveTimer.Tick += async (_, _) =>
         {
+            await MonitorRuntimeAsync();
+            if (IsDisposed) return;
             PollLiveEnvironment();
             await PollLiveTelemetryAsync();
         };
@@ -669,6 +689,14 @@ public sealed partial class MainForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Alt | Keys.Left) && _navigation.TryPop(out int previous))
+        {
+            _goingBack = true;
+            try { _mainTabs.SelectedIndex = previous; } finally { _goingBack = false; }
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.Oemcomma)) { _mainTabs.SelectedIndex = 7; return true; }
+        if (keyData == (Keys.Control | Keys.M)) { OpenModelSection(4); return true; }
         if (keyData == (Keys.Control | Keys.K))
         {
             OpenCommandPalette();
@@ -699,7 +727,7 @@ public sealed partial class MainForm : Form
         base.OnKeyDown(e);
     }
 
-    private void RestoreFromTray()
+    internal void RestoreFromTray()
     {
         Show();
         if (WindowState == FormWindowState.Minimized)
@@ -764,6 +792,7 @@ public sealed partial class MainForm : Form
             new("Restart Headless ComfyUI", "Cleanly restart background headless ComfyUI on 127.0.0.1:8000", "Action", VectorIconKind.Refresh, async () => await RestartHeadlessComfyUiWithUiAsync()),
         };
 
+        AddStudioCommands(entries);
         foreach (var model in _strataSnap.Models.Where(m => !m.IsVirtualCatalogProfile))
             entries.Add(new($"Edit {EditingLabel(model)}", model.FileName, "Model", VectorIconKind.Sliders,
                 () => OpenModelSettingsForConfig(model)));
@@ -902,6 +931,10 @@ public sealed partial class MainForm : Form
     private void SyncSidebarState()
     {
         if (_studioSidebar is null || _studioSidebar.IsDisposed) return;
+        var active = _strataNativeState?.ActiveReadyInstance;
+        _studioSidebar.ActiveModel = active?.Label ?? "";
+        _studioSidebar.Usage = _liveTelemetry.HasGpuMetrics
+            ? $"{_liveTelemetry.VramUsedGb:0.#} / {_liveTelemetry.VramTotalGb:0.#} GB VRAM" : "Strata ready";
         _studioSidebar.StrataOnline = _liveTelemetry.StrataApiOnline || _appsSnap.StrataRunning || _strataHost.IsOwnedByLimeHub;
         _studioSidebar.DshRunning = _dshHost.IsRunning || _dshSnap.IsDshRunning;
         _studioSidebar.HasGpuTelemetry = _liveTelemetry.HasGpuMetrics;
@@ -1275,19 +1308,13 @@ public sealed partial class MainForm : Form
                 }
                 else
                 {
-                    if (_pendingStrataHwProfile is not null)
-                    {
-                        var hwRes = _strataService.ApplyHardwareOptimalSettings(model, _pendingStrataHwProfile, _strataSnap);
-                        AppendLog($"[Strata Optimizer] {hwRes.Message}");
-                        if (!hwRes.Success) errors.Add(hwRes.Message);
-                    }
-
-                    // Always apply exact final _workingState flags so any manual tweaks after clicking a preset are preserved!
                     var twRes = _strataService.ApplyTweakState(model, _workingState, _strataSnap, resetOverrides: _pendingStrataPresetName == "Stock",
-                        directAnswers: _pendingStrataPresetName == "Direct answers");
+                        directAnswers: _pendingStrataPresetName == "Direct answers", hardware: _pendingStrataHwProfile);
                     AppendLog($"[Strata Tweaks] {twRes.Message}");
                     if (twRes.Success)
                     {
+                        _prefs.AppliedProfiles[model.FilePath] = _pendingStrataPresetName ?? "Custom";
+                        UserPrefsService.Save(_prefs);
                         CloseEngineEditor();
                         results.Add($"Saved {model.FileName}");
                     }
@@ -1996,6 +2023,7 @@ public sealed partial class MainForm : Form
                 case 3: BuildMcpTab(); break;
                 case 4: BuildStrataTweakerTab(); break;
                 case 5: BuildHardwareAndLogsTab(); break;
+                case 6: BuildCreateTab(); break;
                 default: BuildSettingsTab(); break;
             }
         }
@@ -2182,6 +2210,17 @@ public sealed partial class MainForm : Form
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomPrimary.Enabled = !_isBusy;
         }
+        else if (tab == 6)
+        {
+            _btnBottomLeft1.Visible = _btnBottomLeft2.Visible = true;
+            _btnBottomLeft1.Text = "Output folder";
+            _btnBottomLeft2.Text = "Refresh gallery";
+            _btnBottomLeft1.Variant = AppleButtonVariant.Subtle;
+            _btnBottomLeft2.Variant = AppleButtonVariant.Secondary;
+            _btnBottomPrimary.Text = "Open ComfyUI";
+            _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
+            _btnBottomLeft1.Enabled = _btnBottomLeft2.Enabled = _btnBottomPrimary.Enabled = !_isBusy;
+        }
         else if (tab == 8) // Embedded Chat (DeepSeek Harness + Auto Strata Model)
         {
             _btnBottomLeft1.Visible = true;
@@ -2244,6 +2283,7 @@ public sealed partial class MainForm : Form
             case 5:
                 RefreshAllState(showToast: true, allowAutoSelect: false);
                 break;
+            case 6: OpenFolderSafe(OutputFolder); break;
             case 7:
                 OpenFolderSafe(Path.GetDirectoryName(UserPrefsService.PrefsFilePath));
                 break;
@@ -2285,6 +2325,7 @@ public sealed partial class MainForm : Form
             case 5:
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: true);
                 break;
+            case 6: RebuildActiveMainTab(); break;
             case 7:
                 await RefreshOnlineReleasesAsync(silent: true);
                 await CheckForLimeUpdateAsync(silent: false, autoApplyIfFound: true);
@@ -2333,6 +2374,7 @@ public sealed partial class MainForm : Form
             case 5:
                 await RunHardwareAutoOptimizeStrataAsync(use8GbTurbo: false);
                 break;
+            case 6: OpenStudioChat("comfy"); break;
             case 7:
                 await LaunchLocalAiStackAsync();
                 break;
@@ -2358,6 +2400,7 @@ public sealed partial class MainForm : Form
 
         switch (_mainTabs.SelectedIndex)
         {
+            case 6: _statusBanner.ShowMessage("Local ComfyUI workflows and outputs", AppleBadgeTone.Neutral); break;
             case 8:
                 ShowChatDefaultBanner();
                 break;
@@ -2645,6 +2688,7 @@ public sealed partial class MainForm : Form
         if (disposing)
         {
             LocalizationService.LanguageChanged -= OnLanguageChanged;
+            SetAwake(false);
             _liveTimer.Dispose();
             _layoutTimer.Dispose();
             _comfyHost.Dispose();

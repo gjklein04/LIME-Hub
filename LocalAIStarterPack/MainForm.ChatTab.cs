@@ -99,11 +99,13 @@ public sealed partial class MainForm
             {
                 // User explicitly switched to Unsloth or another provider inside the embedded chat UI.
                 _chatManualProviderOverride = true;
+                SendMedia(new { type = "lime-route", local = false });
             }
             else
             {
                 // User returned to Strata inside the embedded chat UI.
                 _chatManualProviderOverride = false;
+                SendMedia(new { type = "lime-route", local = true });
             }
         }
         _lastObservedChatRoute = current;
@@ -155,6 +157,7 @@ public sealed partial class MainForm
         if (result.Success)
         {
             _lastObservedChatRoute = ("strata", "lime-active-model");
+            SendMedia(new { type = "lime-route", local = true });
             AppendLog($"[Chat] Auto-selected running Strata model ({runningLabel ?? runningModelId}) as default.");
         }
         else
@@ -1101,6 +1104,7 @@ public sealed partial class MainForm
                     BeginInvoke(OpenCommandPalette);
                 };
                 _chatWebView.CoreWebView2.WebMessageReceived += ChatWebView_WebMessageReceived;
+                _chatWebView.CoreWebView2.NavigationStarting += (_,_) => { _libraryLoaded = false; _lastHeartbeat = default; };
                 _chatWebView.CoreWebView2.NavigationCompleted += ChatWebView_NavigationCompleted;
                 _chatWebView.CoreWebView2.NewWindowRequested += (_, args) =>
                 {
@@ -1116,6 +1120,7 @@ public sealed partial class MainForm
                         catch { /* Ignore */ }
                     }
                 };
+                _chatWebView.ZoomFactor = _prefs.ChatScale / 100d;
                 _chatWebViewInitialized = true;
             }
 
@@ -1166,6 +1171,66 @@ public sealed partial class MainForm
 
             string? msgType = typeProp.GetString();
             if (msgType == "lime-quick-commands") { BeginInvoke(OpenCommandPalette); return; }
+            if (msgType == "lime-studio-ready") { _ = LibraryAsync(); return; }
+            if (msgType == "lime-project-models")
+            {
+                SendMedia(new { type = "lime-project-models", models = (_strataNativeState?.Catalog ?? [])
+                    .Where(m => m.IsReady && m.IsInstalled).Select(m => new { id = m.ModelId, label = m.Label }) });
+                return;
+            }
+            if (msgType == "lime-project-load")
+            {
+                string? id = doc.RootElement.GetProperty("id").GetString();
+                var model = _strataNativeState?.Catalog.FirstOrDefault(m => m.ModelId == id && m.IsReady && m.IsInstalled);
+                if (model != null) BeginInvoke(async () =>
+                {
+                    if (_isBusy || _chatGenerating || _mediaActive || CountTotalPendingChanges() > 0)
+                    {
+                        SendMedia(new { type = "lime-notice", message = "Finish the current task and save pending edits before switching." });
+                        return;
+                    }
+                    if (MessageBox.Show(this, $"Load {model.Label} in Strata and switch Chat? This can unload other models.",
+                        "Project model",MessageBoxButtons.OKCancel) == DialogResult.OK)
+                        await LoadStrataModelAndSyncChatAsync(model.ModelId, model.Label);
+                });
+                return;
+            }
+            if (msgType == "lime-project-files")
+            {
+                BeginInvoke(() =>
+                {
+                    using var pick = new OpenFileDialog { Title = "Add local paths to project notes", Multiselect = true };
+                    if (pick.ShowDialog(this) == DialogResult.OK)
+                        SendMedia(new { type = "lime-project-files", files = pick.FileNames.Take(20) });
+                });
+                return;
+            }
+            if (msgType == "lime-library-save" && doc.RootElement.TryGetProperty("library", out var library)
+                && library.ValueKind == JsonValueKind.Object)
+            {
+                _ = LibraryAsync(library.GetRawText());
+                return;
+            }
+            if (msgType == "lime-export")
+            {
+                var text = doc.RootElement.GetProperty("text").GetString() ?? "";
+                bool markdown = doc.RootElement.GetProperty("markdown").GetBoolean();
+                BeginInvoke(() => ExportStudioText(text, markdown));
+                return;
+            }
+            if (msgType == "lime-dictate")
+            {
+                var session = doc.RootElement.GetProperty("session").GetString() ?? "";
+                BeginInvoke(() => _ = DictateAsync(session));
+                return;
+            }
+            if (msgType == "lime-activity")
+            {
+                _lastHeartbeat = DateTime.UtcNow;
+                _chatGenerating = doc.RootElement.GetProperty("busy").GetBoolean();
+                if (_chatGenerating) _lastChatActivity = _lastHeartbeat;
+                return;
+            }
             if (msgType == "lime-folder") { BeginInvoke(PickChatFolder); return; }
             if (msgType == "lime-media-setup" && doc.RootElement.TryGetProperty("mode", out var workflow))
             {
@@ -1915,6 +1980,7 @@ public sealed partial class MainForm
             if (res.Success)
             {
                 _chatManualProviderOverride = !string.Equals(provider, "strata", StringComparison.OrdinalIgnoreCase);
+                SendMedia(new { type = "lime-route", local = !_chatManualProviderOverride });
                 _lastObservedChatRoute = (provider, modelId);
             }
             AppendLog($"[Chat] {res.Message}");
@@ -1935,6 +2001,7 @@ public sealed partial class MainForm
     {
         if (_isBusy) return;
         _chatManualProviderOverride = false;
+        SendMedia(new { type = "lime-route", local = true });
 
         var (runningModelId, runningLabel, _, _) = ResolveRunningStrataModelInfo();
         if (!string.IsNullOrWhiteSpace(runningModelId))
@@ -2035,6 +2102,7 @@ public sealed partial class MainForm
 
             if (res.Success)
             {
+                SendMedia(new { type = "lime-route", local = true });
                 res = _dshHost.SwitchActiveProviderModel(_prefs.PreferredDshProfile, "strata", "lime-active-model");
                 if (res.Success)
                     _lastObservedChatRoute = ("strata", "lime-active-model");
@@ -2064,8 +2132,9 @@ public sealed partial class MainForm
         try
         {
             var state = await _strataHost.GetNativeStateAsync(refresh: false);
-            foreach (var inst in state.Instances)
-                await _strataHost.UnloadInstanceAsync(inst.Id);
+            if (state.ActiveOrLoadingInstance is not { } inst) return;
+            var unloaded = await _strataHost.UnloadInstanceAsync(inst.Id);
+            if (!unloaded.Success) { _statusBanner.ShowMessage(unloaded.Message, AppleBadgeTone.Red); return; }
 
             _strataNativeState = await _strataHost.GetNativeStateAsync(refresh: true);
             SyncChatDefaultToRunningStrata();

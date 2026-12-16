@@ -122,10 +122,11 @@ public sealed class AppUpdateService
                                        name.StartsWith("LIME-Hub", StringComparison.OrdinalIgnoreCase) ||
                                        name.Contains("LIME", StringComparison.OrdinalIgnoreCase);
                     if ((!isExe && !isZip) || !isLimeAsset) continue;
-                    bool isInstaller = isExe && name.Contains("Setup", StringComparison.OrdinalIgnoreCase);
+                    bool isInstaller = isExe && name.EndsWith("-Setup.exe", StringComparison.OrdinalIgnoreCase);
+                    if (name.Contains("Preview", StringComparison.OrdinalIgnoreCase)) continue;
 
                     int rank = AssetRank(name, isExe, isInstaller);
-                    if (rank >= bestRank) continue;
+                    if (rank == int.MaxValue || rank >= bestRank || ParseSha256(a["digest"]).Length != 64) continue;
                     bestRank = rank;
                     best = new LimeUpdateInfo
                     {
@@ -138,13 +139,13 @@ public sealed class AppUpdateService
                         IsInstaller = isInstaller,
                         Sha256 = ParseSha256(a["digest"]),
                     };
-                    if (rank == 0) break;
+                    if (rank < 0) break;
                 }
             }
 
             if (best is null)
             {
-                string msg = $"[Update] LIME Harness v{version} exists, but it has no downloadable .exe or .zip asset.";
+                string msg = $"[Update] LIME Harness v{version} exists, but it has no supported asset with a SHA-256 digest.";
                 onLog?.Invoke(msg);
                 return new LimeUpdateCheckResult(null, msg);
             }
@@ -162,12 +163,12 @@ public sealed class AppUpdateService
 
     /// <summary>
     /// Picks the safest file to install. Accepts both LIME-Harness-* and legacy LIME-Hub-* assets.
-    /// Prefers standalone exe/zip assets, then Unified zip, and falls back to Setup.exe web installer
-    /// when no single .zip or standalone app .exe exists (e.g. split .zip.001/.zip.002 Unified releases).
+    /// Use versioned Setup installations so runtimes and adapters update together.
+    /// Never apply a Unified archive with the legacy executable-only updater.
     /// </summary>
     private static int AssetRank(string name, bool isExe, bool isInstaller)
     {
-        if (isInstaller) return 6;
+        if (isInstaller) return -1;
         bool portable = name.Contains("Portable", StringComparison.OrdinalIgnoreCase);
         bool lite = name.Contains("Lite", StringComparison.OrdinalIgnoreCase);
         bool unified = name.Contains("Unified", StringComparison.OrdinalIgnoreCase);
@@ -175,7 +176,7 @@ public sealed class AppUpdateService
         if (!isExe && portable) return 1;
         if (isExe && !lite) return 2;
         if (isExe) return 3;
-        return unified ? 5 : 4;
+        return unified ? int.MaxValue : 4;
     }
 
     private static string ParseSha256(JsonNode? node)
@@ -202,6 +203,8 @@ public sealed class AppUpdateService
         if (!IsTrustedAssetUrl(info.DownloadUrl))
             return new OperationResult(false, "Update blocked: the download is not hosted on the official LIME Harness GitHub release.");
 
+        if (info.Sha256?.Length != 64)
+            return new OperationResult(false, "Update blocked. GitHub did not supply a SHA-256 digest.");
         bool isInstaller = info.IsInstaller ||
                            (!info.IsZip && info.AssetName.Contains("Setup", StringComparison.OrdinalIgnoreCase));
 
@@ -253,6 +256,8 @@ public sealed class AppUpdateService
 
             if (isInstaller)
             {
+                var prefs = UserPrefsService.PrefsFilePath;
+                if (File.Exists(prefs)) File.Copy(prefs, prefs + ".before-update", true);
                 onProgress?.Invoke(96f, $"Launching LIME Harness v{info.Version} installer…");
                 Process.Start(new ProcessStartInfo(downloadPath)
                 {

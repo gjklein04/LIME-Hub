@@ -17,16 +17,14 @@ public sealed class StudioSidebarControl : Control
     private readonly (int TabIndex, string Key, string Fallback, VectorIconKind Icon)[] _primaryItems =
     [
         (8, "nav.chat",     "Chat",     VectorIconKind.MessageSquare),
-        (0, "nav.setup",    "Setup",    VectorIconKind.Sparkles),
         (4, "nav.strata",   "Models",   VectorIconKind.Zap),
+        (6, "nav.create",   "Create",   VectorIconKind.Sparkles),
         (7, "nav.settings", "Settings", VectorIconKind.Sliders),
     ];
 
     private readonly (int TabIndex, string Key, string Fallback, VectorIconKind Icon)[] _advancedItems =
     [
-        (1, "nav.plugins",  "Plugins & Hub", VectorIconKind.Blocks),
-        (2, "nav.skills",   "Skills Hub",    VectorIconKind.Layers),
-        (3, "nav.mcp",      "MCP Servers",   VectorIconKind.Server),
+        (1, "nav.extensions", "Extensions   ›", VectorIconKind.Blocks),
         (5, "nav.hardware", "Hardware",      VectorIconKind.Cpu),
     ];
 
@@ -38,13 +36,19 @@ public sealed class StudioSidebarControl : Control
     private RectangleF _brandDragRect;
     private readonly RectangleF[] _primaryRects = new RectangleF[4];
     private RectangleF _advToggleRect;
-    private readonly RectangleF[] _advRects = new RectangleF[4];
+    private readonly RectangleF[] _advRects = new RectangleF[2];
     private RectangleF _cmdCardRect;
     private RectangleF _githubCardRect;
     private RectangleF _versionCardRect;
     private bool _showUtilityCards;
     private bool _showVersionCard;
 
+    public event EventHandler? ExtensionsClicked;
+    public event EventHandler? ExpansionChanged;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string ActiveModel { get; set; } = "";
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Usage { get; set; } = "";
     public event EventHandler? SelectedIndexChanged;
     public event EventHandler? CommandPaletteClicked;
     public event EventHandler? GitHubClicked;
@@ -242,12 +246,14 @@ public sealed class StudioSidebarControl : Control
             else if (z == 50)
             {
                 _advancedExpanded = !_advancedExpanded;
+                ExpansionChanged?.Invoke(this, EventArgs.Empty);
                 _hoverZone = HitZone(e.Location);
                 Invalidate();
             }
             else if (z >= 10 && z < 10 + _advancedItems.Length)
             {
-                SelectedIndex = _advancedItems[z - 10].TabIndex;
+                if (z == 10) ExtensionsClicked?.Invoke(this, EventArgs.Empty);
+                else SelectedIndex = _advancedItems[z - 10].TabIndex;
             }
             else if (z == 100)
             {
@@ -363,6 +369,16 @@ public sealed class StudioSidebarControl : Control
             }
         }
 
+        float navEnd = _advancedExpanded ? _advRects[^1].Bottom : _advToggleRect.Bottom;
+        if (_showUtilityCards && _cmdCardRect.Y - navEnd >= 68 && ActiveModel.Length != 0)
+        {
+            int y = (int)_cmdCardRect.Top - 57;
+            DrawDot(g, 23, y + 10, p.Green);
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            TextRenderer.DrawText(g, ActiveModel, fAdvBold, new Rectangle(34, y, Width - 50, 20), p.TextPrimary, flags);
+            TextRenderer.DrawText(g, Usage, fToggle, new Rectangle(34, y + 21, Width - 45, 18), p.TextSecondary, flags);
+        }
+
         // === BOTTOM UTILITY CARDS (only render if enough height below nav items) ===
         if (_showUtilityCards)
         {
@@ -453,7 +469,7 @@ public sealed class StudioSidebarControl : Control
         Font fTiny)
     {
         int tabIdx = item.TabIndex;
-        bool active = tabIdx == _selectedIndex;
+        bool active = tabIdx == _selectedIndex || (tabIdx == 1 && _selectedIndex is 2 or 3);
         float radius = isIndented ? 8f : 9f;
 
         if (active)

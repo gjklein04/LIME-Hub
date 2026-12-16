@@ -1,4 +1,4 @@
-LIME Harness 4.3.1 | Windows x64
+LIME Harness 4.4.0 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -11,22 +11,23 @@ LIME Harness 4.3.1 | Windows x64
    Select Edit running model for the current configuration. Advanced settings
    contains memory, CPU and drafting controls. For Qwen4-35B-A3B, the optional
    Loop adapter is included. Open Loop & ESP, turn on Loop (2 steps) and apply.
-   For repeated thinking use Loop recovery instead.
+   For repeated thinking open Models > Loop recovery. Chat tools also watches
+   visible thinking for repetition. Projects keeps notes, pins and text drafts
+   on this PC. Disable draft saving in Chat tools to clear those copies.
    Open Chat. Models lets you change the active provider. Unsloth
-   options appear only when configured locally. Swarm runs sequentially
-   (one role at a time with Coordinator + specialist passes) on your current
-   local model with zero parallel GPU contention.
+   options appear only when configured locally. Swarm asks the current model
+   to take one role at a time. Review its progress before retrying work.
 
-3. Optional media tools need ComfyUI. In Chat, open ComfyUI, choose a
+3. Open Create for media tools. In Chat, open the ComfyUI menu, choose a
    workflow and click Check & install. Complete ComfyUI Desktop's first
    launch, including Python and GPU setup. Return and click Check & install
    again for that workflow's models. Repeat for other presets as needed.
-   Use Setup for the optional ComfyUI bridge and 3D tools.
+   Use Settings > Setup for the optional ComfyUI bridge and 3D tools.
 
 4. Try Rotate on a small image or create a slideshow from two images.
    These use ComfyUI without extra AI weights. Edit needs FLUX Schnell.
-   AI video needs Wan and substantial GPU memory. Unload the chat model
-   before large renders if memory is limited. See chat-studio.md for details.
+   AI video needs Wan and substantial GPU memory. Adjust GPU sharing under
+   Settings > Performance & recovery. See chat-studio.md for details.
 
 Internet is required for first-time downloads. Your chat models, profiles,
 history, custom nodes, provider accounts and generated media are not bundled.

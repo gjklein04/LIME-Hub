@@ -2004,7 +2004,8 @@ public sealed class StrataService
         ModelTweakState desired,
         StrataEnvironmentSnapshot snap,
         bool resetOverrides = false,
-        bool directAnswers = false)
+        bool directAnswers = false,
+        HardwareProfile? hardware = null)
     {
         if (model.IsVirtualCatalogProfile)
             return new OperationResult(true, $"Saved catalog preset for {model.DisplayName}.");
@@ -2316,6 +2317,8 @@ public sealed class StrataService
                 }
             }
 
+            // Write flags and hardware tuning in one transaction, preserving the pre-edit backup.
+            if (hardware != null) ApplyHardwareFlags(root, model, desired, hardware);
             var newJson = root.ToJsonString(WriteOptions) + Environment.NewLine;
             _ = JsonNode.Parse(newJson) ?? throw new InvalidOperationException("Validation failed on generated JSON.");
 
@@ -2372,98 +2375,76 @@ public sealed class StrataService
         if (model.IsVirtualCatalogProfile)
             return new OperationResult(true, $"Computed optimal catalog preset for {model.DisplayName}.");
 
-        // Step 1: Apply all hardware-matched speed + agent reliability tweaks (creates .bak backup)
-        var tweakRes = ApplyTweakState(model, optimalState, snap);
-        if (!tweakRes.Success)
-            return tweakRes;
+        return ApplyTweakState(model, optimalState, snap, hardware: hw);
+    }
 
-        // Step 2: Tune hardware-dependent engine args (--vram-reserve-mib, --pool-workers, --kv-resident, --kv int8, ui_resource_profile)
-        try
+    private static void ApplyHardwareFlags(JsonObject root, StrataModelConfig model, ModelTweakState optimalState, HardwareProfile hw)
+    {
+        var args = ReadStringList(root["args"]);
+        var userArgs = ReadStringList(root["user_args"]);
+        bool hasArgsWritten = root.ContainsKey("args_written");
+
+        void UpsertFlag(string flag, string value, bool alsoInUserArgs)
         {
-            var text = File.ReadAllText(model.FilePath, Encoding.UTF8);
-            var root = JsonNode.Parse(text)?.AsObject();
-            if (root is null) return tweakRes;
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { flag };
+            args = StripFlags(args, set);
+            args.Add(flag);
+            args.Add(value);
 
-            var args = ReadStringList(root["args"]);
-            var userArgs = ReadStringList(root["user_args"]);
-            bool hasArgsWritten = root.ContainsKey("args_written");
-
-            void UpsertFlag(string flag, string value, bool alsoInUserArgs)
+            if (alsoInUserArgs)
             {
-                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { flag };
-                args = StripFlags(args, set);
-                args.Add(flag);
-                args.Add(value);
-
-                if (alsoInUserArgs)
-                {
-                    userArgs = StripFlags(userArgs, set);
-                    userArgs.Add(flag);
-                    userArgs.Add(value);
-                }
+                userArgs = StripFlags(userArgs, set);
+                userArgs.Add(flag);
+                userArgs.Add(value);
             }
-
-            // Apply VRAM reserve, worker threads, int8 KV, and KV resident window to BOTH args and user_args
-            // so stale small-card flags (e.g. --kv-resident 8192) never silently override Auto-Optimize on launch!
-            bool runsMainOrQ4 = model.RunsOnMainStrataExe || model.Family == StrataModelFamily.Qwen4Strata || optimalState.GetFlag("speed_qwen4_on_main");
-            if (runsMainOrQ4)
-            {
-                UpsertFlag("--vram-reserve-mib", hw.RecommendedVramReserveMib.ToString(), alsoInUserArgs: true);
-                root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
-                root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
-
-                UpsertFlag("--pool-workers", hw.RecommendedPoolWorkers.ToString(), alsoInUserArgs: true);
-                UpsertFlag("--kv", "int8", alsoInUserArgs: true);
-                UpsertFlag("--kv-resident", hw.RecommendedKvResident.ToString(), alsoInUserArgs: true);
-
-                // Clean any stale --max-context from user_args and apply hardware-appropriate context ceiling
-                userArgs = StripFlags(userArgs, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--max-context" });
-                if (HasAnyFlag(args, "--max-context") || hw.IsLowVramProfile)
-                {
-                    var existingCtxStr = GetFlagValue(args, "--max-context");
-                    int targetCtx = hw.RecommendedMaxContext;
-                    if (!hw.IsLowVramProfile && int.TryParse(existingCtxStr, out int curCtx) && curCtx > 0 && curCtx < targetCtx)
-                        targetCtx = curCtx;
-                    UpsertFlag("--max-context", targetCtx.ToString(), alsoInUserArgs: false);
-                }
-            }
-            else if (model.Family == StrataModelFamily.Inkling2Mini)
-            {
-                root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
-                root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
-                if (HasAnyFlag(args, "--vram-experts-gb"))
-                {
-                    double expertsGb = Math.Round(Math.Clamp(hw.PrimaryGpu.VramGb - 2.6, 3.5, 20.0), 2);
-                    UpsertFlag("--vram-experts-gb", expertsGb.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), alsoInUserArgs: false);
-                }
-            }
-
-            // Tune vision sidecar threads & GPU offload based on VRAM headroom
-            if (root["vision"] is JsonObject visionObj)
-            {
-                visionObj["threads"] = hw.RecommendedPoolWorkers;
-                visionObj["gpu"] = hw.PrimaryGpu.VramGb >= 20.0 && !hw.IsLowVramProfile;
-            }
-
-            root["ui_resource_profile"] = hw.RecommendedResourceProfile;
-            root["args"] = ToJsonArray(args);
-            if (userArgs.Count > 0) root["user_args"] = ToJsonArray(userArgs);
-            if (hasArgsWritten) root["args_written"] = ToJsonArray(args);
-
-            var newJson = root.ToJsonString(WriteOptions) + Environment.NewLine;
-            _ = JsonNode.Parse(newJson) ?? throw new InvalidOperationException("Validation failed on optimized JSON.");
-
-            var tmpPath = model.FilePath + ".hwopt-tmp";
-            File.WriteAllText(tmpPath, newJson, new UTF8Encoding(false));
-            File.Move(tmpPath, model.FilePath, overwrite: true);
-
-            int activeCount = CountActiveSupportedFeatures(model, optimalState);
-            return new OperationResult(true, $"Auto-optimized {model.DisplayName} ({activeCount} tweaks, {hw.RecommendedPoolWorkers} workers, {hw.RecommendedKvResident:N0} KV, {hw.RecommendedVramReserveMib} MiB reserve).");
         }
-        catch (Exception ex)
+
+        // Apply VRAM reserve, worker threads, int8 KV, and KV resident window to BOTH args and user_args
+        // so stale small-card flags (e.g. --kv-resident 8192) never silently override Auto-Optimize on launch!
+        bool runsMainOrQ4 = model.RunsOnMainStrataExe || model.Family == StrataModelFamily.Qwen4Strata || optimalState.GetFlag("speed_qwen4_on_main");
+        if (runsMainOrQ4)
         {
-            return new OperationResult(false, $"Applied tweaks, but hardware tuning hit an error: {ex.Message}");
+            UpsertFlag("--vram-reserve-mib", hw.RecommendedVramReserveMib.ToString(), alsoInUserArgs: true);
+            root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
+            root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
+
+            UpsertFlag("--pool-workers", hw.RecommendedPoolWorkers.ToString(), alsoInUserArgs: true);
+            UpsertFlag("--kv", "int8", alsoInUserArgs: true);
+            UpsertFlag("--kv-resident", hw.RecommendedKvResident.ToString(), alsoInUserArgs: true);
+
+            // Clean any stale --max-context from user_args and apply hardware-appropriate context ceiling
+            userArgs = StripFlags(userArgs, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--max-context" });
+            if (HasAnyFlag(args, "--max-context") || hw.IsLowVramProfile)
+            {
+                var existingCtxStr = GetFlagValue(args, "--max-context");
+                int targetCtx = hw.RecommendedMaxContext;
+                if (!hw.IsLowVramProfile && int.TryParse(existingCtxStr, out int curCtx) && curCtx > 0 && curCtx < targetCtx)
+                    targetCtx = curCtx;
+                UpsertFlag("--max-context", targetCtx.ToString(), alsoInUserArgs: false);
+            }
         }
+        else if (model.Family == StrataModelFamily.Inkling2Mini)
+        {
+            root["vram_reserve_mib"] = hw.RecommendedVramReserveMib;
+            root["ui_reserve_applied"] = hw.RecommendedVramReserveMib;
+            if (HasAnyFlag(args, "--vram-experts-gb"))
+            {
+                double expertsGb = Math.Round(Math.Clamp(hw.PrimaryGpu.VramGb - 2.6, 3.5, 20.0), 2);
+                UpsertFlag("--vram-experts-gb", expertsGb.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), alsoInUserArgs: false);
+            }
+        }
+
+        // Tune vision sidecar threads & GPU offload based on VRAM headroom
+        if (root["vision"] is JsonObject visionObj)
+        {
+            visionObj["threads"] = hw.RecommendedPoolWorkers;
+            visionObj["gpu"] = hw.PrimaryGpu.VramGb >= 20.0 && !hw.IsLowVramProfile;
+        }
+
+        root["ui_resource_profile"] = hw.RecommendedResourceProfile;
+        root["args"] = ToJsonArray(args);
+        if (userArgs.Count > 0) root["user_args"] = ToJsonArray(userArgs);
+        if (hasArgsWritten) root["args_written"] = ToJsonArray(args);
     }
 
     public StrataModelEngineSettings ReadModelEngineSettings(StrataModelConfig model)

@@ -8,6 +8,13 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\LimeHarness.Show");
+        using var instance = new Mutex(true, @"Local\LimeHarness.Desktop", out bool first);
+        if (!first)
+        {
+            show.Set();
+            return;
+        }
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
@@ -82,6 +89,7 @@ internal static class Program
                 case "hardware" or "logs" or "5":
                     mainTabIndex = 5;
                     break;
+                case "create" or "6": mainTabIndex = 6; break;
                 case "settings" or "lang" or "language" or "7":
                     mainTabIndex = 7;
                     break;
@@ -97,6 +105,10 @@ internal static class Program
             mainTabIndex = 8;
         }
 
-        Application.Run(new MainForm(mainTabIndex, subTabIndex));
+        using var main = new MainForm(mainTabIndex, subTabIndex);
+        using var wake = new System.Windows.Forms.Timer { Interval = 400 };
+        wake.Tick += (_, _) => { if (show.WaitOne(0)) main.RestoreFromTray(); };
+        wake.Start();
+        Application.Run(main);
     }
 }

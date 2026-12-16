@@ -20,6 +20,9 @@ public sealed partial class MainForm
             && c.LoadedInstanceId == active.Id)?.ModelId ?? active.Model;
         if (string.IsNullOrWhiteSpace(id) || _prefs.LastReadyStrataModelId == id) return;
         _prefs.LastReadyStrataModelId = id;
+        _prefs.RecentModels.RemoveAll(x => x == id);
+        _prefs.RecentModels.Insert(0,id);
+        _prefs.RecentModels = _prefs.RecentModels.Take(8).ToList();
         UserPrefsService.Save(_prefs);
     }
 
@@ -148,6 +151,8 @@ public sealed partial class MainForm
             .Where(c => c.IsLoaded || c.IsReady)
             .OrderByDescending(c => c.IsLoaded && c.LoadedInstanceId == state?.ActiveOrLoadingInstance?.Id)
             .ThenByDescending(c => c.IsLoaded)
+            .ThenByDescending(c => _prefs.FavoriteModels.Contains(c.ModelId))
+            .ThenBy(c => _prefs.RecentModels.IndexOf(c.ModelId) is int index && index >= 0 ? index : int.MaxValue)
             .ThenBy(c => c.FamilyName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -359,10 +364,12 @@ public sealed partial class MainForm
 
         // ==================== 2. INSTALLED MODELS ====================
         int installedCount = online ? installedEntries.Count : installedRealModels.Count;
-        var installedHdr = CreateSectionLabel($"INSTALLED MODELS ({installedCount})", w);
+        var compare = StudioButton(scroll,"Compare models",w-148,y-5,148,ShowComparison);
+        compare.Height = 30;
+        var installedHdr = CreateSectionLabel($"INSTALLED MODELS ({installedCount})", w-164);
         installedHdr.Location = new Point(4, y);
         scroll.Controls.Add(installedHdr);
-        y += 28;
+        y += 36;
 
         if (online)
         {
@@ -980,7 +987,31 @@ public sealed partial class MainForm
             };
             statusBadge.Location = new Point(btnRight - statusBadge.Width, 24);
             rowPanel.Controls.Add(statusBadge);
-            int textMaxW = Math.Max(120, statusBadge.Left - 30);
+            bool star = _prefs.FavoriteModels.Contains(captured.ModelId);
+            var favorite = StudioButton(rowPanel,"",8,19,32,() =>
+            {
+                if (star) _prefs.FavoriteModels.Remove(captured.ModelId);
+                else _prefs.FavoriteModels.Add(captured.ModelId);
+                UserPrefsService.Save(_prefs);
+                RebuildStrataSubTabContent(true);
+            });
+            favorite.Variant = AppleButtonVariant.Subtle;
+            favorite.Paint += (_, e) =>
+            {
+                var points = Enumerable.Range(0,10).Select(i =>
+                {
+                    var angle = i * Math.PI / 5 - Math.PI / 2;
+                    float radius = (i % 2 == 0 ? 0.31f : 0.14f) * Math.Min(favorite.Width, favorite.Height);
+                    return new PointF(favorite.Width / 2f + radius * (float)Math.Cos(angle),
+                        favorite.Height / 2f + radius * (float)Math.Sin(angle));
+                }).ToArray();
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using var pen = new Pen(star ? AppleTheme.Current.Green : AppleTheme.Current.TextSecondary,1.4f);
+                if (star) e.Graphics.FillPolygon(pen.Brush,points);
+                else e.Graphics.DrawPolygon(pen,points);
+            };
+            favorite.AccessibleName = star ? "Remove favorite" : "Add favorite";
+            int textMaxW = Math.Max(80, statusBadge.Left - 54);
 
             rowPanel.Paint += (_, e) =>
             {
@@ -1003,12 +1034,13 @@ public sealed partial class MainForm
                 string sizeTxt = captured.DiskGb is double dgb ? $"{dgb:0.1} GB"
                     : (captured.DownloadGb is double dl ? $"~{dl:0.1} GB" : "");
                 string visTxt = captured.SupportsVision ? "  •  Vision" : "";
+                if (_prefs.RecentModels.Contains(captured.ModelId) && !captured.IsLoaded) visTxt += "  •  Recent";
                 string extra = !string.IsNullOrWhiteSpace(captured.Summary) ? $"  •  {captured.Summary}" : "";
                 string meta = $"{captured.FamilyName}{(string.IsNullOrEmpty(sizeTxt) ? "" : "  •  " + sizeTxt)}{visTxt}{extra}";
 
-                TextRenderer.DrawText(g, captured.Label, tf, new Rectangle(18, 14, textMaxW, 20), p.TextPrimary,
+                TextRenderer.DrawText(g, captured.Label, tf, new Rectangle(44, 14, textMaxW, 20), p.TextPrimary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, meta, sf, new Rectangle(18, 39, textMaxW, 18), p.TextSecondary,
+                TextRenderer.DrawText(g, meta, sf, new Rectangle(44, 39, textMaxW, 18), p.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
 
@@ -1556,6 +1588,8 @@ public sealed partial class MainForm
             }
 
             _engineDraftChanged = false;
+            _prefs.AppliedProfiles[targetModel.FilePath] = "Custom";
+            UserPrefsService.Save(_prefs);
             bool syncedCtx = false;
             if (!string.IsNullOrWhiteSpace(draft.MaxContext) &&
                 int.TryParse(draft.MaxContext.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ctxVal) &&

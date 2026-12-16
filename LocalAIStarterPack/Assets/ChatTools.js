@@ -386,6 +386,16 @@
       }
       *{box-sizing:border-box}
       [hidden]{display:none!important}
+      #status{padding:6px 15px;background:var(--bg-layer);display:flex;justify-content:space-between;align-items:center;color:var(--fg);font-size:12px}
+      #dismiss{background:none;color:inherit;border:none;cursor:pointer}
+      #projects textarea{width:100%;resize:vertical}
+      #projects textarea,#projects .actions-row,#options .actions-row{margin:8px 0}
+      #options select{margin-bottom:6px}
+      #pins{font-size:13px;padding:6px 0;overflow-wrap:anywhere}
+      #pins summary{padding:8px 0;cursor:pointer}
+      #pins p{white-space:pre-wrap;max-height:180px;overflow:auto}
+      #pins button{margin-right:6px}
+      #more{margin-left:auto}
       .row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
       nav{
         padding:6px 14px 6px max(14px,var(--dsh-frame-leading-clearance,14px));
@@ -618,9 +628,49 @@
         <button id="comfy" title="Send a prompt to choose a ComfyUI workflow together"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
         <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
+      <button id="projectsBtn">Projects</button>
+      <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
+      <button id="more" title="Loop protection, voice, code and conversation actions">Chat tools</button>
     </nav>
+    <div id="status" hidden role="status"><span id="statusText"></span><button id="dismiss" aria-label="Dismiss">×</button></div>
     <aside hidden aria-label="Chat tools">
       <header><span id="title"></span><button id="close" aria-label="Close">×</button></header>
+      <section id="projects" hidden>
+        <div class="label">Local project</div>
+        <select id="project" aria-label="Current project"></select>
+        <div class="actions-row"><button id="addProject">New project</button><button id="removeProject">Delete</button><button id="projectFolder">Open folder</button></div>
+        <select id="projectModel" aria-label="Preferred Strata model"><option value="">Follow running model</option></select>
+        <div class="actions-row"><button id="loadProject">Load model</button><button id="projectFiles">Add file paths</button></div>
+        <textarea id="instructions" rows="3" maxlength="8000" placeholder="Instructions and preferred tools" aria-label="Project instructions"></textarea>
+        <textarea id="memory" rows="3" maxlength="8000" placeholder="Notes, file paths and decisions to remember" aria-label="Project notes"></textarea>
+        <p>Notes and file paths stay on this PC until you add context and send. Attach file contents separately.</p>
+        <div class="actions-row"><button id="context" class="go">Add context</button><button id="restoreDraft">Restore draft</button></div>
+        <div class="label">Pinned chats</div>
+        <div class="actions-row"><button id="pin">Pin visible chat</button><button id="export">Export Markdown</button></div>
+        <textarea rows="1" id="searchPins" placeholder="Search this project…" aria-label="Search pins"></textarea>
+        <div id="pins"></div>
+      </section>
+      <section id="options" hidden>
+        <div class="label">Repeated thinking</div>
+        <select id="sensitivity" aria-label="Loop protection">
+          <option value="3">Stop after 3 repeats · Recommended</option>
+          <option value="4">Stop after 4 repeats</option>
+          <option value="0">Off</option>
+        </select>
+        <select id="retries" aria-label="Direct answer attempts">
+          <option value="1">Ask for a direct answer once</option><option value="2">Try up to twice</option><option value="0">Stop only</option>
+        </select>
+        <p>Checks visible thinking in the active chat. Only retries with Strata and an empty draft. Repeated tool failures stop for review. Strata Loop adapters are separate.</p>
+        <div class="label">Conversation</div>
+        <div class="actions-row"><button id="editLast">Edit last prompt</button><button id="retryLast">Retry answer</button><button id="branch">Branch</button></div>
+        <div class="actions-row"><button id="dictate">Dictate</button><button id="listen">Read answer</button><button id="silence">Stop voice</button></div>
+        <div class="label">Code in the last answer</div>
+        <select id="snippets" aria-label="Select code block"></select>
+        <div class="actions-row"><button id="copyCode">Copy code</button><button id="saveCode">Save code</button></div>
+        <div class="label">Privacy</div>
+        <label><input type="checkbox" id="drafts"> Keep text drafts on this PC</label>
+        <p>Restore drafts in Projects. Attached files are excluded.</p>
+      </section>
       <section id="agents">
         <div class="swarm-head">
           <div class="label">Swarm mode</div>
@@ -639,6 +689,7 @@
           <button id="swarmKick">Ask in chat</button>
         </div>
         <div class="info"><div class="label">Swarm &amp; DSH activity</div><div id="activity"></div><div id="members"></div>
+          <div class="actions-row"><button id="resumeSwarm">Resume in draft</button><button id="cancelSwarm">Stop turn</button></div>
           <button id="details" hidden>Show turn details</button>
         </div>
       </section>
@@ -649,6 +700,7 @@
         <select id="media" aria-label="Media workflow">
           <option value="edit">Edit an image · FLUX Schnell</option>
           <option value="upscale">Resize 2× · Lanczos</option>
+          <option value="cutout">Remove solid background · Local PNG</option>
           <option value="rotate">Rotate 90° clockwise</option>
           <option value="mirror">Mirror horizontally</option>
           <option value="i2v">Image to video · Wan 2.1</option>
@@ -885,6 +937,13 @@
     get('notice').textContent = '';
     get('copy').hidden = true;
     get('title').textContent = next === 'swarm' ? 'LIME Swarm' : 'ComfyUI';
+    get('projects').hidden = next!=='projects';
+    get('options').hidden = next!=='options';
+    if(next==='projects'){
+      get('title').textContent='Projects';
+      bridge.postMessage({type:'lime-project-models'});
+    }
+    if(next==='options'){get('title').textContent='Chat tools'; renderOptions();}
     get('agents').hidden = next !== 'swarm';
     get('studio').hidden = next !== 'comfy';
     get('swarmMenu').setAttribute('aria-expanded', String(next==='swarm'));
@@ -912,6 +971,7 @@
     upscale:'Double the image size without generating new content.',
     rotate:'Rotate the original pixels and save a new copy.',
     mirror:'Flip the original pixels left to right and save a new copy.',
+    cutout:'For a solid backdrop. Removes connected areas matching the top-left color. Saves a new transparent PNG on this PC without a model.',
     slides:'Select 2–12 images. One frame per second, in the order listed. Other frames fit the first image.',
     i2v:'Animate your source at 512 × 512. Requires Wan 2.1 I2V 14B, VAE, vision and text encoders.',
     t2v:'Generate 832 × 480 video. Requires Wan 2.1 T2V 1.3B, VAE and text encoder.'
@@ -920,9 +980,10 @@
     const m = get('media').value;
     get('explain').textContent = descriptions[m];
     get('inputs').hidden = m === 't2v';
+    get('setup').hidden = m==='cutout';
     get('amount').hidden = m !== 'edit';
     get('frames').hidden = !['t2v','i2v'].includes(m);
-    get('mediaPrompt').hidden = ['slides','upscale','rotate','mirror'].includes(m);
+    get('mediaPrompt').hidden = ['slides','upscale','rotate','mirror','cutout'].includes(m);
     get('mediaPrompt').placeholder = m==='edit'?'Describe the edited image…':'Describe the scene and motion…';
     get('job').textContent = '';
   };
@@ -942,6 +1003,43 @@
     bridge.postMessage({type:'lime-media-run',mode,prompt,strength:Number(get('strength').value)/100,frames:Number(get('frames').value)});
   };
   bridge.addEventListener('message', ({data}) => {
+    if(data?.type==='lime-project-models'){
+      modelList=data.models;
+      renderModels(); return;
+    }
+    if(data?.type==='lime-project-files'){
+      project().memory = [project().memory,...data.files].filter(Boolean).join('\n').slice(0,8000);
+      get('memory').value = project().memory;
+      persist(true); return;
+    }
+    if(data?.type==='lime-library') return restoreLibrary(data);
+    if(data?.type==='lime-route'){localRoute=!!data.local;return;}
+    if(data?.type==='lime-notice') return notify(data.message);
+    if(data?.type==='lime-dictation'){
+      notify('');
+      if(data.session===sessionKey()) insert(data.text);
+      else notify('Chat changed. Dictation discarded.');
+      return;
+    }
+    if(data?.type==='lime-open'){
+      if(!findComposerInput() && data.tool==='guided'){
+        let ticks = 0;
+        const wait = setInterval(()=>{
+          if(++ticks>60 || findComposerInput()){
+            clearInterval(wait);
+            if(!document.hidden && findComposerInput()) startGuided('comfy',COMFY_KICKOFF_PROMPT);
+            else show('comfy');
+          }
+        },100);
+        return;
+      }
+      if(data.tool==='guided') return startGuided('comfy',COMFY_KICKOFF_PROMPT);
+      if(data.tool==='projects') return show('projects');
+      if(data.tool==='comfy') return show('comfy');
+      get('media').value = data.tool;
+      get('media').onchange();
+      return show('comfy');
+    }
     if(data?.type === 'lime-media-files'){
       count = data.files.length;
       get('files').textContent = data.files.join(' · ');
@@ -1027,17 +1125,19 @@
     return null;
   }
   let submittingPrompt = false;
-  function submitChatPrompt(prefix, { fallbackDrawer = '' } = {}){
+  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null } = {}){
     if(submittingPrompt) return;
     const before = findComposerInput();
+    const originalSession = sessionKey();
     const draft = before ? readComposer(before) : '';
     const submittedText = draft.includes(prefix) ? draft.trim() : (prefix + ' ' + draft).trim();
-    const input = insert(prefix, { fallbackDrawer, deferred: true });
-    if(!input) return;
     submittingPrompt = true;
+    const input = insert(prefix, { fallbackDrawer, deferred: true });
+    if(!input){ submittingPrompt = false; return; }
     // DSH may remount its empty composer and enable Send on a later render.
     const deadline = performance.now() + 1200;
     function sendWhenReady(){
+      if((originalSession && sessionKey()!==originalSession) || (guard && !guard())){submittingPrompt=false;return;}
       const editor = findComposerInput();
       const card = editor?.closest('[data-composer-card], [class*="_composerStack"]');
       const send = card?.querySelector('button[aria-label="Send message"]');
@@ -1126,9 +1226,329 @@
         }
       });
   },true);
+  const emptyProject = name => ({name, instructions:'', memory:'', pins:[], drafts:[]});
+  let book = {projects:[emptyProject('Personal')], current:0, drafts:true, sensitivity:3, retries:1};
+  let loaded = false, localRoute = false, pendingSave, announced = false;
+  const project = () => book.projects[book.current];
+  const conversation = () => findComposerInput()?.closest('[data-conversation-content],[data-conversation-session]') ||
+    host.parentElement?.querySelector('[data-conversation-session]');
+  const sessionKey = () => conversation()?.dataset.conversationSession || '';
+  const card = () => findComposerInput()?.closest('[data-composer-card],[class*="_composerStack"]') ||
+    host.parentElement?.querySelector('[data-composer-card],[class*="_composerStack"]');
+  const stopButton = () => [...(card()?.querySelectorAll('button') || [])].find(b => b.getClientRects().length &&
+    (b.matches('[aria-label="Stop generating"],[aria-label="停止生成"]') || b.querySelector('svg rect[x="3"][width="10"][height="10"]')));
+  function notify(text){
+    get('statusText').textContent = text;
+    get('status').hidden = !text;
+  }
+  get('dismiss').onclick = () => notify('');
+  function persist(now = false){
+    if(!loaded) return;
+    clearTimeout(pendingSave);
+    const send = () => {
+      pendingSave = undefined;
+      if(JSON.stringify(book).length>3500000) return notify('Library full. Remove pins or old projects to save changes.');
+      bridge.postMessage({type:'lime-library-save', library:book});
+    };
+    if(now) send(); else pendingSave = setTimeout(send,450);
+  }
+  function restoreLibrary(data){
+    const saved = data.library;
+    if(saved?.projects?.length && saved.projects[saved.current]?.pins && saved.projects.every(p => Array.isArray(p.drafts))){
+      book = saved;
+    }
+    loaded = true;
+    localRoute = !!data.local;
+    get('sensitivity').value = String(book.sensitivity);
+    get('retries').value = String(book.retries);
+    get('drafts').checked = book.drafts;
+    renderProject();
+  }
+  let modelList=[];
+  function renderModels(){
+    const select = get('projectModel');
+    select.replaceChildren(new Option('Follow running model',''),...modelList.map(m=>new Option(m.label,m.id)));
+    const id=project().model || '';
+    const available=modelList.some(m=>m.id===id);
+    if(id && !available) select.add(new Option('Unavailable · '+id,id));
+    select.value=id;
+    get('loadProject').disabled=!available;
+  }
+  get('projectModel').onchange=e=>{project().model=e.target.value;persist(true);renderModels();};
+  get('loadProject').onclick=()=>bridge.postMessage({type:'lime-project-load',id:project().model});
+  get('projectFiles').onclick=()=>bridge.postMessage({type:'lime-project-files'});
+  function renderProject(){
+    renderModels();
+    get('project').replaceChildren(...book.projects.map((p,i) => new Option(p.name,i)));
+    get('project').value = String(book.current);
+    get('removeProject').disabled = book.projects.length === 1;
+    get('instructions').value = project().instructions;
+    get('memory').value = project().memory;
+    get('searchPins').value = '';
+    get('projectsBtn').title = project().name;
+    renderPins();
+  }
+  function renderPins(){
+    const target = get('pins');
+    target.replaceChildren();
+    const query = get('searchPins').value.trim().toLowerCase();
+    for(const pin of project().pins){
+      if(!pin.text.toLowerCase().includes(query)) continue;
+      const wrap = document.createElement('details');
+      const title = document.createElement('summary');
+      title.textContent = pin.title;
+      const preview = document.createElement('p');
+      preview.textContent = pin.text;
+      wrap.append(title,preview);
+      for(const [label,action] of [['Branch',()=>branch(pin.text)],['Export',()=>saveText(pin.text)],['Delete',()=>{
+        if(!confirm('Delete this local copy?')) return;
+        project().pins.splice(project().pins.indexOf(pin),1);
+        renderPins(); persist(true);
+      }]]){
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.onclick = action;
+        wrap.append(button);
+      }
+      target.append(wrap);
+    }
+    if(!target.childElementCount) target.textContent = query ? 'No matching pins.' : 'No pinned chats yet.';
+  }
+  function transcript(){
+    const lines = [];
+    const nodes = conversation()?.querySelectorAll('[data-message-bubble],[data-chat-flow-kind="assistant-step"]') || [];
+    for(const node of nodes){
+      const user = node.hasAttribute('data-message-bubble');
+      if(!user && node.dataset.chatGroupPart === 'reasoning') continue;
+      const copy = node.cloneNode(true);
+      copy.querySelectorAll('button,[data-variant="think"],[aria-hidden="true"],[data-tool]').forEach(el=>el.remove());
+      copy.querySelectorAll('pre').forEach(el => el.textContent = '\n~~~\n'+el.textContent+'\n~~~\n');
+      copy.querySelectorAll('p,li,div,h1,h2,h3,br').forEach(el=>el.append('\n'));
+      const text = copy.textContent.trim();
+      if(text) lines.push({user,text});
+    }
+    return lines;
+  }
+  const markdown = () => transcript().map(m => (m.user?'## You':'## Assistant')+'\n\n'+m.text).join('\n\n');
+  function saveText(text,markdown=true){
+    if(!text || text.length > 2000000) return notify('Choose content under 2 million characters.');
+    bridge.postMessage({type:'lime-export',text,markdown});
+  }
+  function branch(text){
+    if(!text) return notify('Open a chat or a pin first.');
+    if(!sessionKey() || stopButton() || readComposer(findComposerInput() || {}).trim())
+      return notify('Finish the active turn and clear your draft before branching.');
+    const before = sessionKey();
+    get('session').click();
+    let checks = 0;
+    const timer = setInterval(()=>{
+      const input = findComposerInput();
+      if(sessionKey() !== before && input && !readComposer(input).trim() && !stopButton()){
+        clearInterval(timer);
+        insert('Previous conversation for reference only.\n'+text.slice(-16000)+'\n\nMy next request: ');
+      } else if(++checks >= 35){
+        clearInterval(timer);
+        notify('Could not open a clean draft. Your source chat is unchanged.');
+      }
+    },100);
+  }
+  get('projectsBtn').onclick = () => show(mode==='projects'?'':'projects');
+  get('more').onclick = () => show(mode==='options'?'':'options');
+  get('projectFolder').onclick = () => get('folder').click();
+  get('project').onchange = e => { book.current = Number(e.target.value); renderProject(); persist(true); };
+  get('addProject').onclick = () => {
+    const name = prompt('Project name')?.trim().slice(0,80);
+    if(!name) return;
+    book.current = book.projects.push(emptyProject(name))-1;
+    renderProject(); persist(true);
+  };
+  get('removeProject').onclick = () => {
+    if(book.projects.length < 2 || !confirm('Delete this project, its drafts and pins? DSH conversations will stay intact.')) return;
+    book.projects.splice(book.current,1); book.current=0;
+    renderProject(); persist(true);
+  };
+  for(const id of ['instructions','memory']) get(id).oninput = e => { project()[id]=e.target.value; persist(); };
+  get('context').onclick = () => {
+    const p = project();
+    insert(['Project: '+p.name,p.instructions,p.memory].filter(Boolean).join('\n')+'\n\n');
+  };
+  get('searchPins').oninput = renderPins;
+  get('pin').onclick = () => {
+    const text = markdown();
+    if(!text || text.length>250000) return notify('Pin a visible conversation of up to 250,000 characters.');
+    if(project().pins.some(p=>p.text===text)) return notify('Already pinned.');
+    project().pins.unshift({title:(transcript().find(m=>m.user)?.text || 'Conversation').slice(0,75),text});
+    renderPins(); persist(true);
+  };
+  get('export').onclick = () => saveText(markdown());
+  get('branch').onclick = () => branch(markdown());
+  get('editLast').onclick = () => {
+    const prompt = transcript().filter(m=>m.user).at(-1)?.text;
+    if(prompt) insert(prompt); else notify('No previous prompt in view.');
+  };
+  get('retryLast').onclick = () => {
+    if(!transcript().some(m=>m.user) || stopButton()) return notify('Open a completed chat first.');
+    startGuided('options','Answer my last question again, using the information already available. Do not repeat tools or actions.');
+  };
+  get('dictate').onclick = () => bridge.postMessage({type:'lime-dictate', session:sessionKey()});
+  get('listen').onclick = () => {
+    const text = transcript().filter(m=>!m.user).at(-1)?.text;
+    if(!text) return notify('No answer in view.');
+    const voices = window.speechSynthesis?.getVoices().filter(v=>v.localService);
+    if(!voices?.length) return notify('Install a Windows voice to read aloud offline.');
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.voice = voices.find(v=>v.lang===navigator.language) || voices[0];
+    speechSynthesis.cancel(); speechSynthesis.speak(speech);
+  };
+  get('silence').onclick = () => window.speechSynthesis?.cancel();
+  let snippets = [];
+  function renderOptions(){
+    window.speechSynthesis?.getVoices();
+    const answer = [...(conversation()?.querySelectorAll('[data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"])')||[])].at(-1);
+    snippets = [...(answer?.querySelectorAll('pre')||[])].filter(n=>!n.closest('[data-variant="think"]')).map(n=>(n.querySelector('code') || n).textContent);
+    get('snippets').replaceChildren(...snippets.map((s,i)=>new Option((i+1)+' · '+s.slice(0,55),i)));
+    if(!snippets.length) get('snippets').add(new Option('No code in view'));
+    get('copyCode').disabled = get('saveCode').disabled = !snippets.length;
+  }
+  get('copyCode').onclick = async () => {
+    try { await navigator.clipboard.writeText(snippets[get('snippets').selectedIndex]); notify('Code copied.'); }
+    catch { notify('Clipboard unavailable. Use Save code.'); }
+  };
+  get('saveCode').onclick = () => saveText(snippets[get('snippets').selectedIndex],false);
+  get('drafts').onchange = e => {
+    book.drafts = e.target.checked;
+    if(!book.drafts) book.projects.forEach(p=>p.drafts=[]);
+    persist(true);
+  };
+  document.addEventListener('input',event=>{
+    const editor = findComposerInput();
+    if(!loaded || !book.drafts || !editor || !(editor === event.target || editor.contains(event.target))) return;
+    const id = sessionKey(), text = readComposer(editor);
+    if(submittingPrompt) return;
+    const p = project();
+    p.drafts = p.drafts.filter(d=>d.id!==id);
+    if(text.trim()) p.drafts.unshift({id,text:text.slice(0,64000)});
+    p.drafts.length = Math.min(p.drafts.length,12);
+    persist();
+  },true);
+  get('restoreDraft').onclick = () => {
+    const d = project().drafts.find(x=>x.id===sessionKey()) || project().drafts[0];
+    if(!d) return notify('No saved draft in this project.');
+    if(d.id===sessionKey() || confirm('Restore the last draft from a different chat in this project?')) insert(d.text);
+  };
+  window.addEventListener('pagehide',()=>{if(pendingSave) persist(true);});
+  // Only inspect the end of rendered reasoning. Never compare repeated answers,
+  // code blocks or different turns, and never infer a loop from elapsed time.
+  function repeatsThinking(value,count){
+    if(count!==3 && count!==4) return false;
+    const text = value.slice(-12000).toLowerCase().replace(/[\s\p{P}]+/gu,' ').trim();
+    const min = /[\u3400-\u9fff]/.test(text) ? 14 : 32;
+    if(text.length < min*count) return false;
+    const sample = text.slice(-min);
+    for(let j=text.lastIndexOf(sample,text.length-2*min); j>=0; j=text.lastIndexOf(sample,j-1)){
+      const period = text.length-min-j;
+      if(period>3000 || period*count>text.length+1) break;
+      const suffix = ' '+text;
+      if(suffix.endsWith(suffix.slice(-period).repeat(count))) return true;
+      if(j===0) break;
+    }
+    return false;
+  }
+  function toolLoop(rows,n){
+    const tools = rows.slice(-n);
+    if(tools.length!==n) return false;
+    const same = tools.every(t=>t.dataset.tool===tools[0].dataset.tool && t.dataset.state===tools[0].dataset.state);
+    if(!same) return false;
+    const payload = tools.map(t=>t.textContent.trim().replace(/\s+/g,' '));
+    return payload.every(t=>t===payload[0]) && (tools[0].dataset.state==='error' ||
+      (payload[0].length>=80 && tools[0].dataset.state==='ok'));
+  }
+  let lastBusy, heartbeat=0, cancelling=false, generation=0;
+  const attempts = new Map();
+  for(const id of ['sensitivity','retries']) get(id).onchange = e => {
+    book[id]=Number(e.target.value);
+    generation++;
+    persist(true);
+  };
+  function manualAction(event){
+    if(!event.isTrusted || !card()?.contains(event.target)) return;
+    generation++;
+    if((event.key==='Enter' && !event.shiftKey) || event.target.closest('button[aria-label="Send message"]')){
+      attempts.delete(sessionKey());
+      notify('');
+    }
+  }
+  document.addEventListener('keydown',manualAction,true);
+  document.addEventListener('click',manualAction,true);
+  document.addEventListener('paste',manualAction,true);
+  document.addEventListener('drop',manualAction,true);
+  function hasFiles(){
+    return !!card()?.querySelector('[data-attachment],[class*="_attachment"],[class*="_imageChip"],[class*="_fileChip"],button[aria-label*="Remove attachment" i]') ||
+      [...(card()?.querySelectorAll('input[type="file"]')||[])].some(i=>i.files?.length);
+  }
+  async function interrupt(reason,manual=false,tools=false){
+    const stop=stopButton(), id=sessionKey(), token=generation;
+    if(!stop || stop.disabled || cancelling || !id) return;
+    const lastTurn=[...(conversation()?.querySelectorAll('[data-turn-process-tool-calls]')||[])].at(-1);
+    const current=conversation()?.querySelector('[data-variant="think"][data-state="running"]')?.closest('[data-chat-turn]');
+    if(current && lastTurn?.closest('[data-chat-turn]')?.dataset.chatTurn===current.dataset.chatTurn && Number(lastTurn?.dataset.turnProcessToolCalls)>0 && !manual) tools=true;
+    cancelling=true;
+    try{
+      const used=attempts.get(id)||0;
+      const retry=!tools && (manual || (localRoute && used<Math.min(2,book.retries)));
+      const valid=()=>sessionKey()===id && token===generation && (manual || localRoute) && !document.hidden &&
+        findComposerInput() && !readComposer(findComposerInput()).trim() && !hasFiles();
+      const clean=valid();
+      stop.click();
+      notify(reason+' · Stopping…');
+      for(let i=0;i<50 && stopButton();i++) await new Promise(r=>setTimeout(r,100));
+      if(stopButton()) return notify('Still running. Use Stop in Chat.');
+      notify(reason+' · Stopped for review.');
+      if(!retry || !clean) return;
+      await new Promise(r=>setTimeout(r,350));
+      if(!valid() || stopButton()) return;
+      if(!manual) attempts.set(id,used+1);
+      notify(reason+' · Asking for a direct answer'+(manual?'':' ('+(used+1)+'/'+book.retries+')'));
+      submitChatPrompt('Please give a short final answer to my previous request now. Use existing results only. Do not repeat reasoning, tools or actions.',{guard:validRoute});
+      function validRoute(){return token===generation && sessionKey()===id && !hasFiles() && !document.hidden && (manual || localRoute);}
+    } finally { cancelling=false; }
+  }
+  get('answer').onclick = ()=>interrupt('Answer now',true);
+  get('cancelSwarm').onclick = () => stopButton()?.click();
+  get('resumeSwarm').onclick = () => {
+    if(stopButton()) return notify('Stop or finish the current turn first.');
+    const role = scanTranscriptRoles(host.parentElement).at(-1)?.role;
+    if(!role) return notify('No role checkpoint in view.');
+    insert('Resume the sequential Swarm at the last visible role ('+role+'). Review what completed and ask before retrying any action. Do not repeat completed work.');
+  };
+  function watchChat(){
+    if(!host.isConnected) return;
+    const busy=!!stopButton();
+    if(lastBusy!==busy || Date.now()-heartbeat>=3000){
+      heartbeat=Date.now(); lastBusy=busy;
+      bridge.postMessage({type:'lime-activity',busy});
+    }
+    get('answer').hidden=!busy;
+    get('cancelSwarm').disabled=!busy;
+    if(!loaded || !busy || document.hidden || ![3,4].includes(book.sensitivity) || cancelling || !sessionKey()) return;
+    const body=conversation();
+    const turn=[...body.querySelectorAll('[data-chat-turn]')].at(-1)?.dataset.chatTurn;
+    if(turn===undefined) return;
+    const current = node=>node.closest('[data-chat-turn]')?.dataset.chatTurn===turn;
+    const tools=[...body.querySelectorAll('[data-tool][data-state]')].filter(current);
+    if(toolLoop(tools,book.sensitivity)) return interrupt('Repeated tool activity',false,true);
+    const thinking=[...body.querySelectorAll('[data-variant="think"][data-state="running"]')].filter(current).at(-1);
+    const text=thinking?.querySelector('[class*="thinkBody"],[data-streaming]')?.textContent;
+    if(text && repeatsThinking(text,book.sensitivity)) interrupt('Repeated thinking',false,tools.length>0);
+  }
+  setInterval(watchChat,850);
   function mount(){
     const center = document.querySelector('#root [class$="_centerCol"]');
     if(center && host.parentElement!==center) center.prepend(host);
+    if(center && !announced){
+      announced=true;
+      bridge.postMessage({type:'lime-studio-ready'});
+    }
     syncFrameObserver();
   }
   function start(){

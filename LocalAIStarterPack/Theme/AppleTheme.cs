@@ -206,11 +206,13 @@ public static class AppleTheme
         }
     }
 
+    public static float TextScale { get; set; } = 1f;
+
     public static Font MakeFont(float sizePt, FontStyle style = FontStyle.Regular) =>
-        new(FontFamilyName, sizePt, style, GraphicsUnit.Point);
+        new(FontFamilyName, sizePt * TextScale, style, GraphicsUnit.Point);
 
     public static Font MakeMonoFont(float sizePt, FontStyle style = FontStyle.Regular) =>
-        new(MonoFontFamilyName, sizePt, style, GraphicsUnit.Point);
+        new(MonoFontFamilyName, sizePt * TextScale, style, GraphicsUnit.Point);
 
     public static GraphicsPath RoundedRect(RectangleF bounds, float radius)
     {

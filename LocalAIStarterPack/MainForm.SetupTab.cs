@@ -265,7 +265,7 @@ public sealed partial class MainForm
                 using var sf = AppleTheme.MakeFont(8.0f, FontStyle.Regular);
                 TextRenderer.DrawText(g, $"LIME Harness update available — v{update.Version}", tf, new Rectangle(16, 9, w - 190, 20), AppleTheme.Current.Green,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, $"You have v{AppUpdateService.CurrentVersion}. Update replaces LIME Harness.exe from the official GitHub release and restarts.", sf,
+                TextRenderer.DrawText(g, $"You have v{AppUpdateService.CurrentVersion}. Setup installs the app, runtimes and adapters together.", sf,
                     new Rectangle(16, 31, w - 190, 18), AppleTheme.Current.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };

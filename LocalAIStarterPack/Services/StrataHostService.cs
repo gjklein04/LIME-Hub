@@ -124,6 +124,7 @@ public sealed class StrataHostService : IDisposable
 
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private Process? _hostProcess;
+    public bool ExitedUnexpectedly => _hostProcess is { HasExited: true };
     private StreamWriter? _hostStdin;
     private string _shutdownToken = "";
     private bool _disposed;
@@ -159,6 +160,10 @@ public sealed class StrataHostService : IDisposable
                 return new OperationResult(true, "Strata headless host is already online at http://127.0.0.1:47831.");
             }
 
+            if (!IsOwnedByLimeHub && System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties()
+                .GetActiveTcpListeners().Any(ep => ep.Port == DefaultPort && (System.Net.IPAddress.IsLoopback(ep.Address)
+                    || ep.Address.Equals(System.Net.IPAddress.Any) || ep.Address.Equals(System.Net.IPAddress.IPv6Any))))
+                return new(false, $"Port {DefaultPort} is occupied but Strata is not responding. Close the conflicting service or restart Strata.");
             var rt = BundledRuntimeService.ResolveStrataRuntime();
             if (!rt.IsAvailable)
             {

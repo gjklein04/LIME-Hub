@@ -19,8 +19,18 @@ try
     Check(!files.Matches(Poll()), "detect replacement at the same file count");
     Console.WriteLine("Config polling and partial downloads passed");
 
+    var pixels = new[] { -1,-1,-1,-1,-1, -1,1,1,1,-1, -1,1,-1,1,-1, -1,1,1,1,-1, -1,-1,-1,-1,-1 };
+    FlatBackground.Clear(pixels,5,5,28);
+    Check(pixels.Count(px=>px==0)==16 && pixels[12]==-1, "cutout preserves enclosed areas");
     var prefs = new UserPreferences();
     Check(prefs.AutoLoadLastStrataModel, "restore enabled by default");
+    Check(prefs.MemoryMode == "Auto" && prefs.RecoverHosts && prefs.IdleMinutes == 0, "studio defaults");
+    Check(StudioPolicy.RecommendedContext(8,16,8) == 8192 && StudioPolicy.RecommendedContext(32,64,12) == 65536, "context tiers");
+    var metrics = new LiveTelemetrySnapshot { HasGpuMetrics = true, VramTotalGb = 24, VramUsedGb = 10 };
+    Check(StudioPolicy.NeedsMemory("edit",metrics) && !StudioPolicy.NeedsMemory("upscale",metrics)
+        && !StudioPolicy.NeedsMemory("t2v",metrics), "GPU handoff policy");
+    var runs = new[]{9d,14d,1000d, double.NaN}.Select(t=>new BenchmarkRunRecord { TokensPerSec=t, GeneratedTokens=40 });
+    Check(StudioPolicy.Compare(runs).Single().TokensPerSec == 14, "ignore invalid and outlier runs");
     var nativeState = new StrataNativeStateSnapshot { HostReachable = true };
     nativeState.Catalog.Add(new() { ModelId = "Qwen3.8", IsReady = true, IsInstalled = true });
     Check(nativeState.StartupModel(prefs)?.ModelId == "Qwen3.8", "single installed model on first use");
@@ -48,6 +58,13 @@ try
     nativeState.Instances[0].Status = "ready";
     nativeState.Instances.Add(new() { Status = "ready", IsDefault = true, Model = "35B" });
     Check(nativeState.StartupModel(prefs) is null && nativeState.ActiveReadyInstance?.Model == "35B", "prefer running default");
+    Check(StudioPolicy.SingleReadyModel(nativeState)==null, "never auto-unload multiple instances");
+    nativeState.Instances.RemoveAt(0);
+    nativeState.Instances[0].Id="active";
+    nativeState.Catalog[1].LoadedInstanceId="active";
+    Check(StudioPolicy.SingleReadyModel(nativeState)=="35B", "release only the matching instance");
+    nativeState.Catalog[1].LoadedInstanceId=null;
+    Check(StudioPolicy.SingleReadyModel(nativeState)==null, "skip unknown instance");
     StrataModelConfig[] configs = [
         new() { ModelName = "qwen3.8-balanced", FilePath = "strata-qwen3.8-balanced.json" },
         new() { ModelName = "qwen4-35b-balanced", FilePath = "strata-qwen4-35b-balanced.json" }
@@ -63,7 +80,7 @@ try
         "        models:\n          - id: old\n" + unsloth + "\n");
     for (int pass = 0; pass < 2; pass++)
         Check(installer.EnsureStrataDshBridge(dir.FullName, []).Success, "upgrade DSH profile");
-    var repaired = File.ReadAllText(patch);
+    var repaired = File.ReadAllText(patch).ReplaceLineEndings("\n");
     Check(repaired.Contains(unsloth) && repaired.Split("- id: lime-active-model").Length == 2,
         "register active alias exactly once and preserve Unsloth");
     var engine = new StrataService();
@@ -143,7 +160,8 @@ try
         File.WriteAllText(file, original);
         var fast = engine.BuildMaxSpeedState(model, new ModelTweakState());
         Check(fast.GetFlag("reasoning_loop_recovery") && fast.GetFlag("reasoning_close_retry"), "Max Speed recovery");
-        var result = engine.ApplyTweakState(model, fast, snap, directAnswers: true);
+        var result = engine.ApplyTweakState(model, fast, snap, directAnswers: true, hardware: new HardwareProfile());
+        Check(result.Success && File.ReadAllText(file).Contains("ui_resource_profile"),"single-save hardware tuning");
         Check(result.Success, result.Message);
         var direct = JsonNode.Parse(File.ReadAllText(file));
         Check(direct["thinking"].ToString() == "off" && direct["effort"].ToString() == "off", "direct answers");

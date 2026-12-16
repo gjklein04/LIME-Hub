@@ -14,6 +14,18 @@ public sealed class UserPreferences
     public bool? PreferDarkTheme { get; set; }
     public bool AutoLoadLastStrataModel { get; set; } = true;
     public string? LastReadyStrataModelId { get; set; }
+    public bool RecoverHosts { get; set; } = true;
+    public bool KeepAwake { get; set; }
+    public bool AdvancedNav { get; set; }
+    public bool ShowExtraSettings { get; set; }
+    public int IdleMinutes { get; set; }
+    public int TextScale { get; set; } = 100;
+    public int ChatScale { get; set; } = 100;
+    public string MemoryMode { get; set; } = "Auto";
+    public Dictionary<string,string> AppliedProfiles { get; set; } = new();
+    public List<string> FavoriteModels { get; set; } = [];
+    public List<string> RecentModels { get; set; } = [];
+    public Dictionary<string,ModelTweakState> CustomTuning { get; set; } = new();
     public bool AutoSave { get; set; } = false;
     public bool AutoRestart { get; set; } = true;
     public string PreferredDshProfile { get; set; } = "desktop";
@@ -144,13 +156,14 @@ public static class UserPrefsService
         try
         {
             var path = PrefsFilePath;
-            if (!File.Exists(path))
-                return new UserPreferences();
-
-            var text = File.ReadAllText(path, Encoding.UTF8);
-            var loaded = JsonSerializer.Deserialize<UserPreferences>(text, JsonOptions);
-            if (loaded is null)
-                return new UserPreferences();
+            var loaded = ReadPreferences(path) ?? ReadPreferences(path + ".bak") ?? new UserPreferences();
+            loaded.AppliedProfiles ??= new();
+            loaded.FavoriteModels ??= [];
+            loaded.RecentModels ??= [];
+            loaded.CustomTuning ??= new();
+            loaded.TextScale = Math.Clamp(loaded.TextScale, 90, 115);
+            loaded.ChatScale = Math.Clamp(loaded.ChatScale, 75, 150);
+            if (loaded.MemoryMode is not ("Auto" or "Manual" or "Performance")) loaded.MemoryMode = "Auto";
 
             loaded.SavedCatalogPresets ??= new Dictionary<string, ModelTweakState>(StringComparer.OrdinalIgnoreCase);
             loaded.SavedMcpServers ??= new Dictionary<string, McpServerConfig>(StringComparer.OrdinalIgnoreCase);
@@ -181,6 +194,12 @@ public static class UserPrefsService
         }
     }
 
+    public static UserPreferences? ReadPreferences(string file)
+    {
+        try { return JsonSerializer.Deserialize<UserPreferences>(File.ReadAllText(file), JsonOptions); }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
     public static void Save(UserPreferences prefs)
     {
         try
@@ -193,7 +212,10 @@ public static class UserPrefsService
             var json = JsonSerializer.Serialize(prefs, JsonOptions) + Environment.NewLine;
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, json, new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
+            if (ReadPreferences(path) != null)
+                File.Replace(tmp, path, path + ".bak");
+            else
+                File.Move(tmp, path, overwrite: true);
         }
         catch
         {

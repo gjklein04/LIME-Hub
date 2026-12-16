@@ -134,13 +134,51 @@ public sealed partial class MainForm
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Image selection"); }
     }
 
+    private static void SaveCutout(string input, string output)
+    {
+        using var original = Image.FromFile(input);
+        if ((long)original.Width*original.Height > 20000000)
+            throw new InvalidOperationException("Use an image under 20 megapixels.");
+        using var image = new Bitmap(original.Width, original.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(image)) g.DrawImageUnscaled(original, 0, 0);
+        var data = image.LockBits(new Rectangle(0,0,image.Width,image.Height),
+            System.Drawing.Imaging.ImageLockMode.ReadWrite, image.PixelFormat);
+        try
+        {
+            var pixels = new int[image.Width*image.Height];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            FlatBackground.Clear(pixels, image.Width, image.Height, 28);
+            System.Runtime.InteropServices.Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+        }
+        finally { image.UnlockBits(data); }
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        using var file = new FileStream(output,FileMode.CreateNew, FileAccess.Write);
+        image.Save(file,System.Drawing.Imaging.ImageFormat.Png);
+    }
+
     private async Task RunMediaAsync(JsonElement request)
     {
         if (_sendingMedia) return;
+        if (_mediaActive) { SendMedia(new { type="lime-media-result", message="Wait for the active workflow to finish." }); return; }
         _sendingMedia = true;
         try
         {
             var mode = request.GetProperty("mode").GetString()!;
+            if (mode == "cutout")
+            {
+                if (_mediaFiles.Length != 1) throw new InvalidOperationException("Choose one image first.");
+                string input = _mediaFiles[0];
+                string output = Path.Combine(OutputFolder, $"LIME-cutout-{Guid.NewGuid():N}.png");
+                if (MessageBox.Show(this,$"Remove the solid background matching the top-left pixel? The original stays intact.\n\n{input}\n\nSave a PNG in {OutputFolder}?",
+                    "Remove background",MessageBoxButtons.OKCancel) != DialogResult.OK)
+                {
+                    SendMedia(new { type="lime-media-result", message="Cancelled." });
+                    return;
+                }
+                await Task.Run(() => SaveCutout(input, output));
+                SendMedia(new { type="lime-media-result", message="PNG saved. Find the result in Create." });
+                return;
+            }
             string operation = mode switch
             {
                 "edit" => "FLUX image-to-image edit", "upscale" => "2× Lanczos resize",
@@ -153,20 +191,22 @@ public sealed partial class MainForm
             int frames = request.GetProperty("frames").GetInt32();
             string[] files = mode == "t2v" ? [] : _mediaFiles;
             if (prompt.Length > 4000) throw new ArgumentException("Use a shorter prompt.");
-            if (MessageBox.Show(this, $"{operation}\n{string.Join("\n", files)}\n{prompt}\n\nQueue on local ComfyUI? This copies inputs into ComfyUI and uses GPU memory alongside Strata.",
+            if (MessageBox.Show(this, $"{operation}\n{string.Join("\n", files)}\n{prompt}\n\nQueue on local ComfyUI? GPU memory mode: {_prefs.MemoryMode}. Auto may temporarily unload the current model.",
                 "Run workflow", MessageBoxButtons.OKCancel) != DialogResult.OK)
             {
                 SendMedia(new { type = "lime-media-result", message = "Cancelled." });
                 return;
             }
+            if (!await PauseForMediaAsync(mode)) { SendMedia(new { type="lime-media-result", message="Cancelled." }); return; }
             var ready = await _comfyHost.EnsureStartedAsync(AppendLog);
             if (!ready.Success) throw new InvalidOperationException(ready.Message);
             _mediaJob = await ComfyMedia.QueueAsync(ComfyOrigin, mode, prompt, files, strength, frames);
+            _ = FollowMediaJobAsync(ComfyOrigin, _mediaJob);
             SendMedia(new { type = "lime-media-result", message = "Queued · " + _mediaJob });
             await ReportComfyQueueAsync();
         }
         catch (Exception ex) { SendMedia(new { type = "lime-media-result", message = ex.Message }); }
-        finally { _sendingMedia = false; }
+        finally { if (!_mediaActive) await ResumeAfterMediaAsync(ComfyOrigin); _sendingMedia = false; }
     }
     private static readonly HttpClient ComfyStatus = new(new HttpClientHandler
     {

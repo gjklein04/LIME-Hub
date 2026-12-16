@@ -4,6 +4,15 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
+## Using LIME Harness 4.4
+
+- **Chat** follows the running Strata model. Use the model badge to switch providers. Open **Projects** for local notes, file references, preferred models and pins. **Chat tools** includes loop protection, voice, code export and conversation actions.
+- **Models** lets you star a model or compare memory estimates and saved speed tests. **Presets & tuning → More profiles** offers thinking budgets and a custom preset for each model.
+- **Create** opens local image and video workflows and lists recent outputs. Start with **Ask ComfyUI** for guided setup.
+- **Settings** contains **Setup**, search, repair and diagnostics. Expand **Performance & recovery** to set text size, chat zoom, idle unload and GPU memory sharing. Find plugins, skills and MCP under **Advanced tools → Extensions**.
+
+Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings and **Alt+Left** to go back. See the [Chat and Create guide](docs/chat-studio.md) for local data storage, recovery and workflow limits.
+
 ## Model settings and repeated reasoning
 
 **Settings → Auto-load last used model** is on by default. LIME remembers the last Strata model that finished loading. When there is no history, it can load a single installed model automatically. If multiple models are available, choose one in **Models**. If the remembered file is gone, LIME waits for your choice.
@@ -17,13 +26,13 @@
 - **Direct replies** works across Strata models in embedded Chat. This preference asks for clear answers with fewer unnecessary refusals. It changes the prompt and leaves model weights and approvals alone. Use **Loop & ESP → Direct replies** or the Chat quality menu. Existing installations need **LIME Strata Sync 2.1** in Plugins and a Chat reload. Unsloth and cloud providers keep their own behavior.
 - **Choose GGUF** accepts a custom control vector for a supported engine. Check the intended model and quantization before choosing a file. A matching width alone does not establish compatibility. Loop uses a separate SafeTensors adapter.
 - **Ctrl+K** searches model settings, plugins, skills, MCP servers and commands.
-- **Presets → Stock** clears model tuning overrides for one model when applied. **Setup → Profiles & add-ons → Default** resets all installed models and clears catalog presets. Use **Reset defaults** if Default is already selected. Default also restores the standard DSH preset and enables installed plugins. Save a custom profile first if you want to retain your tuning. Model files remain installed.
+- **Presets → Stock** clears model tuning overrides for one model when applied. **Settings → Setup → Profiles & add-ons → Default** resets all installed models and clears catalog presets. Use **Reset defaults** if Default is already selected. Default also restores the standard DSH preset and enables installed plugins. Save a custom profile first if you want to retain your tuning. Model files remain installed.
 
 ### Screenshots
 
-[Setup](docs/screenshots/model-controls/final-setup.png) · [Model library](docs/screenshots/model-controls/library.png) · [Model editor](docs/screenshots/model-controls/editor.png) · [Advanced settings](docs/screenshots/model-controls/advanced.png) · [Editing a different model](docs/screenshots/model-controls/pinned.png) · [Presets](docs/screenshots/model-controls/final-presets.png) · [Loop adapter](docs/screenshots/model-controls/final-loop.png) · [Control vector](docs/screenshots/model-controls/projection.png) · [Recovery](docs/screenshots/model-controls/final-recovery.png) · [Recovery in light mode](docs/screenshots/model-controls/light-rec.png) · [Settings](docs/screenshots/model-controls/automation.png)
+[Chat](docs/screenshots/studio/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 
-Captured from the Windows build running offline under Wine with a sample Qwen4 configuration and the official adapter. The online download button becomes **Download settings** in offline mode.
+The desktop screenshots show the Windows build running under Wine with sample Strata data. Chat shows the DSH client in Chromium with the embedded theme, toolbar and a simulated desktop bridge.
 
 ## Getting started on another Windows PC
 
@@ -97,6 +106,7 @@ Running a fast, capable local AI setup on Windows usually means juggling half a 
 | <img src="docs/icons/server.svg" width="15" height="15" align="absmiddle" alt="" /> **MCP Servers** | Switch between **Installed & Studio MCPs** (**Godot, Unity, Blender, Figma, REA, Roblox Studio, Unreal Engine, Fastsh**, plus **+ Custom MCP** and **Import from PC**) and **Discover & Install (MCP Hub)** to search the official Model Context Protocol registry. Auto-installs missing runtimes (**Node.js/npx**, **uv/uvx**, **fastsh**) and packages when you click **Apply & Save**. |
 | <img src="docs/icons/zap.svg" width="15" height="15" align="absmiddle" alt="" /> **Strata & Models** | Full Strata control panel with **Speed**, **ESP & Loop**, **Hidden**, **All Models**, and **`↓ Downloads & Run`** — start/stop Strata's headless host, browse the live catalog, download models with cancel support, 1-click **Start Model / Unload**, update the engine, and configure Auto-Load, Prompt Cache Spread & Download Mirrors right inside LIME Harness. |
 | <img src="docs/icons/cpu.svg" width="15" height="15" align="absmiddle" alt="" /> **Hardware** | Exact GPU VRAM, physical/logical CPU cores, RAM, and storage detection, full optimizer rationale, dedicated **8 GB VRAM + 32 GB RAM Speed-Up Guide**, and live installer/activity logs. |
+| **Create** | Open local media workflows or revisit recent images and videos. |
 | **Settings** | Change display language (**System Default** + 9 languages applied live), toggle Dark/Light theme, Minimize to System Tray, LIME Style Theme Customizer, Offline Mode, Windows Shortcuts, Setup Backup Export/Import, and Updates. |
 
 ### Highlights in v4.0.0 (Unified All-in-One Suite — Embedded Chat, Headless Strata Model Manager & Auto-Model Sync)

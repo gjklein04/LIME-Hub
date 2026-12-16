@@ -752,6 +752,7 @@ public sealed class AppleButton : Control
             TextRenderer.DrawText(g, Text, font, ClientRectangle, fg,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
+        base.OnPaint(e);
     }
 }
 

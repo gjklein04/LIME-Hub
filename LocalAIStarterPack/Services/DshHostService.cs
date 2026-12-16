@@ -66,6 +66,7 @@ public sealed class DshHostService : IDisposable
 
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private Process? _process;
+    public bool ExitedUnexpectedly => _process is { HasExited: true };
     private bool _disposed;
 
     public string? CurrentUrl { get; private set; }

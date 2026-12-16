@@ -66,6 +66,7 @@ public sealed partial class MainForm
         };
         scroll.Controls.Add(pageHeader);
         y += 62;
+        y = AppendStudioSettings(scroll, w, y);
 
         // 2. AUTOMATION (Essential startup behavior)
         var lblAuto = CreateSectionLabel(LocalizationService.T("settings.sec_automation", "AUTOMATION"), w - 12);
@@ -284,6 +285,8 @@ public sealed partial class MainForm
             () =>
             {
                 _settingsShowAdvanced = !_settingsShowAdvanced;
+                _prefs.ShowExtraSettings = _settingsShowAdvanced;
+                UserPrefsService.Save(_prefs);
                 RebuildActiveMainTab();
             });
         advToggle.Location = new Point(0, y);

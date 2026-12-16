@@ -299,7 +299,7 @@ public sealed partial class MainForm
 
         int activeSpeed = speedFeatures.Count(f => _strataService.IsFeatureSupported(f, model) && _workingState.GetFlag(f.Id));
         string stagedTag = !string.IsNullOrEmpty(_pendingStrataPresetName) ? $"  •  STAGED: {_pendingStrataPresetName.ToUpperInvariant()}" : (HasPendingStrataChanges() ? "  •  UNSAVED" : "");
-        var lblHeader = CreateSectionLabel($"PRESETS ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", Math.Max(220, w - 130));
+        var lblHeader = CreateSectionLabel($"PRESETS ({activeSpeed} OF {speedFeatures.Count} ON){stagedTag}", Math.Max(220, w - 260));
         lblHeader.Location = new Point(4, y + 3);
         host.Controls.Add(lblHeader);
 
@@ -314,11 +314,14 @@ public sealed partial class MainForm
             Enabled = !_isBusy,
         };
         btnSpeedTest.Click += async (_, _) => await RunStrataSpeedTestAsync();
+        var more = StudioButton(host,"More profiles",w-246,y,128);
+        more.Height = 24;
+        more.Click += (_,_) => ShowProfiles(more, model);
         host.Controls.Add(btnSpeedTest);
         y += 28;
 
         // VODKA-style sleek horizontal segmented preset pill row (LIME Green active pill!)
-        string[] presetLabels = ["Lossless Fast", "Best for My PC", "Small Cards", "Max Speed", "Stock"];
+        string[] presetLabels = ["Lossless Fast", "Auto-tune", "Low VRAM", "Max Speed", "Stock"];
         int selectedPresetIdx = _pendingStrataPresetName switch
         {
             "Lossless Fast" => 0,
@@ -1472,7 +1475,12 @@ public sealed partial class MainForm
     private async Task RunStrataSpeedTestAsync()
     {
         if (_isBusy) return;
-        string presetLabel = !string.IsNullOrEmpty(_pendingStrataPresetName) ? _pendingStrataPresetName : "Current Saved";
+        if (HasPendingStrataChanges() || _engineDraftChanged)
+        {
+            _statusBanner.ShowMessage("Apply or discard staged settings before testing the running model.",AppleBadgeTone.Orange);
+            return;
+        }
+        string presetLabel = RunningModelConfig() is { } running ? _prefs.AppliedProfiles.GetValueOrDefault(running.FilePath,"Current saved") : "Current saved";
         string gpuLabel = $"{_hardware.PrimaryGpu.Name} ({_hardware.PrimaryGpu.VramGb:0.#} GB)";
 
         SetBusy(true, $"Running 10s local Strata speed benchmark ({presetLabel})…", indeterminate: true);
