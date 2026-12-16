@@ -56,6 +56,9 @@
     }
     if(!saved.completed && saved.session && saved.session!==sessionKey() &&
         !confirm('Resume in this different DSH conversation? Check that the active workspace is correct. The saved brief and reports will be sent here.')) return;
+    const access=dshAccess();
+    if(!saved.completed && saved.mode!=='plan' && access.mode==='read')
+      return notify('DSH is Read Only. Change access in Chat before resuming edits.');
     const jobs=[],team=[];
     if(!Object.hasOwn(policies,saved.mode) || !Array.isArray(saved.jobs) || !Array.isArray(saved.log)) return notify('Invalid saved Swarm.');
     for(const item of saved.jobs){
@@ -69,7 +72,8 @@
     get('swarmMode').value=saved.mode;
     get('pickModels').checked=saved.pick;
     const log=saved.log.map(row=>({...row,job:jobs[row.index]||null}));
-    swarm={id:crypto.randomUUID(),owner:project(),mode:saved.mode,goal:saved.goal,progress:saved.progress,
+    swarm={id:crypto.randomUUID(),owner:project(),mode:saved.mode,
+      autoApprove:loaded && access.ready && writable(access) && project().autoApprove!==false,goal:saved.goal,progress:saved.progress,
       session:sessionKey(),draft:'',team,jobs,log,folder:saved.folder,entry:saved.entry,revisions:saved.revisions,page:0,
       policy:policies[saved.mode],qa:saved.qa,step:'recover',phase:saved.completed?'ended':'start',
       completed:saved.completed,message:'Saved history'};

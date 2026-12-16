@@ -346,6 +346,7 @@
       #hive header strong{flex:1;font-size:15px}
       #hive header button{border:0;background:var(--bg-layer);padding:0;width:27px;height:27px}
       #hive #swarmMode{height:33px;margin:0}
+      #swarmAccess{display:block;margin-top:7px;color:var(--fg-2);font-size:12px;line-height:1.4}
       #hive button:disabled{opacity:.48;cursor:default}
       #hive .actions-row{margin-top:11px}
       #hive .actions-row button{flex:1;padding:0 6px;white-space:nowrap;font-size:12px}
@@ -437,6 +438,7 @@
         <option value="plan">Plan &amp; review · Read only</option>
         <option value="debug">Debug &amp; fix</option>
       </select>
+      <small id="swarmAccess" title="Change access in the DSH chat composer. File approval is under Project testing → Changes."></small>
       <div id="activity" role="status"></div>
       <small id="swarmHint"></small>
       <div id="swarmGraph"></div>
@@ -592,6 +594,63 @@
     plan:'Read-only planning and review. Never change files or perform external actions.',
     debug:'Investigate the root cause and verify the smallest appropriate fix.'
   };
+  // DSH owns the session permission and all tool decisions. Match only the
+  // active composer's localized access button, never text in a chat message.
+  const accessLabels=new Map();
+  for(const [prefix,read,write,full,auto] of [
+    ['Access mode, current: ','Read Only','Workspace Write','Full access','Auto review'],
+    ['访问模式，当前：','仅可查看','工作区内修改','完全权限','自动审查'],
+    ['アクセスモード、現在: ','読み取り専用','ワークスペース書き込み','フルアクセス','自動認可レビュー'],
+    ['Modo de acceso, actual: ','Sólo lectura','Escritura en el espacio de trabajo','Acceso completo','Auto review'],
+    ["Mode d'accès, actuel : ",'Lecture seule',"Écriture dans l'espace de travail",'Accès complet','Auto review'],
+    ['Zugriffsmodus, aktuell: ','Nur lesen','Arbeitsbereich schreiben','Voller Zugriff','Auto review'],
+    ['Режим доступа, текущий: ','Только чтение','Запись в рабочей области','Полный доступ','Auto review'],
+    ['Modo de acesso, atual: ','Somente leitura','Gravação no espaço de trabalho','Acesso total','Auto review']
+  ]){
+    for(const [name,mode] of [[read,'read'],[write,'write'],[full,'full'],[auto,'auto']])
+      accessLabels.set((prefix+name).toLowerCase(),mode);
+  }
+  function dshAccess(){
+    const buttons=card()?.querySelectorAll('button[aria-label]')||[];
+    for(const button of buttons){
+      if(!button.getClientRects().length) continue;
+      const label=button.getAttribute('aria-label').replace(/\s+/g,' ').trim().toLowerCase();
+      const mode=accessLabels.get(label);
+      if(mode) return {mode,ready:!button.disabled && button.getAttribute('aria-disabled')!=='true'};
+    }
+    return {mode:'unknown',ready:false};
+  }
+  const writable=access=>['write','auto','full'].includes(access.mode);
+  let priorSwarmMode;
+  function showPermissions(){
+    const access=dshAccess(),read=access.mode==='read',select=get('swarmMode');
+    const name={read:'Read Only',write:'Workspace Write',auto:'Auto review',full:'Full access',unknown:'Check Chat permissions'}[access.mode];
+    if(!swarmRunning()){
+      if(read){
+        priorSwarmMode??=select.value;
+        select.value='plan';
+      }else if(priorSwarmMode){
+        select.value=priorSwarmMode;
+        priorSwarmMode=null;
+      }
+    }
+    select.disabled=swarmRunning() || read;
+    const enabled=project().autoApprove!==false;
+    const detail=read?'Planning only':!writable(access)?'Manual review':
+      select.value==='plan'?'Planning only':enabled?'Auto-approve after review':'Manual file review';
+    const status='DSH · '+name+' · '+detail;
+    if(get('swarmAccess').textContent!==status) get('swarmAccess').textContent=status;
+    get('autoApprove').disabled=!linked() || !loaded || !writable(access);
+    get('autoApprove').checked=enabled && writable(access);
+    if(get('fileAccess').textContent!=='DSH · '+name) get('fileAccess').textContent='DSH · '+name;
+    return access;
+  }
+  function mayApprove(run){
+    const access=dshAccess();
+    return run.step==='final' && !run.qa?.failed && run.mode!=='plan' && run.folder && linked() &&
+      run.owner===project() && run.owner.autoApprove!==false && run.autoApprove &&
+      sameChat(run) && access.ready && writable(access);
+  }
   function cleanRole(text){
     const name=text.trim().replace(/\s+/g,' ');
     if(!/^[\p{L}\p{N}][\p{L}\p{N} &+.-]{0,29}$/u.test(name) ||
@@ -792,6 +851,7 @@
     }
     try{
       saveRun(run);
+      if(run.mode!=='plan' && dshAccess().mode==='read') throw new Error('DSH is Read Only. Resume editing after changing access in Chat.');
       if(run.folder && !linked()) throw new Error('The linked project changed. Resume from the original project.');
       if(run.step==='review'){
         run.qa=null;
@@ -813,7 +873,7 @@
         }
       }
       await routeBee(run);
-      if(run.folder && run.step==='work' && run.phase!=='ended'){
+      if(run.folder && run.mode!=='plan' && run.step==='work' && run.phase!=='ended'){
         run.tracking=true;
         await labRequest('before',{run:run.id,bee:actor(run)});
       }
@@ -833,6 +893,7 @@
   }
   function beginSwarm(direct=false,issue=''){
     if(swarmRunning()) return setHive(true);
+    showPermissions();
     const draft=draftText(),owner=project(),selected=get('swarmMode').value;
     if(hasFiles()) return notify('Send attachments in Chat before starting Swarm.');
     if(draft && !direct && !confirm('Include your current draft as the Swarm task?')) return;
@@ -843,10 +904,12 @@
   function startSwarm(draft,issue){
     setHive(true);
     if((swarm && swarm.phase!=='ended') || stopButton() || submittingPrompt) return;
+    const access=showPermissions();
     // Specialists belong to a single plan. A later task may reuse a title.
     for(const name of choices.keys()) if(name!==coordinator) choices.delete(name);
     lastChoices='';
     swarm={id:crypto.randomUUID(),session:sessionKey(),step:'plan',phase:'start',draft,
+      autoApprove:loaded && access.ready && writable(access) && project().autoApprove!==false,
       owner:project(),mode:get('swarmMode').value,folder:linked()?lab.folder:'',entry:linked()?get('entry').value:'',initialIssue:issue,
       goal:issue||draft,team:[],jobs:[],page:0,log:[],revisions:0,policy:policies[get('swarmMode').value]};
     lastGraph='';
@@ -874,7 +937,15 @@
     return '';
   }
   async function completeSwarm(run){
-    const message=run.step==='limited'?run.ending:'Reviewed · Final answer ready';
+    let message=run.step==='limited'?run.ending:'Reviewed · Final answer ready';
+    if(mayApprove(run)){
+      run.phase='comparing';
+      try{
+        const count=await labRequest('approve-reviewed',{run:run.id});
+        if(count) message+=' · '+count+' auto-approved';
+      }catch{message+=' · Check files manually';}
+      if(run!==swarm || run.phase==='ended') return;
+    }
     if(run.current!==run.original){
       try{await routeBee(run,true);}
       catch(err){if(run===swarm) stopSwarm(message+'. '+err.message);return;}
@@ -887,6 +958,8 @@
     const run=swarm;
     if(!run || run.phase==='ended') return;
     if(!sameChat(run)) return stopSwarm('Chat changed. Swarm stopped.');
+    if(run.mode!=='plan' && dshAccess().mode==='read')
+      return stopSwarm('DSH changed to Read Only. Editing stopped.',true);
     if(!run.session && sessionKey()) run.session=sessionKey();
     if(document.hidden || !host.isConnected) return;
     if(run.phase==='sending' && Date.now()-run.since>2500) return stopSwarm('Could not send. Check the composer and model.');
@@ -949,7 +1022,9 @@
     if(!run.goal && next==='work') run.goal=run.progress || job.task;
     if(job) run.page=Math.floor(run.team.indexOf(job.name)/6);
     const givingWork=next==='work' || next==='review';
-    run.checkpoint=givingWork && run.jobs.length>1 && (run.jobs.length-1)%8===0;
+    const access=dshAccess();
+    run.checkpoint=givingWork && run.jobs.length>1 && (run.jobs.length-1)%8===0 &&
+      !(access.ready && access.mode==='full');
     const choose=givingWork && !job.previous && get('pickModels').checked;
     if(run.checkpoint || choose){
       run.phase='choose';
@@ -1135,7 +1210,7 @@
     get('resumeSwarm').hidden=phase!=='choose';
     get('resumeSwarm').textContent=run?.checkpoint?'Continue':'Start work';
     get('swarmKick').hidden=!!running;
-    get('swarmMode').disabled=!!running;
+    showPermissions();
     get('beeList').querySelectorAll('select').forEach((el,i)=>{
       el.disabled=running ? !['choose','question'].includes(phase) : i>=1;
     });
@@ -1765,6 +1840,7 @@
   function watchChat(){
     if(!host.isConnected) return;
     connectDshPreview();
+    if(hiveOpen || !sheet.hidden) showPermissions();
     if(lab.host && !lab.session && lab.owner===project()) lab.session=sessionKey();
     if(!sheet.hidden && (lab.openOwner!==project() || (lab.openSession && lab.openSession!==sessionKey()))) closeLab();
     const busy=!!stopButton();

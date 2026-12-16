@@ -44,6 +44,7 @@
         <div id="qaOutput">No checks yet.</div>
       </section>
       <section id="changesPane" hidden>
+        <div class="actions-row"><label><input type="checkbox" id="autoApprove">Auto-approve after review</label><small id="fileAccess"></small></div>
         <p id="fileHelp"></p><div id="fileList"></div>
         <div id="comparison" hidden><div class="actions-row"><strong id="fileTitle"></strong><button id="keepFile" class="go">Approve</button><button id="undoFile">Undo file</button></div>
           <div id="diff"><strong>Before</strong><strong>After</strong><pre id="beforeFile"></pre><pre id="afterFile"></pre></div>
@@ -91,21 +92,31 @@
     return lab.host && lab.owner===project() && (!lab.session || lab.session===sessionKey());
   }
   function labError(e){get('labNotice').textContent=e.message;}
+  get('autoApprove').onchange=e=>{
+    if(!loaded || !linked() || !writable(dshAccess())) return showPermissions();
+    project().autoApprove=e.target.checked;
+    if(swarmRunning() && !e.target.checked) swarm.autoApprove=false;
+    persist(true);
+    showPermissions();
+  };
   function renderChanges(){
+    showPermissions();
     const n=lab.changes.length;
     get('changesTab').textContent='Changes · '+n;
     get('reviewFiles').textContent='Changes · '+n;
     get('reviewFiles').hidden=!n;
     get('labSummary').textContent=linked()?(lab.lastQA?.title||'Tracking changes in '+lab.folder.split(/[\\/]/).pop()):'Link a folder for automatic tests and file review.';
-    get('fileHelp').textContent=(n?'Edits are already on disk. Approve keeps a file. Undo restores its original bytes. Wait for Swarm to stop first.':'No pending file changes.')+
+    get('fileHelp').textContent=(n?'Edits are already on disk. Auto-approved files can still be undone. Wait for Swarm to stop before approving or undoing files.':'No pending file changes.')+
       ' Includes source files and common images changed during a bee’s turn, including manual edits. '+(lab.excluded?lab.excluded+' oversized files skipped.':'');
     get('fileList').replaceChildren(...lab.changes.map(item=>{
       const btn=document.createElement('button');
-      btn.textContent=item.kind+' · '+item.file+' · '+item.bee;
+      btn.textContent=(item.approved?'✓ Auto-approved · ':'')+item.kind+' · '+item.file+' · '+item.bee;
       btn.onclick=()=>compareFile(item).catch(labError);
       return btn;
     }));
-    if(!lab.changes.some(c=>c.id===lab.selection)) get('comparison').hidden=true;
+    const current=lab.changes.find(c=>c.id===lab.selection);
+    if(!current) get('comparison').hidden=true;
+    get('keepFile').textContent=current?.approved?'Dismiss comparison':'Approve';
   }
   // Find matching lines between separate edits. Bound the LCS table so large
   // generated files fall back to showing one changed region without freezing Chat.
@@ -305,6 +316,7 @@
     get('labIntro').hidden=!!lab.host;
     get('labFolder').textContent=lab.folder||'Choose the same project folder you opened in DSH.';
     get('labNotice').textContent=lab.host && !linked()?'Link the current workspace before using this project with Swarm.':'';
+    showPermissions();
     if(lab.host) selectLab(tab);
   }
   get('linkProject').onclick=async()=>{

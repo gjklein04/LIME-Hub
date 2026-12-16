@@ -80,10 +80,10 @@ public sealed class ProjectReview
     public string[] Entries() => Files(Root).Where(IsHtml).Select(Relative)
         .OrderBy(p=>p.Equals("index.html",StringComparison.OrdinalIgnoreCase)?0:1).ThenBy(p=>p.Length).Take(100).ToArray();
 
-    sealed record Revision(byte[]? Before, byte[]? After, string Author, string Id);
+    sealed record Revision(byte[]? Before, byte[]? After, string Author, string Id, string Run, bool Approved = false);
     readonly Dictionary<string, Revision> changes = new();
     Dictionary<string,byte[]>? baseline;
-    string author = "";
+    string author = "", trackingRun = "";
     public int Excluded { get; private set; }
     Dictionary<string,byte[]> Snapshot()
     {
@@ -106,11 +106,12 @@ public sealed class ProjectReview
     }
     static readonly byte[] Oversize = new byte[1];
     static bool Equal(byte[]? a, byte[]? b) => a==null || b==null ? a==b : a.AsSpan().SequenceEqual(b);
-    public void Begin(string bee)
+    public void Begin(string bee, string run = "")
     {
         if (baseline != null) throw new InvalidOperationException("Previous review is still open.");
         baseline=Snapshot();
         author=bee;
+        trackingRun=run;
     }
     public void Finish()
     {
@@ -125,17 +126,52 @@ public sealed class ProjectReview
             if (a==Oversize || b==Oversize) { Excluded++; continue; }
             if (Equal(a,b)) continue;
             var owners=author;
+            var eligibleRun=trackingRun;
             if (changes.TryGetValue(name,out var old) && Equal(old.After,a))
             {
-                a=old.Before;
-                owners=string.Join(" → ",old.Author.Split(" → ").Append(author).Distinct());
+                // A new run must never accept another run's pending edits.
+                if (!old.Approved && old.Run!=trackingRun) eligibleRun="";
+                if (!old.Approved || old.Run==trackingRun)
+                {
+                    a=old.Before;
+                    owners=string.Join(" → ",old.Author.Split(" → ").Append(author).Distinct());
+                }
             }
             if (Equal(a,b)) changes.Remove(name);
-            else changes[name]=new(a,b,owners,Guid.NewGuid().ToString("N"));
+            else changes[name]=new(a,b,owners,Guid.NewGuid().ToString("N"),eligibleRun);
         }
     }
+    bool MatchesDisk(string file, Revision change)
+    {
+        var path=Resolve(file);
+        var info=new FileInfo(path);
+        if (!info.Exists) return change.After==null && !Directory.Exists(path);
+        return change.After!=null && info.Length==change.After.Length && Equal(File.ReadAllBytes(path),change.After);
+    }
+
+    // Automatic approval is a review status only. Keep undo bytes until the
+    // next edit, dismissal or unlink. Never write project files in this path.
+    public int ApproveReviewed(string run)
+    {
+        if (baseline!=null || string.IsNullOrWhiteSpace(run))
+            throw new InvalidOperationException("Finish the active assignment first.");
+        int count=0;
+        foreach (var (file,change) in changes.ToArray())
+        {
+            if (change.Approved || change.Run!=run) continue;
+            try
+            {
+                if (!MatchesDisk(file,change)) continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            changes[file]=change with { Approved=true };
+            count++;
+        }
+        return count;
+    }
+
     public object[] List() => changes.Select(pair=>(object)new {
-        file=pair.Key, id=pair.Value.Id, bee=pair.Value.Author,
+        file=pair.Key, id=pair.Value.Id, bee=pair.Value.Author, approved=pair.Value.Approved,
         kind=pair.Value.Before==null?"Added":pair.Value.After==null?"Deleted":"Edited"
     }).ToArray();
     static string Describe(byte[]? data)
@@ -161,8 +197,7 @@ public sealed class ProjectReview
         if (baseline!=null || !changes.TryGetValue(file,out var change) || version!=change.Id)
             throw new InvalidOperationException("The comparison changed. Refresh it first.");
         var path=Resolve(file);
-        var current=File.Exists(path)?File.ReadAllBytes(path):null;
-        if (!Equal(current,change.After)) throw new IOException("This file changed again. Your newer edits were left untouched.");
+        if (!MatchesDisk(file,change)) throw new IOException("This file changed again. Your newer edits were left untouched.");
         if (undo)
         {
             if (change.Before==null) File.Delete(path);

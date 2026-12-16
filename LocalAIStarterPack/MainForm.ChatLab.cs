@@ -88,9 +88,13 @@ public sealed partial class MainForm
                 case "link": case "list": break;
                 case "before":
                     if (_swarmRun!=Value("run")) throw new InvalidOperationException("This Swarm has ended.");
-                    await Task.Run(()=>review.Begin(Value("bee")));
+                    await Task.Run(()=>review.Begin(Value("bee"),Value("run")));
                     break;
                 case "after": await Task.Run(review.Finish); break;
+                case "approve-reviewed":
+                    if (_swarmRun!=Value("run")) throw new InvalidOperationException("This Swarm has ended.");
+                    data=await Task.Run(()=>review.ApproveReviewed(Value("run")));
+                    break;
                 case "html": data=await Task.Run(()=>review.Html(file)); break;
                 case "compare": data=review.Compare(file); break;
                 case "approve": case "undo":

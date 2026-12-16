@@ -18,6 +18,7 @@ fixture = """
     <div id="tools"></div>
   </div>
   <div data-composer-card><textarea></textarea>
+    <button id="access" aria-label="Access mode, current: Workspace Write">Workspace Write</button>
     <button aria-label="Stop generating" hidden>Stop</button>
     <button aria-label="Send message">Send</button>
   </div>
@@ -36,7 +37,8 @@ bridge.postMessage=m=>{
   events.push(m);
   if(m.type==='lime-studio-ready') setTimeout(()=>receive({type:'lime-library',library:{},local:true}),0);
 };
-const [stopBtn,sendBtn]=document.querySelectorAll('[data-composer-card] button');
+const stopBtn=document.querySelector('button[aria-label="Stop generating"]');
+const sendBtn=document.querySelector('button[aria-label="Send message"]');
 stopBtn.onclick=()=>{window.stops++;stopBtn.hidden=true;};
 sendBtn.onclick=()=>{sent.push(document.querySelector('textarea').value);document.querySelector('textarea').value='';};
 window.run=text=>{document.querySelector('.thinkBody').textContent=text;stopBtn.hidden=false;};

@@ -38,6 +38,10 @@ with sync_playwright() as p:
                 '<button id="test">Go</button><script>const button=document.querySelector("#test");button.onclick=()=>button.textContent="Done";window.limeTest=()=>{button.click();return button.textContent==="Done"}</script>';
               if(m.op==='after')window.edits=[{file:'index.html',kind:'Edited',id:'1',bee:'Pilot'}];
               if(m.op==='approve')window.edits=[];
+              if(m.op==='approve-reviewed'){
+                window.edits=window.edits.map(item=>({...item,approved:true}));
+                reply.data=window.edits.length;
+              }
               reply.changes=window.edits||[];
               if(m.op==='compare')reply.data={before:'old\\nkeep\\na',after:'new\\nkeep\\nb'};
             }
@@ -109,6 +113,7 @@ with sync_playwright() as p:
     turn("LIME REVIEW: Check flight | Simulator | Test controls","Reviewer")
     assert "limeTest completed" in page.evaluate("sent.at(-1)")
     saved=page.evaluate("events.filter(e=>e.type==='lime-library-save').at(-1).library")
+    assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
     el("#cancelSwarm").click()
     expect(draft).to_have_value("Follow up after review")
     el("#reviewFiles").click()
@@ -130,6 +135,81 @@ with sync_playwright() as p:
     expect(el("#activity")).to_have_text("Coordinator is working")
     assert "Resume" in page.evaluate("sent.at(-1)") and "Repaired" in page.evaluate("sent.at(-1)")
     expect(el("#swarmGraph .worker")).to_have_count(3)
+    # A fresh run uses the current selector. No approval before the Reviewer
+    # passes, and approval preserves the comparison and undo action.
+    page.evaluate("broken=false")
+    turn("LIME TASK: Pilot | Polish the flight deck | Layout | Check width","Pilot")
+    turn("Adjusted.\nLIME REPORT","Coordinator")
+    turn("LIME REVIEW: Verify | Layout | Width","Reviewer")
+    turn("Width checked.\nLIME APPROVED","Coordinator")
+    assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
+    page.evaluate("answer('All checks passed.')")
+    expect(el("#activity")).to_have_text("Review passed")
+    el("#reviewFiles").click()
+    expect(el("#autoApprove")).to_be_checked()
+    expect(el("#fileList")).to_contain_text("Auto-approved")
+    el("#fileList button").click()
+    expect(el("#undoFile")).to_be_visible()
+    expect(el("#keepFile")).to_have_text("Dismiss comparison")
+    el("#autoApprove").uncheck()
+    prefs=page.evaluate("events.filter(e=>e.type==='lime-library-save').at(-1).library")
+    assert prefs["projects"][0]["autoApprove"] is False
+    boot()
+    page.evaluate("library=>receive({type:'lime-library',library,local:true})",prefs)
+    page.evaluate("broken=false")
+    el("#more").click()
+    el("#openLab").click()
+    el("#linkProject").click()
+    el("#changesTab").click()
+    expect(el("#autoApprove")).not_to_be_checked()
+    def access(label):
+        page.evaluate("label=>document.querySelector('#access').setAttribute('aria-label',label)",label)
+    access("Access mode, current: Full access")
+    expect(el("#fileAccess")).to_contain_text("Full access")
+    el("#labClose").click()
+    el("#swarm").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    expect(el("#swarmAccess")).to_contain_text("Manual file review")
+    turn("LIME TASK: Pilot | Check gauges | Cockpit | Dimensions","Pilot")
+    turn("Gauges ready.\nLIME REPORT","Coordinator")
+    turn("LIME REVIEW: Gauge layout | Cockpit | Width","Reviewer")
+    turn("Checked.\nLIME APPROVED","Coordinator")
+    page.evaluate("answer('Finished.')")
+    expect(el("#activity")).to_have_text("Review passed")
+    assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
+    access("Access mode, current: Read Only")
+    expect(el("#swarmMode")).to_have_value("plan")
+    expect(el("#swarmMode")).to_be_disabled()
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    assert "Read-only planning" in page.evaluate("sent.at(-1)")
+    el("#cancelSwarm").click()
+    access("访问模式，当前：完全权限")
+    expect(el("#swarmMode")).to_have_value("full")
+    expect(el("#swarmAccess")).to_contain_text("Full access")
+    access("Access mode, current: Custom")
+    expect(el("#swarmAccess")).to_contain_text("Manual review")
+    # On a resumed run with eight assignments, Full access skips the
+    # checkpoint. A live downgrade must immediately stop the new specialist.
+    boot()
+    record=saved["projects"][0]["swarmSave"]
+    record["jobs"]=(record["jobs"]*8)[:8]
+    page.evaluate("library=>receive({type:'lime-library',library,local:true})",saved)
+    access("Access mode, current: Full access")
+    el("#more").click()
+    el("#openLab").click()
+    el("#linkProject").click()
+    expect(el("#labBody")).to_be_visible()
+    el("#labClose").click()
+    el("#swarmMenu").click()
+    el("#savedSwarm summary").click()
+    el("#continueRun").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    turn("LIME TASK: Pilot | Assignment nine | Cockpit | Landing lights","Pilot")
+    access("Access mode, current: Read Only")
+    expect(el("#activity")).to_have_text("Swarm ended")
+    expect(el("#swarmHint")).to_contain_text("Read Only")
+    assert page.evaluate("stopBtn.hidden && !events.some(e=>e.op==='approve-reviewed')")
     assert not errors,errors
     browser.close()
-    print("Enhance, GPU scheduling, previews, file review, automatic correction and restart passed")
+    print("Enhance, GPU scheduling, previews, file review, automatic correction, restart and DSH permission checks passed")

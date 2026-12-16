@@ -6,13 +6,28 @@ Click **Swarm** or **ComfyUI** to send a guided prompt in embedded Chat. The ass
 
 Type your idea and click **Enhance** beside ComfyUI. **Ask me questions** uses the running Strata model to clarify your goal. Answer the questions that matter and choose **Build detailed prompt**. Review the result, then choose **Use in Chat** to replace your draft or **Copy** to keep both versions. You decide when to send. **Offline template** works without a loaded model. The embedded plugin sends the brief and answers to local Strata and has no project tools.
 
+## Permissions and approval
+
+Use the **access selector below the Chat draft** for this conversation. DSH applies its configured default to new sessions. Change **Default session permission** in DSH settings for future chats. LIME reads the active selector, including after a restart. It leaves the DSH profile and confirmation dialogs intact.
+
+| DSH selection | Swarm behavior |
+| --- | --- |
+| Workspace Write | The standard default. Bees work in the workspace. DSH can still request approval for other actions. |
+| Read Only | Planning only. Switching to this during editing stops the run. Change access before resuming edits. |
+| Auto review | DSH uses its experimental tool review when supported and may ask you about denied actions. |
+| Full access | DSH permits broader file and command access. Swarm also continues past the usual eight-assignment pause. Use this only with trusted work. |
+
+**Chat tools → Project testing & changes → Changes → Auto-approve after review** is on by default for each LIME project. Turn it off for manual file review. This controls LIME’s record of edits already written to disk. DSH decides which tools can run. LIME never accepts a permission dialog on your behalf.
+
+For linked projects with a recognized writable mode, LIME marks the current run’s files approved after the Reviewer passes, enabled checks succeed and the Coordinator finishes. Stopped runs, unresolved failures, edits still pending from earlier runs, unknown permission modes and files changed again since recording stay manual. **Undo file** remains available on auto-approved files until the comparison is dismissed, replaced or cleared. Explicit model choices, model switch confirmations and DSH prompts still apply.
+
 ## Project testing and changes
 
 1. Open your project in DSH. Under **Chat tools → Project testing & changes**, use **Link folder** to select the same trusted project directory. This grants access to local files for the current Chat page. It does not switch DSH workspaces. Link before starting Swarm.
 2. Select an HTML page and device size. The preview scales to fit and refreshes after local saves. Turn off **Live reload** to keep the current view. The frame runs local scripts. It limits network access, forms, storage and navigation. Use trusted projects with local dependencies. A build or development server may still be needed for source projects.
 3. **Send issue to Swarm** includes your description, the page and viewport, up to five recent click targets and five errors. Check for private data before sending. The Coordinator starts a new task.
 4. **Test results → Run checks** runs desktop and phone previews. LIME checks for startup errors, missing resources, blank content, missing link targets and horizontal overflow. Each size has a nine-second timeout. Keep **Run during review** on to repeat these checks before Swarm approves the selected page. Failures go back to the Coordinator for up to two correction rounds, even if the Reviewer says the page passed. Read-only plans skip automatic launches.
-5. **Changes** shows supported files added, changed or deleted during specialist turns. Click a filename to compare versions. After Swarm stops, **Approve** keeps the current file and **Undo file** restores the earlier copy or removes a new file after confirmation. Edits have already been written to disk. Newer edits block undo. Manual edits during a turn can appear under the bee’s name. Keep a separate backup.
+5. **Changes** shows supported files added, changed or deleted during specialist turns. Click a filename to compare versions. After Swarm stops, **Approve** keeps a pending file and **Undo file** restores the earlier copy or removes a new file after confirmation. Edits have already been written to disk. Newer edits block undo. Manual edits during a turn can appear under the bee’s name. Keep a separate backup.
 
 For a functional test, expose a function in the page. It may return a promise. Throw an error or return false on failure. For example, a counter with a reset button could use this check.
 
@@ -98,7 +113,7 @@ Load one Strata model, select the running model in embedded Chat and click **Swa
 
 Each bee has its own color. The working bee bobs and the resting bees show a small Z. The arrows follow handoffs. There is no fixed team size. Browse six bees at a time around the Coordinator with the arrow buttons. The graph follows the next handoff automatically. Expand **Handoff history** to inspect the tasks and reports. Hover over an entry for the model.
 
-The panel pauses before the next assignment after each group of eight. Click **Continue** to keep the same team working. This limits unattended work on a local PC. Review assignments count toward this checkpoint. Model context and available memory still limit long runs.
+Outside Full access, the panel pauses before the next assignment after each group of eight. Click **Continue** to keep the same team working. This limits unattended work on a local PC. Review assignments count toward this checkpoint. Model context and available memory still limit long runs.
 
 ### Resume work
 

@@ -32,7 +32,30 @@ try
     review.Finish();
     review.Decide("index.html",review.Version("index.html"),false);
     Check(review.List().Length==0 && File.ReadAllText(page)=="updated","approve edited file");
-    Console.WriteLine("Project review and undo passed");
+    review.Begin("Pending","old");
+    File.WriteAllText(page,"earlier edit");
+    review.Finish();
+    review.Begin("UI","new");
+    File.WriteAllText(page,"combined edit");
+    File.WriteAllText(css,"new file");
+    File.WriteAllText(js,"changed");
+    review.Finish();
+    File.WriteAllText(js,"manual");
+    Check(review.ApproveReviewed("other")==0 && review.ApproveReviewed("new")==1,
+        "only unchanged files in this run auto-approve");
+    Check(review.ApproveReviewed("new")==0,"automatic review is idempotent");
+    review.Decide("layout.css",review.Version("layout.css"),true);
+    Check(!File.Exists(css) && File.ReadAllText(js)=="manual","auto-approved file can still be undone");
+    review.Begin("Navigation","third");
+    File.WriteAllText(css,"approved state");
+    review.Finish();
+    Check(review.ApproveReviewed("third")==1,"approve fresh revision");
+    review.Begin("Design","fourth");
+    File.WriteAllText(css,"next edit");
+    review.Finish();
+    review.Decide("layout.css",review.Version("layout.css"),true);
+    Check(File.ReadAllText(css)=="approved state","undo only the last run after approval");
+    Console.WriteLine("Project review, automatic approval and undo passed");
     // Real switching logic, with a deterministic in-memory Strata host.
     var actions = new List<string>();
     string running = "A";
