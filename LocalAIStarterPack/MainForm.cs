@@ -109,7 +109,6 @@ public sealed partial class MainForm : Form
     private readonly Dictionary<string, McpServerConfig> _pendingMcpUpserts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (McpServerConfig Config, bool KeepSaved)> _pendingMcpRemovals = new(StringComparer.OrdinalIgnoreCase);
 
-    private string? _lastAutoFollowedLoadedId;
     private bool _strataNeedsRestart;
     private bool _dshNeedsRestart;
 

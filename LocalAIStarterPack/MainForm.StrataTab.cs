@@ -31,6 +31,8 @@ public sealed partial class MainForm
             : $"{(target.IsVirtualCatalogProfile ? "Editing preset" : "Editing")} · {EditingLabel(target)}";
         header.Subtitle = target is null ? _librarySubtitle : $"Running · {running}     |     File · {target.FileName}";
         header.Invalidate();
+        if (target != null && _engineSaveButton is { IsDisposed: false } save)
+            save.Text = FindLoadedCatalogModelIdForConfig(target) is null ? "Save settings" : "Save & reload";
     }
 
     // ==================== TAB 4: MODELS & STRATA ENGINE TWEAKS ====================
@@ -57,7 +59,6 @@ public sealed partial class MainForm
 
     private bool SelectRunningForTuning()
     {
-        if (!_prefs.AutoFollowLoadedModel) return true;
         if (RunningModelConfig() is { } model) return TrySetEditingTarget(model);
         if (_strataNativeState?.ActiveOrLoadingInstance == null && string.IsNullOrWhiteSpace(_liveTelemetry.StrataApiModelId)) return true;
         _statusBanner.ShowMessage("Could not match the running model. Choose Edit next to the model you want.", AppleBadgeTone.Orange);
@@ -940,8 +941,7 @@ public sealed partial class MainForm
             .ToList();
 
         const int rowH = 42;
-        const int autoRowH = 38;
-        int estH = 142 + (hiddenFeatures.Count * rowH + 8) + 14 + 20 + (4 * autoRowH + 8) + 40;
+        int estH = (model.IsVirtualCatalogProfile ? 98 : 142) + hiddenFeatures.Count * rowH + 8;
         int w = InnerWidthFor(host, estH);
         int y = 0;
 
@@ -1055,44 +1055,6 @@ public sealed partial class MainForm
             hy += rowH;
         }
         host.Controls.Add(hiddenCard);
-        y = hiddenCard.Bottom + 14;
-
-        var lblAuto = CreateSectionLabel("AUTOMATION & LIVE SYNC", 320);
-        lblAuto.Location = new Point(6, y);
-        host.Controls.Add(lblAuto);
-        y += 20;
-
-        var autoCard = new AppleCardPanel
-        {
-            Location = new Point(0, y),
-            Size = new Size(w, autoRowH + 8),
-            DrawRowDividers = false,
-            DividerLeftInset = 14,
-        };
-
-        var cbFollow = new AppleCheckBox
-        {
-            Location = new Point(0, 4),
-            Size = new Size(w, autoRowH),
-            Title = "Open tuning for the running Strata model",
-            Subtitle = "You can still select a different model with Change model.",
-            Enabled = !_isBusy,
-        };
-        cbFollow.SetCheckedSilent(_prefs.AutoFollowLoadedModel);
-        cbFollow.CheckedChanged += (_, _) =>
-        {
-            if (_suppressEvents) return;
-            _prefs.AutoFollowLoadedModel = cbFollow.Checked;
-            UserPrefsService.Save(_prefs);
-            if (_prefs.AutoFollowLoadedModel)
-            {
-                _lastAutoFollowedLoadedId = null;
-                RefreshAllState(showToast: false, allowAutoSelect: true);
-            }
-        };
-
-        autoCard.Controls.Add(cbFollow);
-        host.Controls.Add(autoCard);
     }
 
     // --- STRATA SUB-TAB 3: ALL MODELS ---
@@ -1233,23 +1195,7 @@ public sealed partial class MainForm
         string? prevFilePath = _activeModel is { IsVirtualCatalogProfile: false } ? _activeModel.FilePath : null;
         string? prevCatalogKey = _activeModel is { IsVirtualCatalogProfile: true } ? _activeModel.CatalogKey : null;
 
-        StrataModelConfig? chosen = null;
-
-        if (_prefs.AutoFollowLoadedModel && allowAutoSelect && !string.IsNullOrEmpty(_strataSnap.LoadedModelConfigPath))
-        {
-            var loadedModel = _strataSnap.Models.FirstOrDefault(m =>
-                m.FilePath.Equals(_strataSnap.LoadedModelConfigPath, StringComparison.OrdinalIgnoreCase));
-            if (loadedModel is not null)
-            {
-                string loadedId = _strataSnap.LoadedModel?.ModelId ?? loadedModel.ModelName;
-                if ((string.IsNullOrEmpty(prevFilePath) && string.IsNullOrEmpty(prevCatalogKey)) ||
-                    !string.Equals(_lastAutoFollowedLoadedId, loadedId, StringComparison.OrdinalIgnoreCase))
-                {
-                    chosen = loadedModel;
-                    _lastAutoFollowedLoadedId = loadedId;
-                }
-            }
-        }
+        StrataModelConfig? chosen = allowAutoSelect ? RunningModelConfig() : null;
 
         if (chosen is null && !string.IsNullOrEmpty(prevCatalogKey))
         {
@@ -1270,8 +1216,6 @@ public sealed partial class MainForm
             if (_strataSnap.Models.Count > 0)
             {
                 chosen = _strataSnap.Models[0];
-                if (chosen.IsCurrentlyLoaded)
-                    _lastAutoFollowedLoadedId = _strataSnap.LoadedModel?.ModelId ?? chosen.ModelName;
             }
             else
             {
@@ -1845,32 +1789,31 @@ public sealed partial class MainForm
         return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
     }
 
+    private void FollowRunningModelIfIdle()
+    {
+        // Only a new editing session should follow a switch. Keep the current file
+        // pinned while editing or when there are changes waiting to be applied.
+        if (_isBusy || _expandedSettingsPath != null || _strataSubTabIndex != 4 || HasPendingStrataChanges()) return;
+        if (RunningModelConfig() is { } running) TrySetEditingTarget(running);
+    }
+
     private void PollLiveStrataState()
     {
-        int currentConfigFiles = 0;
-        foreach (var dir in _strataSnap.InstallDirectories)
+        if (!_strataSnap.ConfigFiles.Matches(new StrataConfigIndex(_strataSnap.InstallDirectories)))
         {
-            try
+            // No need to rescan plugins, skills, hardware or recreate unrelated pages.
+            var previous = _strataSnap;
+            _strataSnap = _strataService.ScanEnvironment();
+            bool editing = _expandedSettingsPath != null || (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex != 4);
+            if (!editing) SyncActiveStrataModel(allowAutoSelect: true);
+            if (_mainTabs.SelectedIndex == 4)
             {
-                currentConfigFiles += Directory.GetFiles(dir, "strata-*.json", SearchOption.TopDirectoryOnly)
-                    .Count(f => !Path.GetFileName(f).EndsWith(".shared-settings.json", StringComparison.OrdinalIgnoreCase));
+                if (editing && _strataSubTabIndex != 3) UpdateEditingHeader();
+                else RebuildStrataSubTabContent(preserveScroll: true);
             }
-            catch { /* Ignore */ }
-        }
-
-        if (currentConfigFiles != _strataSnap.Models.Count)
-        {
-            RefreshAllState(showToast: false, allowAutoSelect: true);
-            return;
-        }
-
-        if (_activeModel is { IsVirtualCatalogProfile: false } activeReal && !HasPendingStrataChanges() && File.Exists(activeReal.FilePath))
-        {
-            if (File.GetLastWriteTimeUtc(activeReal.FilePath) > activeReal.LastWriteUtc.AddMilliseconds(250))
-            {
-                RefreshAllState(showToast: false, allowAutoSelect: false);
-                return;
-            }
+            else if (_mainTabs.SelectedIndex == 0 && previous.Models.Count != _strataSnap.Models.Count)
+                RebuildActiveMainTab();
+            UpdateBottomBar();
         }
 
         bool nowRunning = _strataHost.IsOwnedByLimeHub || _liveTelemetry.StrataApiOnline;
@@ -1896,25 +1839,13 @@ public sealed partial class MainForm
                 matched.IsCurrentlyLoaded = true;
                 matched.LoadedState = nowLoadedInfo!.State;
                 _strataSnap.LoadedModelConfigPath = matched.FilePath;
-
-                if (_prefs.AutoFollowLoadedModel && !HasPendingStrataChanges() && _expandedSettingsPath is null &&
-                    (_mainTabs.SelectedIndex != 4 || _strataSubTabIndex == 4) && !string.Equals(_lastAutoFollowedLoadedId, nowLoadedInfo.ModelId, StringComparison.OrdinalIgnoreCase))
-                {
-                    _lastAutoFollowedLoadedId = nowLoadedInfo.ModelId;
-                    TrySetEditingTarget(matched);
-                    if (_mainTabs.SelectedIndex == 4) RebuildActiveMainTab();
-                    if (_mainTabs.SelectedIndex == 4)
-                        _statusBanner.ShowMessage($"Auto-selected loaded model: {matched.DisplayName} ({matched.QuantTag}).", AppleBadgeTone.Green);
-                    return;
-                }
-            }
-            else if (nowLoadedInfo is null)
-            {
-                _lastAutoFollowedLoadedId = null;
             }
 
-            if (_mainTabs.SelectedIndex is 0 or 4)
-                RebuildActiveMainTab();
+            FollowRunningModelIfIdle();
+            if (_mainTabs.SelectedIndex == 4)
+                UpdateEditingHeader();
+            else if (_mainTabs.SelectedIndex == 0)
+                RefreshHeroMetricStrips();
             UpdateBottomBar();
         }
     }

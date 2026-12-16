@@ -5,6 +5,20 @@ using System.Text.Json.Nodes;
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    var unfinished = Path.Combine(dir.FullName, "strata-unfinished.json");
+    File.WriteAllText(unfinished, "{");
+    File.WriteAllText(Path.Combine(dir.FullName, "strata-.json"), "{}");
+    File.WriteAllText(Path.Combine(dir.FullName, "strata-a.shared-settings.json"), "{}");
+    StrataConfigIndex Poll() => new([dir.FullName]);
+    var files = Poll();
+    Check(files.Paths.Single() == unfinished && files.Matches(Poll()), "ignore unchanged incomplete configs and sidecars");
+    File.WriteAllText(unfinished, "{}");
+    Check(!files.Matches(Poll()), "detect completion of a partially written config");
+    files = Poll();
+    File.Move(unfinished, Path.Combine(dir.FullName, "strata-renamed.json"));
+    Check(!files.Matches(Poll()), "detect replacement at the same file count");
+    Console.WriteLine("Config polling and partial downloads passed");
+
     var prefs = new UserPreferences();
     Check(prefs.AutoLoadLastStrataModel, "restore enabled by default");
     var nativeState = new StrataNativeStateSnapshot { HostReachable = true };
@@ -22,9 +36,15 @@ try
     nativeState.Catalog[1].IsReady = true;
     var next = new StrataNativeStateSnapshot { HostReachable = true };
     next.Catalog.AddRange(nativeState.Catalog.Select(c => c with { }));
-    Check(nativeState.SameLibraryAs(next), "no redraw on identical poll");
+    Check(nativeState.SameLibraryLayoutAs(next), "no redraw on identical poll");
+    next.Jobs.Add(new() { Id = "a", State = "running", ProgressPct = 1 });
+    Check(!nativeState.SameLibraryLayoutAs(next), "show new job");
+    nativeState.Jobs.Add(next.ActiveJob with { ProgressPct = 2, Summary = "Downloading" });
+    Check(nativeState.SameLibraryLayoutAs(next), "progress updates only the job card");
+    next.Jobs.Clear();
+    nativeState.Jobs.Clear();
     nativeState.Instances.Add(new() { Status = "loading", Model = "Qwen3.8" });
-    Check(!nativeState.SameLibraryAs(next) && nativeState.StartupModel(prefs) is null, "preserve ongoing load");
+    Check(!nativeState.SameLibraryLayoutAs(next) && nativeState.StartupModel(prefs) is null, "preserve ongoing load");
     nativeState.Instances[0].Status = "ready";
     nativeState.Instances.Add(new() { Status = "ready", IsDefault = true, Model = "35B" });
     Check(nativeState.StartupModel(prefs) is null && nativeState.ActiveReadyInstance?.Model == "35B", "prefer running default");

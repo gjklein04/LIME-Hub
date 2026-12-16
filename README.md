@@ -8,7 +8,7 @@
 
 **Settings → Auto-load last used model** is on by default. LIME remembers the last Strata model that finished loading. When there is no history, it can load a single installed model automatically. If multiple models are available, choose one in **Models**. If the remembered file is gone, LIME waits for your choice.
 
-**Models → Edit running model** opens the active model’s settings. Use **Edit** on another row to choose a different model. Check **Editing** and **Running** before saving. **Advanced settings** reveals memory, cache, CPU and drafting options without losing edits. **Chat → Models** lets you switch to Unsloth for the session and return to Strata.
+**Models → Edit running model** opens the active model’s settings. **Presets & tuning** and **Loop recovery** automatically follow the running Strata model when opened from the library. Once you start editing, the target stays pinned even if Strata switches models. Use **Edit** on another row to choose a different model. Check **Editing** and **Running** before saving. **Advanced settings** reveals memory, cache, CPU and drafting options without losing edits. **Chat → Models** lets you switch to Unsloth for the session and return to Strata.
 
 - **Repeated thinking** — Open **Models → Loop recovery**. Confirm the editing target, click **Enable recovery and limit thinking**, then **Apply & Save**. This enables Strata’s recovery and auto-close options and uses a 4,096-token thinking limit if none is set. Change the limit or select Auto to remove it. Individual requests can override the model default. Start a new chat after reload.
 - **If thinking still repeats**, choose **Stop** to end a detected loop, or **Still repeating?** to disable thinking, effort and the adapter. This can reduce reasoning quality. Restore Thinking Mode and Reasoning Effort to Auto under model Settings. Re-enable any desired adapter separately.
@@ -21,7 +21,7 @@
 
 ### Screenshots
 
-[Setup](docs/screenshots/model-controls/final-setup.png) · [Model library](docs/screenshots/model-controls/library.png) · [Model editor](docs/screenshots/model-controls/editor.png) · [Advanced settings](docs/screenshots/model-controls/advanced.png) · [Presets](docs/screenshots/model-controls/final-presets.png) · [Loop adapter](docs/screenshots/model-controls/final-loop.png) · [Control vector](docs/screenshots/model-controls/projection.png) · [Recovery](docs/screenshots/model-controls/final-recovery.png) · [Recovery in light mode](docs/screenshots/model-controls/light-rec.png) · [Settings](docs/screenshots/model-controls/automation.png)
+[Setup](docs/screenshots/model-controls/final-setup.png) · [Model library](docs/screenshots/model-controls/library.png) · [Model editor](docs/screenshots/model-controls/editor.png) · [Advanced settings](docs/screenshots/model-controls/advanced.png) · [Editing a different model](docs/screenshots/model-controls/pinned.png) · [Presets](docs/screenshots/model-controls/final-presets.png) · [Loop adapter](docs/screenshots/model-controls/final-loop.png) · [Control vector](docs/screenshots/model-controls/projection.png) · [Recovery](docs/screenshots/model-controls/final-recovery.png) · [Recovery in light mode](docs/screenshots/model-controls/light-rec.png) · [Settings](docs/screenshots/model-controls/automation.png)
 
 Captured from the Windows build running offline under Wine with a sample Qwen4 configuration and the official adapter. The online download button becomes **Download settings** in offline mode.
 

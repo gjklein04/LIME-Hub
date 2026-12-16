@@ -14,7 +14,6 @@ public sealed class UserPreferences
     public bool? PreferDarkTheme { get; set; }
     public bool AutoLoadLastStrataModel { get; set; } = true;
     public string? LastReadyStrataModelId { get; set; }
-    public bool AutoFollowLoadedModel { get; set; } = true;
     public bool AutoSave { get; set; } = false;
     public bool AutoRestart { get; set; } = true;
     public string PreferredDshProfile { get; set; } = "desktop";

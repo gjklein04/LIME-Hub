@@ -77,12 +77,12 @@ public sealed class StrataNativeStateSnapshot
         ?? Instances.FirstOrDefault(i => i.IsDefault && i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase))
         ?? Instances.FirstOrDefault(i => i.Status.Equals("loading", StringComparison.OrdinalIgnoreCase));
 
-    public bool SameLibraryAs(StrataNativeStateSnapshot other) =>
+    public bool SameLibraryLayoutAs(StrataNativeStateSnapshot other) =>
         HostReachable == other.HostReachable && Checking == other.Checking &&
         EngineVersion == other.EngineVersion && EngineBackend == other.EngineBackend &&
         AutoLoadEnabled == other.AutoLoadEnabled && PromptCacheSpreadEnabled == other.PromptCacheSpreadEnabled &&
         DownloadDirectory == other.DownloadDirectory && DownloadSource == other.DownloadSource &&
-        RamReserveGib == other.RamReserveGib && ActiveJob == other.ActiveJob &&
+        RamReserveGib == other.RamReserveGib && ActiveJob?.Id == other.ActiveJob?.Id &&
         Instances.SequenceEqual(other.Instances) && Catalog.SequenceEqual(other.Catalog);
 
     // Only use a catalog ID accepted by /api/native/load. Never substitute a

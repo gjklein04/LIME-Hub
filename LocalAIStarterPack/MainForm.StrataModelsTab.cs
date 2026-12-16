@@ -55,6 +55,8 @@ public sealed partial class MainForm
         RememberReadyStrataModel();
     }
 
+    private AppleCardPanel? _strataJobCard;
+    private AppleButton? _engineSaveButton;
     private bool _refreshingStrataNative;
     private bool _strataShowEngineSettings;
     private bool? _strataShowInstallCatalog;
@@ -98,17 +100,24 @@ public sealed partial class MainForm
             SyncChatDefaultToRunningStrata();
             UpdateChatActiveModelHeader();
 
-            if (_mainTabs.SelectedIndex == 4 && _strataSubTabIndex == 4 && !_isBusy)
+            FollowRunningModelIfIdle();
+            if (_mainTabs.SelectedIndex != 4 || _isBusy) return;
+            if (_strataSubTabIndex != 4 || _expandedSettingsPath != null)
             {
-                // Preserve focus and open controls between identical telemetry polls.
-                if (!forceRefresh && previous != null && previous.SameLibraryAs(next)) return;
-                if (_expandedSettingsPath != null && !forceRefresh)
-                {
+                // A refresh can finish after the user has already opened an editor.
+                // Keep its controls, focus, dropdowns and scroll position intact.
+                if (previous?.ActiveOrLoadingInstance != next.ActiveOrLoadingInstance)
                     UpdateEditingHeader();
-                    return;
-                }
-                RebuildStrataSubTabContent(preserveScroll: true);
+                return;
             }
+
+            if (!forceRefresh && previous != null && previous.SameLibraryLayoutAs(next))
+            {
+                if (previous.ActiveJob != next.ActiveJob && _strataJobCard is { IsDisposed: false })
+                    _strataJobCard.Invalidate();
+                return;
+            }
+            RebuildStrataSubTabContent(preserveScroll: true);
         }
         catch { /* Host offline */ }
         finally
@@ -287,6 +296,7 @@ public sealed partial class MainForm
         y = hostCard.Bottom + 16;
 
         // Active Background Job Banner (Downloads / Loads / Updates)
+        _strataJobCard = null;
         if (state?.ActiveJob is { } job)
         {
             var jobCard = new AppleCardPanel
@@ -314,19 +324,21 @@ public sealed partial class MainForm
             };
             jobCard.Controls.Add(btnCancelJob);
 
+            _strataJobCard = jobCard;
             jobCard.Paint += (_, e) =>
             {
+                var progress = _strataNativeState?.ActiveJob ?? job;
                 var g = e.Graphics;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 var p = AppleTheme.Current;
                 using var tf = AppleTheme.MakeFont(9.0f, FontStyle.Bold);
                 using var sf = AppleTheme.MakeFont(7.9f, FontStyle.Regular);
-                string pct = job.ProgressPct is double pr ? $" ({pr:0.#}%)" : "";
-                TextRenderer.DrawText(g, $"Running: {job.Kind} {job.Model ?? ""}{pct}".Trim(), tf,
+                string pct = progress.ProgressPct is double pr ? $" ({pr:0.#}%)" : "";
+                TextRenderer.DrawText(g, $"Running: {progress.Kind} {progress.Model ?? ""}{pct}".Trim(), tf,
                     new Rectangle(16, 8, w - 116, 20), p.AccentBlue,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, string.IsNullOrWhiteSpace(job.Summary) ? "Working…" : job.Summary, sf,
+                TextRenderer.DrawText(g, string.IsNullOrWhiteSpace(progress.Summary) ? "Working…" : progress.Summary, sf,
                     new Rectangle(16, 29, w - 116, 18), p.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -335,7 +347,7 @@ public sealed partial class MainForm
                 using (var trackBrush = new SolidBrush(p.CardDivider))
                     g.FillPath(trackBrush, trackPath);
 
-                double ratio = job.ProgressPct is double pVal ? Math.Clamp(pVal / 100.0, 0.03, 1.0) : 0.25;
+                double ratio = progress.ProgressPct is double pVal ? Math.Clamp(pVal / 100.0, 0.03, 1.0) : 0.25;
                 var fillRect = new RectangleF(trackRect.X, trackRect.Y, (float)(trackRect.Width * ratio), trackRect.Height);
                 using (var fillPath = AppleTheme.RoundedRect(fillRect, 2.2f))
                 using (var fillBrush = new SolidBrush(p.AccentBlue))
@@ -1313,7 +1325,8 @@ public sealed partial class MainForm
             {
                 _engineDraftChanged = true;
                 onSelected(val);
-                RebuildStrataSubTabContent(preserveScroll: true);
+                pill.Left = w - pill.Width - 14;
+                row.Invalidate();
             };
             row.Controls.Add(pill);
             row.Paint += (_, e) =>
@@ -1482,6 +1495,7 @@ public sealed partial class MainForm
             Location = new Point(w - 168, 15),
             Enabled = !_isBusy,
         };
+        _engineSaveButton = btnSave;
         btnSave.Click += async (_, _) => await SaveModelEngineSettingsAndReloadAsync(targetModel, draft.Clone());
         footer.Controls.Add(btnSave);
 

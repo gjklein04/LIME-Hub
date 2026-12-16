@@ -178,9 +178,40 @@ public sealed class StrataModelConfig
     public ModelTweakState CurrentState { get; set; } = new();
 }
 
+// Compare the files discovered on disk, not the subset that parsed successfully.
+// A partially written config should trigger one scan and another when it is completed.
+public sealed class StrataConfigIndex
+{
+    private readonly Dictionary<string, (long Size, DateTime Written)> _files = new(StringComparer.OrdinalIgnoreCase);
+    public IEnumerable<string> Paths => _files.Keys;
+
+    public StrataConfigIndex(IEnumerable<string> directories)
+    {
+        foreach (var directory in directories)
+        {
+            try
+            {
+                foreach (var file in new DirectoryInfo(directory).EnumerateFiles("strata-*.json"))
+                {
+                    if (file.Name.Length <= "strata-.json".Length ||
+                        file.Name.EndsWith(".shared-settings.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    _files[file.FullName] = (file.Length, file.LastWriteTimeUtc);
+                }
+            }
+            catch (IOException) { /* Directory unavailable during a download or uninstall. */ }
+            catch (UnauthorizedAccessException) { /* Skip inaccessible install directories. */ }
+        }
+    }
+
+    public bool Matches(StrataConfigIndex other) =>
+        _files.Count == other._files.Count &&
+        _files.All(pair => other._files.TryGetValue(pair.Key, out var version) && version == pair.Value);
+}
+
 public sealed class StrataEnvironmentSnapshot
 {
     public List<string> InstallDirectories { get; } = [];
+    public StrataConfigIndex ConfigFiles { get; internal set; } = new([]);
     public List<StrataModelConfig> Models { get; } = [];
     public List<string> DownloadingModels { get; } = [];
     public string? ShippedEspVectorPath { get; set; }
@@ -1257,31 +1288,14 @@ public sealed class StrataService
         }
 
         // 2. Discover strata-*.json run configs
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var dir in snap.InstallDirectories)
+        snap.ConfigFiles = new StrataConfigIndex(snap.InstallDirectories);
+        foreach (var file in snap.ConfigFiles.Paths)
         {
-            try
-            {
-                foreach (var file in Directory.GetFiles(dir, "strata-*.json", SearchOption.TopDirectoryOnly))
-                {
-                    var name = Path.GetFileName(file);
-                    if (name.EndsWith(".shared-settings.json", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    if (name.Length <= "strata-.json".Length)
-                        continue;
-                    if (!seenFiles.Add(file))
-                        continue;
-
-                    var model = ParseModelConfig(file);
-                    if (model is not null)
-                    {
-                        snap.Models.Add(model);
-                        if (string.IsNullOrEmpty(snap.ControlDir) && !string.IsNullOrEmpty(model.ControlDir) && Directory.Exists(model.ControlDir))
-                            snap.ControlDir = model.ControlDir;
-                    }
-                }
-            }
-            catch { /* Skip unreadable directory */ }
+            var model = ParseModelConfig(file);
+            if (model is null) continue;
+            snap.Models.Add(model);
+            if (string.IsNullOrEmpty(snap.ControlDir) && !string.IsNullOrEmpty(model.ControlDir) && Directory.Exists(model.ControlDir))
+                snap.ControlDir = model.ControlDir;
         }
 
         // 3. Detect in-progress model downloads
