@@ -183,6 +183,35 @@ jobs:
           path: dist/LIME-Harness-*-Unified-win-x64.zip*
           retention-days: 14
 
+      # The web installer always fetches the public release. For a manual branch
+      # build, also package the current commit so it can be tested before tagging.
+      - name: Build offline preview installer
+        if: github.ref_type == 'branch' && inputs.release_tag == '' && !inputs.unified_only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Could not install Inno Setup" }
+          }
+          $revision = $env:GITHUB_SHA.Substring(0, 8)
+          & $compiler /Qp "/DRevision=$revision" installer\Preview.iss
+          if ($LASTEXITCODE -ne 0) { throw "Preview installer compilation failed" }
+          $setup = Get-Item "dist\preview\LIME-Harness-$revision-Setup.exe"
+          $digest = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($setup.Name)" | Set-Content "$($setup.FullName).sha256" -Encoding ascii
+
+      - name: Upload preview installer
+        if: github.ref_type == 'branch' && inputs.release_tag == '' && !inputs.unified_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: LIME-Harness-Preview-Setup-win-x64
+          path: dist/preview/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       - name: Attach Unified Bundle to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
