@@ -14,7 +14,7 @@ LIME keeps these items as plain text in `%LOCALAPPDATA%\StrataDesktopTweaks\stud
 
 LIME checks visible thinking in the active chat for repeating text. Collapsed summaries, hidden reasoning and background tabs can limit detection. Start with **Models → Loop recovery** for engine-level protection. Chat tools defaults to stopping at three repetitions and trying one short follow-up on Strata, with a configurable limit of two. The follow-up is a new prompt. A model can still ignore the request for a final answer. **Answer now** is available while generating. Repeated identical tool failures stop for review. Keep the optional Qwen4 Loop adapter separate from these settings.
 
-Windows dictation asks for microphone access for a single utterance. It needs an installed Windows speech recognizer and puts the transcript in your draft. Read answer uses a locally installed voice. Swarm progress and resume suggestions rely on visible role headings. Check the draft and any completed actions before resuming.
+Windows dictation asks for microphone access for a single utterance. It needs an installed Windows speech recognizer and puts the transcript in your draft. Read answer uses a locally installed voice. Swarm reads handoffs from visible replies in the active chat. Check the draft and any completed actions before resuming.
 
 ## Create and GPU memory
 
@@ -57,16 +57,20 @@ Click the green panel icon at the top left to expand navigation. Hovering keeps 
 
 ## Swarm
 
-Click **Swarm** to send the setup prompt. The assistant asks about your task before starting work. The graph opens beside Chat. On a narrow screen, click back in Chat to minimize the graph to a live status strip. Click the strip to reopen it. Closing the graph leaves the conversation running.
+Load one Strata model, select the running model in embedded Chat and click **Swarm**. Describe your task when asked. You can also type `/swarm <task>`. Use the arrow beside **Swarm** to open the panel without sending anything. Choose automatic editing, read-only planning or debugging. These modes give the model instructions. DSH still controls workspace permissions and tool approvals.
 
-Choose the arrow next to **Swarm** to open the graph without sending anything. Choose a mode and click **Ask in chat**, or use **Add plan to draft** to review the instructions first. The shortcut `/swarm <task>` sends the selected plan and task together.
+1. The Coordinator inspects the project and assigns one to five specialists to the task. For example, a change to a toolbar might need a UI Editor and a Button Programmer.
+2. Each specialist works alone, then sends a report back to the Coordinator. The active bee bobs in its cell. Resting bees show a small Z. Arrows show who passed work to whom. **Handoff history** records local turn start times. Hover over a row for its model.
+3. The Reviewer checks the results. If changes are needed, the Coordinator assigns a correction and sends the result through review again. The Coordinator gives the final response after approval. After two unsuccessful correction rounds it reports unresolved issues.
 
-| Mode | Role order |
-| --- | --- |
-| Full build | Coordinator → Planner → Builder → Reviewer → Corrector → Summary |
-| Plan & review | Coordinator → Planner → Reviewer → Summary |
-| Debug & fix | Coordinator → Investigator → Fixer → Verifier → Summary |
+### Choose a model for a bee
 
-The gold bee shows the latest role heading while the model is responding. The moving arrow shows which role passed work to it. Green cells show observed earlier steps. Gray cells are waiting for a heading. After a turn ends, use **Resume in draft** to review the next instruction if needed. **Stop turn** stops generation.
+By default everyone uses the Strata model loaded when the run began. For a custom setup, open the arrow beside **Swarm** and expand **Bee models**. You can set the Coordinator and Reviewer here. Check **Choose models before work** and click **Ask in chat**. When the Coordinator forms the team, assign any specialist a different installed model and click **Start work**. That checkbox also pauses for correction assignments. Specialist choices reset on the next run.
 
-Swarm uses one model following sequential instructions. LIME reads headings like `[Reviewer]` and `[Corrector]` from the assistant's visible response. Hidden or skipped headings may leave gaps. Handoff history shows the local time LIME observed each change. **Earlier** means an exact time was unavailable. Review the response and tool results to verify the work.
+LIME asks before switching to a new alternate model. It unloads the current model and waits for the next one to be ready. This can take time. Unassigned bees use the starting model. LIME restores it after a normal finish. If you stop during a switch or a load fails, check **Models** before continuing. The starting model may need to be loaded again.
+
+### Stop or inspect a run
+
+Each bee uses a separate DSH turn in the same conversation and shares the chat history, workspace and approvals. The Reviewer can use the same model as the specialists. Review the evidence and test important changes yourself. Models must follow the requested handoff format. LIME stops on a missing or invalid handoff, a changed conversation or a conflicting draft. A question from the Coordinator during planning waits for your reply.
+
+Closing the graph leaves the run active. On small screens, click back in Chat to minimize the panel and click the status strip to reopen it. Use **Stop Swarm** to end the sequence. Stopping leaves completed edits in place. The optional standalone `/lime-swarm` skill runs separately from the embedded Chat controls.

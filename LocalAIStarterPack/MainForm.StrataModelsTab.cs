@@ -15,6 +15,7 @@ public sealed partial class MainForm
 
     private void RememberReadyStrataModel()
     {
+        if (_swarmRouter is { } swarm && (swarm.Switching || swarm.Original != swarm.Current)) return;
         if (_strataNativeState?.ActiveReadyInstance is not { } active) return;
         var id = _strataNativeState.Catalog.FirstOrDefault(c => !string.IsNullOrEmpty(active.Id)
             && c.LoadedInstanceId == active.Id)?.ModelId ?? active.Model;

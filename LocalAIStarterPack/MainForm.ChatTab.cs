@@ -857,7 +857,7 @@ public sealed partial class MainForm
             var install = new ToolStripMenuItem(exists ? "LIME Swarm · /lime-swarm" : "Install LIME Swarm skill");
             install.Click += (_, _) =>
             {
-                string help = "Try /lime-swarm Review this change for regressions.\nManage or disable the skill in Skills Hub.";
+                string help = "Use Chat → Swarm for the live team and per-bee models.\nFor the standalone skill, try /lime-swarm Review this change for regressions.\nManage or disable the skill in Skills Hub.";
                 if (!exists && !Directory.Exists(Path.Combine(SkillsHubService.GlobalDshSkillsDir, swarm)))
                 {
                     var result = _skillsService.SaveCustomSkill(swarm,
@@ -866,14 +866,12 @@ public sealed partial class MainForm
                         Use only for an explicit swarm request. Ask for the objective if missing.
                         Run strictly ONE role at a time in sequence — do NOT launch parallel subagents
                         or concurrent tool calls, because this PC runs a single local GPU model.
-                        Follow these clearly marked sequential sections in order, passing concrete
-                        findings forward to the next role:
-                        1. ### [Coordinator — Scope] — define scope, constraints, and acceptance criteria.
-                        2. ### [Planner] — inspect relevant files and write a step-by-step plan.
-                        3. ### [Builder] — implement changes within the original request (skip edits if read-only review was requested).
-                        4. ### [Reviewer — Risks & Verification] — audit diffs/plan for bugs, edge cases, regressions, and verification checks.
-                        5. ### [Corrector] — address verified findings within scope and recheck, or explain why no change is needed.
-                        6. ### [Coordinator — Final Summary] — summarize outcomes, evidence, and remaining uncertainties.
+                        The Coordinator inspects the project read-only, defines scope and chooses
+                        one to five specialist roles for the actual task. Give each a clear assignment.
+                        After each specialist, return findings and evidence to the Coordinator.
+                        Respect read-only requests throughout. The Reviewer checks the results.
+                        Route issues through the Coordinator for up to two rounds of corrections
+                        and review. The Coordinator summarizes evidence and any unresolved issues.
                         """, saveToDshDir: true);
                     if (result.Success) QueueChatRefresh();
                     help = result.Success ? "Chat will refresh to discover the new skill.\n" + help : result.Message;
@@ -1105,7 +1103,7 @@ public sealed partial class MainForm
                     BeginInvoke(OpenCommandPalette);
                 };
                 _chatWebView.CoreWebView2.WebMessageReceived += ChatWebView_WebMessageReceived;
-                _chatWebView.CoreWebView2.NavigationStarting += (_,_) => { _libraryLoaded = false; _lastHeartbeat = default; };
+                _chatWebView.CoreWebView2.NavigationStarting += (_,_) => { ClearSwarm(); _libraryLoaded = false; _lastHeartbeat = default; };
                 _chatWebView.CoreWebView2.NavigationCompleted += ChatWebView_NavigationCompleted;
                 _chatWebView.CoreWebView2.NewWindowRequested += (_, args) =>
                 {
@@ -1173,6 +1171,16 @@ public sealed partial class MainForm
             string? msgType = typeProp.GetString();
             if (msgType == "lime-quick-commands") { BeginInvoke(OpenCommandPalette); return; }
             if (msgType == "lime-studio-ready") { _ = LibraryAsync(); return; }
+            if (msgType == "lime-swarm-route")
+            {
+                _ = PrepareBeeAsync(doc.RootElement.Clone());
+                return;
+            }
+            if (msgType == "lime-swarm-cancel")
+            {
+                if (doc.RootElement.GetProperty("run").GetString() == _swarmRun) ClearSwarm();
+                return;
+            }
             if (msgType == "lime-project-models")
             {
                 SendMedia(new { type = "lime-project-models", models = (_strataNativeState?.Catalog ?? [])

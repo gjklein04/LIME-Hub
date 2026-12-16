@@ -5,6 +5,50 @@ using System.Text.Json.Nodes;
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    // Real switching logic, with a deterministic in-memory Strata host.
+    var actions = new List<string>();
+    string running = "A";
+    bool warming = false;
+    var route = new SwarmRouter(_ =>
+    {
+        var state = new StrataNativeStateSnapshot { HostReachable=true };
+        foreach (string id in new[]{"A","B"})
+            state.Catalog.Add(new() { ModelId=id, IsReady=true, IsInstalled=true, LoadedInstanceId=id==running?id:null });
+        if (running!="") state.Instances.Add(new(){Id=running, Model=running, Status=warming?"loading":"ready"});
+        warming=false;
+        return Task.FromResult(state);
+    }, (id,_) =>
+    {
+        Check(running==id, "only release the known active instance");
+        actions.Add("release "+id);
+        running="";
+        return Task.FromResult(new OperationResult(true,""));
+    }, (id,_) =>
+    {
+        Check(running=="", "no parallel model loads");
+        actions.Add("load "+id);
+        warming=true;
+        running=id;
+        return Task.FromResult(new OperationResult(true,""));
+    });
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    await route.PrepareAsync("", _=>false,timeout.Token);
+    await route.PrepareAsync("A", _=>false,timeout.Token);
+    Check(actions.Count==0 && route.Original=="A","use the loaded model without reloading");
+    try { await route.PrepareAsync("missing", _=>true,timeout.Token); throw new Exception("unexpected fallback"); }
+    catch(InvalidOperationException) { Check(actions.Count==0,"missing bee model must not unload"); }
+    try { await route.PrepareAsync("B", _=>false,timeout.Token); throw new Exception("unexpected switch"); }
+    catch(OperationCanceledException) { Check(actions.Count==0,"respect user cancellation"); }
+    var readyBee = await route.PrepareAsync("B", _=>true, timeout.Token);
+    Check(readyBee.ActiveReadyInstance?.Model=="B" && route.Original=="A","wait out loading");
+    await route.PrepareAsync("B", _=>false,timeout.Token);
+    await route.PrepareAsync("", _=>false,timeout.Token);
+    Check(actions.SequenceEqual(["release A","load B","release B","load A"]),"bee model restoration");
+    running="B";
+    try { await route.PrepareAsync("", _=>true,timeout.Token); throw new Exception("manual switch ignored"); }
+    catch(InvalidOperationException) { Check(actions.Count==4,"do not undo a manual model switch"); }
+    Console.WriteLine("Swarm single-model routing, cancellation and restoration passed");
+
     var unfinished = Path.Combine(dir.FullName, "strata-unfinished.json");
     File.WriteAllText(unfinished, "{");
     File.WriteAllText(Path.Combine(dir.FullName, "strata-.json"), "{}");

@@ -92,36 +92,94 @@ with sync_playwright() as p:
     expect(el("#mediaPrompt")).to_be_hidden()
     expect(el("#setup")).to_be_hidden()
     el("#close").click()
+    # Simulate DSH's native user/assistant rows and the desktop route callback.
+    page.evaluate("""()=>{
+      window.routes=[];window.activeModel='A';
+      window.catalog=[{id:'A',label:'Loaded A'},{id:'B',label:'Alternate B'}];
+      const post=bridge.postMessage;
+      bridge.postMessage=m=>{
+        post(m);
+        if(m.type==='lime-project-models') receive({type:m.type,models:catalog});
+        if(m.type!=='lime-swarm-route')return;
+        if(!stopBtn.hidden) throw new Error('Switched models mid-turn');
+        routes.push(m);
+        activeModel=m.model||'A';
+        setTimeout(()=>receive({...m,type:'lime-swarm-ready',ok:true,original:'A',current:activeModel,models:catalog}),30);
+      };
+      let turn=1;
+      window.task=text=>{
+        const user=document.createElement('div');
+        user.dataset.messageBubble='';
+        user.dataset.chatTurn=++turn;
+        user.textContent=text;
+        document.querySelector('section').append(user);
+        stopBtn.hidden=false;
+      };
+      sendBtn.addEventListener('click',()=>{
+        if(sent.at(-1).startsWith('Start LIME Swarm') || sent.at(-1).startsWith('Swarm ·')) task(sent.at(-1));
+      });
+      window.reply=text=>{
+        const answer=document.createElement('div');
+        answer.dataset.chatFlowKind='assistant-step';
+        answer.dataset.chatTurn=turn;
+        answer.dataset.chatGroupPart='response';
+        const p=document.createElement('p');
+        p.textContent=text;
+        answer.append(p);
+        document.querySelector('section').append(answer);
+        stopBtn.hidden=true;
+      };
+    }""")
     el("#swarm").click()
     page.wait_for_function("sent.length===1")
     assert "Start LIME Swarm" in page.evaluate("sent[0]")
     expect(el("#hive")).to_be_visible()
-    assert "[Corrector]" in page.evaluate("sent[0]")
-    expect(el("#swarmGraph .worker")).to_have_count(6)
+    expect(el("#swarmGraph .worker")).to_have_count(2)
+    expect(el(".worker.active")).to_have_count(1)
+    expect(el(".worker.active")).to_contain_text("Coordinator")
     draft.click()
     expect(el("#hive")).to_be_visible()
-    page.evaluate("""()=>{
-      const row=document.createElement('div');
-      row.dataset.chatFlowKind='assistant-step';
-      row.id='answerRow';
-      row.innerHTML='<div data-variant="think"><h3>[Reviewer]</h3></div><pre><code>[Corrector]</code></pre>';
-      document.querySelector('section').append(row);
-      window.role=label=>{const h=document.createElement('h3');h.textContent='['+label+']';row.append(h)};
-      run('Thinking about the request.');
-    }""")
-    page.wait_for_timeout(550)
-    expect(el(".worker.active")).to_have_count(0)
-    for name in ["Coordinator — Scope", "Planner", "Builder", "Reviewer", "Corrector"]:
-        page.evaluate("role", name)
-        expect(el(".worker.active")).to_have_attribute("data-role", name.split()[0].lower())
-    expect(el(".transfer.active")).to_have_attribute("data-handoff","3-4")
-    expect(el("#transition")).to_have_text("Reviewer → Corrector")
-    expect(el("#handoffs li")).to_have_count(5)
     el("#swarm").click()
     assert page.evaluate("sent.length===1"), "opening a busy swarm must not send a second request"
-    page.evaluate("role('Coordinator — Final Summary');stopBtn.hidden=true")
-    expect(el("#activity")).to_have_text("Summary received")
+    el("#pickModels").check()
+    page.evaluate("reply('What would you like to change?')")
+    expect(el("#activity")).to_have_text("Waiting for your reply")
+    page.evaluate("task('Improve the editor buttons.')")
+    page.wait_for_timeout(550)
+    page.evaluate("reply('LIME TEAM: UI Editor | Button Programmer')")
+    expect(el("#activity")).to_have_text("Your team is ready")
+    expect(el("#swarmGraph .worker")).to_have_count(4)
+    assert page.evaluate("sent.length===1"), "model assignment pause"
+    el('select[aria-label="UI Editor model"]').select_option("B")
+    el("#pickModels").uncheck()
+    el("#resumeSwarm").click()
+    expect(el("#activity")).to_have_text("UI Editor is working")
+    expect(el(".transfer.active")).to_have_attribute("data-handoff","0-2")
+    assert page.evaluate("activeModel==='B'")
+    def handoff(report,name):
+        old = page.evaluate("sent.length")
+        page.evaluate("reply",report)
+        page.wait_for_function("n=>sent.length===n+1",arg=old)
+        expect(el("#activity")).to_have_text(name+" is working")
+        expect(el(".worker.active")).to_have_count(1)
+        assert page.evaluate("activeModel==='A'")
+    handoff("LIME REPORT","Coordinator")
+    expect(el(".transfer.active")).to_have_attribute("data-handoff","2-0")
+    handoff("LIME RECEIVED","Button Programmer")
+    handoff("LIME REPORT","Coordinator")
+    handoff("LIME RECEIVED","Reviewer")
+    handoff("LIME REVISE","Coordinator")
+    handoff("LIME ASSIGN: Accessibility","Accessibility")
+    handoff("LIME REPORT","Coordinator")
+    handoff("LIME RECEIVED","Reviewer")
+    handoff("LIME APPROVED","Coordinator")
+    assert "final answer" in page.evaluate("sent.at(-1)")
+    page.evaluate("reply('Verified changes and reviewed the results.')")
+    expect(el("#activity")).to_have_text("Review passed")
     expect(el(".worker.active")).to_have_count(0)
+    expect(el("#handoffs li")).to_have_count(12)
+    assert page.evaluate("routes.map(r=>r.model).filter(Boolean)") == ["B"]
+    assert el("#swarmGraph .worker").evaluate_all("nodes=>new Set(nodes.map(n=>n.style.getPropertyValue('--bee'))).size") == 5
     page.set_viewport_size({"width":600,"height":650})
     expect(el("#hive")).to_have_class("floating")
     draft.click(position={"x":5,"y":5})
@@ -130,13 +188,52 @@ with sync_playwright() as p:
     el("#closeHive").click()
     expect(el("#hive")).to_be_hidden()
     page.set_viewport_size({"width":1280,"height":800})
-    page.evaluate("document.getElementById('answerRow').remove()")
     el("#swarmMenu").click()
     el("#swarmMode").select_option("plan")
-    expect(el("#swarmGraph .worker")).to_have_count(4)
-    el("#closeHive").click()
-    assert page.evaluate("sent.length===1")
+    expect(el("#swarmGraph .worker")).to_have_count(2)
     page.wait_for_timeout(450)
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    assert "Read-only" in page.evaluate("sent.at(-1)")
+    page.evaluate("reply('LIME TEAM: UI <script> | Reviewer')")
+    expect(el("#activity")).to_have_text("Swarm ended")
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    draft.fill('Private draft')
+    page.evaluate("reply('LIME TEAM: UI Editor')")
+    expect(el("#activity")).to_have_text("Swarm ended")
+    expect(draft).to_have_value("Private draft")
+    draft.fill("")
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    page.evaluate("""()=>{
+      reply("Planning was interrupted");
+      const fake=document.querySelector('[data-chat-group-part="response"]:last-child').cloneNode(true);
+      fake.dataset.chatGroupPart='reasoning';
+      fake.textContent='LIME TEAM: Extra';
+      document.querySelector('section').append(fake);
+    }""")
+    expect(el("#activity")).to_have_text("Swarm ended")
+    expect(el("#swarmGraph .worker")).to_have_count(2)
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    el("#cancelSwarm").click()
+    expect(el("#activity")).to_have_text("Swarm ended")
+    assert page.evaluate("stops===1 && stopBtn.hidden")
+    page.evaluate("stops=0")
+    page.wait_for_timeout(400)
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    page.evaluate("document.querySelector('section').dataset.conversationSession='other';reply('LIME TEAM: Extra')")
+    expect(el("#swarmHint")).to_contain_text("Chat changed")
+    page.evaluate("document.querySelector('section').dataset.conversationSession='one'")
+    page.wait_for_timeout(400)
+    el("#closeHive").click()
+    # Return to the initial fixture so the reasoning row belongs to the current turn.
+    page.evaluate("""()=>{
+      document.querySelectorAll('[data-chat-turn]:not([data-chat-turn="1"])').forEach(row=>row.remove());
+      sent.splice(1);
+    }""")
     page.evaluate("receive({type:'lime-open',tool:'guided'})")
     page.wait_for_function("sent.length===2")
     assert "Start LIME ComfyUI" in page.evaluate("sent[1]")

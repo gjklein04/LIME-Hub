@@ -4,9 +4,13 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.4.1
+## Using LIME Harness 4.5.0
 
-**Swarm** starts a guided task and opens a honeycomb graph beside Chat. Follow the gold bee and arrow as the model moves between roles. The arrow beside Swarm opens the graph and presets without sending anything. The green panel icon opens the Chat sidebar. Moving the pointer outside for two seconds closes it.
+Click **Swarm** and describe the task. The Coordinator inspects the project, picks specialists and collects their reports. A Reviewer checks the work before the Coordinator answers. Each bee has its own color. Follow the moving bee and arrows to see who is working.
+
+One bee at a time uses your loaded Strata model. To change models, open the arrow beside **Swarm**, check **Choose models before work**, then start a task. Assign installed models when the team appears and click **Start work**. See [Swarm controls and limitations](docs/chat-studio.md#swarm).
+
+The green panel icon opens the Chat sidebar. Moving the pointer outside for two seconds closes it.
 
 - **Chat** follows the running Strata model. Use the model badge to switch providers. Open **Projects** for local notes, file references, preferred models and pins. **Chat tools** includes loop protection, voice, code export and conversation actions.
 - **Models** lets you star a model or compare memory estimates and saved speed tests. **Presets & tuning → More profiles** offers thinking budgets and a custom preset for each model.
@@ -32,15 +36,15 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[Swarm graph](docs/screenshots/swarm/active.png) · [Handoffs](docs/screenshots/swarm/history.png) · [Light theme](docs/screenshots/swarm/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/swarm/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
+[Swarm graph](docs/screenshots/hive/active.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/swarm/chat.png) · [Chat tools](docs/screenshots/studio/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 
-The desktop screenshots show the Windows build running under Wine with sample Strata data. Chat shows the DSH client in Chromium with the embedded theme, toolbar and a simulated desktop bridge. The graph shows sample role changes.
+The desktop screenshots show the Windows build running under Wine with sample Strata data. Chat shows the DSH client in Chromium with the embedded theme, toolbar and a simulated desktop bridge. The graph shows simulated role handoffs and model selections.
 
 ## Getting started on another Windows PC
 
 For Windows x64, download **`LIME-Harness-*-Setup.exe`** from [Releases](https://github.com/synklein/LIME-Hub/releases/latest) for a 1-click install (it downloads and SHA-256 verifies the latest Unified release from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, and creates Start Menu & Desktop shortcuts). For offline or manual installs, choose **`LIME-Harness-*-Unified-win-x64.zip`**, extract the entire folder, and keep `runtimes` beside `LIME Harness.exe` — it includes .NET, Strata, and DeepSeek Harness. See the [first-run checklist](docs/START-HERE.txt).
 
-In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. **Swarm** runs a single-GPU-friendly **sequential 1-at-a-time Coordinator pipeline** (`Full Build`, `Plan & Review`, or `Debug & Fix`) with live role-stage tracking and zero parallel GPU contention. See [Chat tools](docs/chat-studio.md).
+In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. See [Chat tools](docs/chat-studio.md).
 
 <p align="center">
   <strong>An all-in-one Windows control center that installs, bridges, tunes, and manages your complete local AI workstation.</strong><br/>

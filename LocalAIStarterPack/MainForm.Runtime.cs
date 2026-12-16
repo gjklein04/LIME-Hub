@@ -26,7 +26,7 @@ public sealed partial class MainForm
         SetThreadExecutionState(value ? 0x80000001u : 0x80000000u);
     }
 
-    private bool ChatIdle => !_chatStarting && !_chatGenerating &&
+    private bool ChatIdle => _swarmRun == null && !_chatStarting && !_chatGenerating &&
         (!_dshHost.IsRunning || DateTime.UtcNow - _lastHeartbeat < TimeSpan.FromSeconds(12));
 
     private async Task MonitorRuntimeAsync()

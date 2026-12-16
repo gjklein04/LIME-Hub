@@ -22,15 +22,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("LIME Harness Setup")]
 [assembly: AssemblyDescription("LIME Harness Windows Web Installer")]
 [assembly: AssemblyProduct("LIME Harness")]
-[assembly: AssemblyVersion("4.4.1.0")]
-[assembly: AssemblyFileVersion("4.4.1.0")]
+[assembly: AssemblyVersion("4.5.0.0")]
+[assembly: AssemblyFileVersion("4.5.0.0")]
 
 internal sealed class Setup : Form
 {
     const string Repository = "synklein/LIME-Hub";
     const string App = "LIME Harness.exe";
     const string Api = "https://api.github.com/repos/" + Repository + "/releases/latest";
-    const string UserAgent = "LimeHarnessSetup/4.4.1";
+    const string UserAgent = "LimeHarnessSetup/4.5.0";
     const int MaxDownloadRetries = 8;
     const int MaxApiRetries = 3;
     const int MaxRedirects = 10;

@@ -349,27 +349,30 @@
       #hive .actions-row button{flex:1;padding:0 6px;white-space:nowrap;font-size:12px}
       #activity{display:flex;align-items:center;gap:7px;font-weight:600;margin:14px 0 2px;color:var(--fg)}
       #activity:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fg-3)}
-      #activity[data-phase=live]:before{background:var(--honey);box-shadow:0 0 0 4px var(--warm)}
+      #activity[data-phase=live]:before{background:var(--bee);box-shadow:0 0 0 4px color-mix(in srgb,var(--bee) 17%,transparent)}
       #activity[data-phase=finished]:before{background:var(--accent)}
-      #swarmGraph{margin:7px auto 0;max-width:282px}
+      #swarmGraph{margin:10px auto 0;max-width:334px}
       #swarmGraph>svg{display:block;width:100%;height:auto}
-      .comb{fill:var(--cell);stroke:var(--hive-line);stroke-width:1.3}
-      .worker text{fill:var(--fg-2);font:600 12px "Segoe UI",sans-serif;text-anchor:middle}
-      .worker .mini{font-size:10.5px;font-weight:500;fill:var(--fg-3)}
-      .worker.waiting use{filter:grayscale(1);opacity:.45}
-      .worker.seen .comb{stroke:var(--accent);fill:var(--pass)}
-      .worker.seen .mini{fill:var(--lime-link,var(--accent))}
-      .worker.active .comb{stroke:var(--honey);stroke-width:2.4;fill:var(--warm)}
-      .worker.active text{fill:var(--honey)}
-      .worker.active use{transform-box:fill-box;transform-origin:center;animation:drift 1.6s ease-in-out infinite}
-      .transfer{fill:none;stroke:var(--hive-line);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+      .comb{fill:color-mix(in srgb,var(--bee) 6%,var(--cell));stroke:color-mix(in srgb,var(--bee) 52%,var(--cell));stroke-width:1.8}
+      .worker text{fill:var(--fg);font:600 14px "Segoe UI",sans-serif;text-anchor:middle}
+      .worker text.sleep{fill:var(--fg-3);font-weight:bold;font-size:12px}
+      .worker.seen .comb{stroke:var(--bee)}
+      .worker.active .comb{stroke:var(--bee);stroke-width:3.6;fill:color-mix(in srgb,var(--bee) 22%,var(--cell))}
+      .worker.active .fly{animation:drift 1.25s ease-in-out infinite;transform-origin:16px 16px}
+      .transfer{fill:none;stroke:var(--hive-line);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
       .transfer.waiting .link{stroke-dasharray:3 5}
-      .transfer.seen{stroke:var(--lime-link,var(--accent))}
-      .transfer.active{stroke:var(--honey);stroke-width:2.6}
-      .transfer.active .link{stroke-dasharray:6 5;animation:handoff .75s linear infinite}
+      .transfer.seen{stroke:color-mix(in srgb,var(--bee) 62%,var(--cell))}
+      .transfer.active{stroke:var(--bee);stroke-width:3.5}
+      .transfer.active .link{stroke-dasharray:6 5;animation:handoff .85s linear infinite}
       @keyframes handoff{to{stroke-dashoffset:-22}}
-      @keyframes drift{50%{transform:translateY(-2px) rotate(-6deg)}}
-      @media(prefers-reduced-motion:reduce){.worker.active use,.transfer.active .link{animation:none}}
+      @keyframes drift{0%,100%{transform:translateY(2px)}50%{transform:translateY(-4px) rotate(-7deg)}}
+      @media(prefers-reduced-motion:reduce){.worker.active .fly,.transfer.active .link{animation:none}}
+      #beeModels{font-size:12px;padding:10px 0;margin-top:10px;border-top:1px solid var(--line);color:var(--fg-2)}
+      #beeModels summary{cursor:pointer;font-weight:600;color:var(--fg)}
+      #beeList label{display:block;margin:10px 0}
+      #beeList span:before{content:'';display:inline-block;background:var(--bee);border-radius:50%;width:8px;height:8px;margin-right:7px}
+      #chooseLabel{display:flex;align-items:center;gap:6px;margin:12px 0 4px;font-size:12px;color:var(--fg-2);cursor:pointer}
+      #pickModels{accent-color:var(--accent)}
       #transition{display:block;text-align:center;font-size:12px;color:var(--fg-2);margin:6px 0}
       #handoffs{margin:10px 0;border-top:1px solid var(--line);padding-top:10px;color:var(--fg-2);font-size:12px}
       #handoffs summary{cursor:pointer;font-weight:500}
@@ -422,7 +425,7 @@
         <button id="closeHive" aria-label="Close Swarm panel" title="Close panel and keep Chat running">×</button>
       </header>
       <select id="swarmMode" aria-label="Swarm mode">
-        <option value="full">Full build</option>
+        <option value="full">Auto · Build &amp; edit</option>
         <option value="plan">Plan &amp; review · Read only</option>
         <option value="debug">Debug &amp; fix</option>
       </select>
@@ -430,19 +433,23 @@
       <small id="swarmHint"></small>
       <div id="swarmGraph"></div>
       <span id="transition"></span>
+      <label id="chooseLabel"><input type="checkbox" id="pickModels">Choose models before work</label>
       <div class="actions-row">
-        <button id="resumeSwarm" hidden>Resume in draft</button>
-        <button id="plan">Add plan to draft</button>
+        <button id="resumeSwarm" class="go" hidden>Start work</button>
         <button id="swarmKick" class="go">Ask in chat</button>
-        <button id="cancelSwarm" hidden>Stop turn</button>
+        <button id="cancelSwarm" hidden>Stop Swarm</button>
       </div>
+      <details id="beeModels">
+        <summary>Bee models</summary>
+        <p>Defaults use the model loaded at the start. Switches happen between turns. Select “Choose models before work” to assign specialists after planning.</p>
+        <div id="beeList"></div>
+      </details>
       <details id="handoffs" hidden>
         <summary>Handoff history</summary>
         <ol></ol>
       </details>
-      <div id="members"></div>
       <button id="details" hidden>Show turn details</button>
-      <small>One model, sequential roles. Progress follows the headings in Chat.</small>
+      <small>One bee at a time · Local Strata</small>
     </aside>
     <aside id="drawer" hidden aria-label="Chat tools">
       <header><span id="title"></span><button id="close" aria-label="Close">×</button></header>
@@ -555,62 +562,288 @@
   const selected = () => actions[get('action').selectedIndex];
   get('action').onchange = () => { get('hint').textContent = selected()[2]; };
   get('action').onchange();
-  const swarmPresets = {
-    full: {
-      title: 'Full Build Swarm',
-      steps: [
-        { role: 'coordinator', isFinal: false, name: 'Coordinator', desc: 'Define scope & acceptance criteria' },
-        { role: 'planner', isFinal: false, name: 'Planner', desc: 'Inspect files & map implementation' },
-        { role: 'builder', isFinal: false, name: 'Builder', desc: 'Implement changes step by step' },
-        { role: 'reviewer', isFinal: false, name: 'Reviewer', desc: 'Audit diffs, risks & verification' },
-        { role: 'corrector', isFinal: false, name: 'Corrector', desc: 'Address review findings and recheck changes' },
-        { role: 'summary', isFinal: true, name: 'Summary', desc: 'Summarize verified results' }
-      ],
-      prompt: 'LIME Swarm (Full Build — Local Sequential): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Follow these exact sections in order, passing concrete findings forward to the next role: 1) ### [Coordinator — Scope] define scope, constraints, and acceptance criteria; 2) ### [Planner] inspect relevant files and write a step-by-step plan; 3) ### [Builder] implement the planned changes cleanly; 4) ### [Reviewer — Risks & Verification] review diffs for bugs, edge cases, regressions, and run verification checks; 5) ### [Corrector] fix any issues Reviewer flagged and re-verify, or report that no correction is needed; 6) ### [Coordinator — Final Summary] summarize results, evidence, and any failures honestly. Task:'
-    },
-    plan: {
-      title: 'Plan & Review (Read-Only)',
-      steps: [
-        { role: 'coordinator', isFinal: false, name: 'Coordinator', desc: 'Frame goal & constraints (read-only)' },
-        { role: 'planner', isFinal: false, name: 'Planner', desc: 'Inspect codebase & propose plan' },
-        { role: 'reviewer', isFinal: false, name: 'Reviewer', desc: 'Find risks, gaps & test plan' },
-        { role: 'summary', isFinal: true, name: 'Summary', desc: 'Reconcile findings & final plan' }
-      ],
-      prompt: 'LIME Swarm (Plan & Review — Local Sequential, Read-Only): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Stay strictly read-only (no file edits or external actions). Follow these exact sections in order, passing concrete findings forward: 1) ### [Coordinator — Scope] define scope, constraints, and review criteria; 2) ### [Planner] inspect the codebase and propose a concrete solution with file references; 3) ### [Reviewer — Risks & Verification] independently challenge the proposal for risks, edge cases, and verification tests; 4) ### [Coordinator — Final Summary] reconcile both passes into an actionable recommendation and report any uncertainties honestly. Task:'
-    },
-    debug: {
-      title: 'Debug & Fix Swarm',
-      steps: [
-        { role: 'coordinator', isFinal: false, name: 'Coordinator', desc: 'Triage symptom & repro criteria' },
-        { role: 'investigator', isFinal: false, name: 'Investigator', desc: 'Isolate root cause with evidence' },
-        { role: 'fixer', isFinal: false, name: 'Fixer', desc: 'Apply minimal targeted fix' },
-        { role: 'verifier', isFinal: false, name: 'Verifier', desc: 'Re-test & check for regressions' },
-        { role: 'summary', isFinal: true, name: 'Summary', desc: 'Confirm fix & summarize outcome' }
-      ],
-      prompt: 'LIME Swarm (Debug & Fix — Local Sequential): Run strictly ONE role at a time in sequence — do NOT launch parallel subagents or concurrent tool calls, because this PC runs a single local GPU model. Follow these exact sections in order, passing concrete findings forward: 1) ### [Coordinator — Scope] triage the symptom and define reproduction and success criteria; 2) ### [Investigator] inspect code, logs, and behavior to isolate the verified root cause with evidence; 3) ### [Fixer] implement the minimal targeted fix for the confirmed root cause; 4) ### [Verifier] run tests/repro checks to verify the fix and catch regressions; 5) ### [Coordinator — Final Summary] resolve any issues Verifier flagged, confirm final verification evidence, and report any failures honestly. Task:'
-    }
+  // A handoff is a new DSH turn in this conversation. The model supplies role
+  // names and written work. Only LIME chooses the next state and model ID.
+  const coordinator='Coordinator', reviewer='Reviewer';
+  const roleColors=['#ffc750','#cb91ff','#52ddbb','#6fbcff','#ff8899','#b5e45e','#ff9c56'];
+  const policies={
+    full:'Work within the requested scope. Verify any changes.',
+    plan:'Read-only planning and review. Never change files or perform external actions.',
+    debug:'Investigate the root cause and verify the smallest appropriate fix.'
   };
-  // All labels inserted into SVG come from these static presets. Only the role
-  // index is derived from a response. A heading does not guarantee success.
-  const ROLE_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:\*{1,2}\s*)?\[?(Coordinator|Planner|Builder|Reviewer|Corrector|Investigator|Fixer|Verifier|Summary)(?:\s*[—–:\-]\s*([^\]]+))?\]?(?:\s*\*{1,2})?\s*:?\s*$/i;
-  function currentSwarmPreset(){
-    return swarmPresets[get('swarmMode').value] || swarmPresets.full;
+  function cleanRole(text){
+    const name=text.trim().replace(/\s+/g,' ');
+    if(!/^[\p{L}\p{N}][\p{L}\p{N} &+.-]{0,29}$/u.test(name) ||
+       /^(coordinator|reviewer|summary|none)$/i.test(name)) return '';
+    return name;
   }
-  const hive = get('hive'), ribbon = get('hiveRibbon');
-  let hiveOpen=false, hiveTimer, hiveLayout, hiveObserver, lastTurn, mode='', timer;
-  let monitoredSession='', history=[], lastGraph='', lastStatus='', baseline=new WeakSet();
-  function resetRun(ignoreOld=false){
-    history=[];
-    monitoredSession=sessionKey();
-    lastGraph=lastStatus='';
-    baseline=new WeakSet(ignoreOld ? conversation()?.querySelectorAll('[data-chat-flow-kind="assistant-step"]') || [] : []);
+  function planPrompt(run){
+    return 'Start LIME Swarm. You are the Coordinator. '+run.policy+
+      ' If the objective is missing, ask the user what they want and stop with a question. When you have the objective, inspect the relevant project files read-only. Do not edit yet. Choose 1 to 5 specialists tailored to this actual task. Give each a distinct short job title and a specific assignment in execution order. LIME handles the Coordinator and Reviewer. Never launch separate agents, change models or run tools in parallel. End the plan with exactly one plain line in this format, replacing the placeholders with job titles only: LIME TEAM: First role | Second role'+
+      (run.draft?'\n\nUser task:':'');
   }
+  function instruction(run){
+    const {step,worker,policy}=run;
+    const rules=' '+policy+' Use this conversation and workspace. One role only. Never switch models, delegate or use parallel tools. Respect existing approvals.';
+    switch(step){
+      case 'plan': return planPrompt(run);
+      case 'work': return 'Swarm · '+worker+'. Carry out only your assignment from the Coordinator. Check prior reports to avoid duplicate work. Report changes, evidence and blockers. End with the separate plain line LIME REPORT.'+rules;
+      case 'collect': return 'Swarm · Coordinator. Inspect the report from '+worker+'. Record what changed, any blockers and what to pass forward. Do not edit. End with the separate plain line LIME RECEIVED.'+rules;
+      case 'review': return 'Swarm · Reviewer. Independently check all reports, the actual work, and the original requirements. Verify claims without editing. List any specific remaining issues. End with exactly LIME APPROVED if satisfied or LIME REVISE if corrections are needed.'+rules;
+      case 'assign': return 'Swarm · Coordinator. Review the findings. Give one specialist a concrete correction assignment. Reuse a role where possible. Available roles: '+run.team.join(', ')+'. End with LIME ASSIGN: followed only by the selected short role name.'+rules;
+      case 'final': return 'Swarm · Coordinator. Review the approved results, check the user’s goal and give your final answer. Include evidence and limitations. No more actions or control lines.'+rules;
+      case 'limited': return 'Swarm · Coordinator. Review did not pass after two correction rounds. Stop work and summarize progress and unresolved issues honestly. Do not claim completion or take further actions.'+rules;
+    }
+  }
+  function nextStep(run,line){
+    switch(run.step){
+      case 'plan': {
+        const match=/^LIME TEAM:\s*(.+)$/i.exec(line);
+        if(!match) return /[?？]$/.test(line) ? 'question' : 'invalid';
+        const names=match[1].split('|').map(cleanRole);
+        if(names.includes('') || names.length>5 || new Set(names.map(n=>n.toLowerCase())).size!==names.length) break;
+        run.team=names;
+        run.queue=names.slice();
+        run.worker=run.queue.shift();
+        return 'work';
+      }
+      case 'work': if(/^LIME REPORT$/i.test(line)) return 'collect'; break;
+      case 'collect':
+        if(!/^LIME RECEIVED$/i.test(line)) break;
+        if(!run.queue.length) return 'review';
+        run.worker=run.queue.shift();
+        return 'work';
+      case 'review':
+        if(/^LIME APPROVED$/i.test(line)) return 'final';
+        if(/^LIME REVISE$/i.test(line)) return ++run.revisions>2 ? 'limited' : 'assign';
+        break;
+      case 'assign': {
+        const name=cleanRole(/^LIME ASSIGN:\s*(.+)$/i.exec(line)?.[1] || '');
+        if(!name) break;
+        run.worker=run.team.find(r=>r.toLowerCase()===name.toLowerCase()) || name;
+        if(!run.team.includes(run.worker)){
+          if(run.team.length>=5) break;
+          run.team.push(run.worker);
+        }
+        return 'work';
+      }
+      case 'final': case 'limited': return 'ended';
+    }
+    return 'invalid';
+  }
+
+  const hive=get('hive'), ribbon=get('hiveRibbon');
+  let hiveOpen=false,hiveLayout,lastTurn,mode='',timer,swarm=null,lastGraph='',lastChoices='',serial=0;
+  const choices=new Map();
+  const roles=()=>[coordinator,reviewer,...(swarm?.team||[])];
+  const actor=run=>run.step==='work'?run.worker:run.step==='review'?reviewer:coordinator;
+  const sameChat=run=>!run.session || sessionKey()===run.session;
+  const draftText=()=>readComposer(findComposerInput()||{}).trim();
+  function displayModel(id){
+    const entry=modelList.find(m=>m.id===id);
+    return entry?.label || id || 'Loaded model';
+  }
+  function renderBeeModels(){
+    const names=roles();
+    const key=JSON.stringify([names,modelList,swarm?.original]);
+    if(lastChoices===key) return;
+    lastChoices=key;
+    get('beeList').replaceChildren(...names.map((name,i)=>{
+      const row=document.createElement('label');
+      const caption=document.createElement('span');
+      caption.textContent=name;
+      caption.style.setProperty('--bee',roleColors[i]);
+      const select=document.createElement('select');
+      select.setAttribute('aria-label',name+' model');
+      select.add(new Option(swarm?.original?'Default · '+displayModel(swarm.original):'Loaded model',''));
+      for(const m of modelList) select.add(new Option(displayModel(m.id),m.id));
+      if(choices.has(name) && !modelList.some(m=>m.id===choices.get(name))) select.add(new Option('Unavailable · '+choices.get(name),choices.get(name)));
+      select.value=choices.get(name)||'';
+      select.onchange=()=>{if(select.value) choices.set(name,select.value);else choices.delete(name);};
+      row.append(caption,select);
+      return row;
+    }));
+  }
+  function stamp(run){
+    const name=actor(run);
+    run.log.push({name,time:new Date().toLocaleTimeString([],{hour12:false}),model:run.current});
+    run.phase='reply';
+    run.since=Date.now();
+    run.stable='';
+    run.idleSince=0;
+    run.sawBusy=false;
+    activity();
+  }
+  function routeBee(run,closing=false){
+    const ticket=++serial;
+    run.phase=closing?'restore':'routing';
+    const model=closing?'':choices.get(actor(run))||'';
+    run.requested=model || run.original;
+    activity();
+    return new Promise((resolve,reject)=>{
+      const expiry=setTimeout(()=>reject(new Error('Strata took too long to respond. Check Models.')),250000);
+      run.route={ticket,complete(data){
+        clearTimeout(expiry);
+        run.route=null;
+        if(!data.ok){reject(new Error(data.error));return;}
+        run.original=data.original;
+        run.current=data.current;
+        modelList=data.models;
+        localRoute=true;
+        resolve();
+      }};
+      bridge.postMessage({type:'lime-activity',busy:false});
+      bridge.postMessage({type:'lime-swarm-route',run:run.id,ticket,model,first:!run.original,closing});
+    });
+  }
+  function stopSwarm(message,stopTurn=false){
+    const run=swarm;
+    if(!run || run.phase==='ended') return;
+    const stop=stopTurn && sameChat(run) && run.phase==='reply' && stopButton();
+    run.phase='ended';
+    run.message=message;
+    if(stop) stop.click();
+    run.route?.complete({ok:false,error:message});
+    bridge.postMessage({type:'lime-swarm-cancel',run:run.id});
+    if(run.current && run.current!==run.original) run.message+=' Check Models to restore '+displayModel(run.original)+'.';
+    if(!hiveOpen || hive.hidden) notify(run.message);
+    activity();
+  }
+  function canSendBee(run){
+    return run===swarm && run.phase!=='ended' && sameChat(run) && !document.hidden &&
+      !stopButton() && !cancelling && findComposerInput() && !hasFiles() &&
+      (!run.lastReplyTo || lastUser(conversation())?.textContent===run.lastReplyTo);
+  }
+  async function dispatchBee(run){
+    if(!canSendBee(run) || draftText()!==run.draft || submittingPrompt){
+      return stopSwarm('Swarm stopped. Check your current chat and draft.');
+    }
+    try{
+      await routeBee(run);
+      if(run!==swarm || run.phase==='ended') return;
+      if(!canSendBee(run) || draftText()!==run.draft || submittingPrompt)
+        return stopSwarm('Chat changed. Your draft is untouched.');
+      run.phase='sending';
+      run.prompt=instruction(run);
+      run.since=Date.now();
+      run.prior=lastUser(conversation());
+      submitChatPrompt(run.prompt,{
+        guard:()=>canSendBee(run) && run.phase==='sending',
+        sent:()=>{run.draft=''; stamp(run);}
+      });
+    }catch(err){if(run===swarm) stopSwarm(err.message);}
+  }
+  function beginSwarm(direct=false){
+    setHive(true);
+    if((swarm && swarm.phase!=='ended') || stopButton() || submittingPrompt) return;
+    const draft=draftText();
+    if(draft && !direct && !confirm('Include your current draft as the Swarm task?')) return;
+    if(hasFiles()) return notify('Send attachments in Chat before starting Swarm.');
+    // Specialists belong to a single plan. A later task may reuse a title.
+    for(const name of choices.keys()) if(name!==coordinator && name!==reviewer) choices.delete(name);
+    lastChoices='';
+    swarm={id:crypto.randomUUID(),session:sessionKey(),step:'plan',phase:'start',draft,
+      team:[],log:[],revisions:0,policy:policies[get('swarmMode').value]};
+    lastGraph='';
+    dispatchBee(swarm);
+  }
+  function lastUser(body){
+    return Array.from(body?.querySelectorAll('[data-message-bubble]')||[]).at(-1);
+  }
+  function replyText(body,user){
+    // Only the final visible assistant text following this turn's user bubble
+    // can produce a handoff. Never parse code, thinking, attachments or tool output.
+    const turn=user.closest('[data-chat-turn]')?.dataset.chatTurn;
+    const rows=body.querySelectorAll('[data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"]):not([data-turn-process-member="true"])');
+    for(let i=rows.length-1;i>=0;i--){
+      const row=rows[i];
+      if(!(user.compareDocumentPosition(row)&Node.DOCUMENT_POSITION_FOLLOWING)) break;
+      if(turn && row.dataset.chatTurn!==turn) continue;
+      if(row.closest('[hidden],[data-turn-process-hidden="true"]')) continue;
+      const copy=row.cloneNode(true);
+      copy.querySelectorAll('button,[hidden],pre,code,blockquote,[data-tool],[data-variant="think"],[aria-hidden="true"]').forEach(e=>e.remove());
+      copy.querySelectorAll('br,p,li,div,h1,h2,h3,h4').forEach(e=>e.append('\n'));
+      const text=copy.textContent.trim();
+      if(text) return text;
+    }
+    return '';
+  }
+  async function completeSwarm(run){
+    const message=run.step==='limited'?'Review still needs attention':'Reviewed · Final answer ready';
+    if(run.current!==run.original){
+      try{await routeBee(run,true);}
+      catch(err){if(run===swarm) stopSwarm(message+'. '+err.message);return;}
+    }
+    if(run!==swarm || run.phase==='ended') return;
+    run.completed=run.step==='final';
+    stopSwarm(message);
+  }
+  function advanceSwarm(){
+    const run=swarm;
+    if(!run || run.phase==='ended') return;
+    if(!sameChat(run)) return stopSwarm('Chat changed. Swarm stopped.');
+    if(!run.session && sessionKey()) run.session=sessionKey();
+    if(document.hidden || !host.isConnected) return;
+    if(run.phase==='sending' && Date.now()-run.since>2500) return stopSwarm('Could not send. Check the composer and model.');
+    if(!['reply','question'].includes(run.phase)) return;
+    const body=conversation();
+    if(!body) return;
+    const user=lastUser(body);
+    const busy=!!stopButton();
+    if(run.phase==='question'){
+      if(!user || user===run.question || user.textContent===run.questionText) return;
+      run.prompt='';
+      run.prior=run.question;
+      stamp(run);
+    }
+    if(busy){
+      if(!run.sawBusy) activity();
+      run.sawBusy=true;
+      run.since=Date.now();
+      run.idleSince=0;
+      run.stable='';
+      return;
+    }
+    if(!user || user===run.prior || (run.prompt && !user.textContent.trim().startsWith(run.prompt.slice(0,25)))){
+      if(Date.now()-run.since>(run.sawBusy?3000:18000)) stopSwarm('Unable to match this turn. Swarm stopped.');
+      return;
+    }
+    const text=replyText(body,user);
+    if(!text){
+      if(Date.now()-run.since>30000 && !busy) stopSwarm('No visible reply. Check Chat before restarting.');
+      return;
+    }
+    if(run.stable!==text){run.stable=text;run.idleSince=Date.now();return;}
+    if(Date.now()-run.idleSince<750 || submittingPrompt) return;
+    const line=text.split(/\r?\n/).at(-1).trim().replace(/[.。]$/,'');
+    run.lastReplyTo=user.textContent;
+    const prev=run.step, next=nextStep(run,line);
+    if(next==='invalid') return stopSwarm('Missing or invalid handoff. Review the last response in Chat.');
+    if(next==='ended') return completeSwarm(run);
+    if(next==='question'){
+      run.question=user;
+      run.questionText=user.textContent;
+      run.phase='question';
+      activity();
+      return;
+    }
+    run.step=next;
+    if((prev==='plan' || prev==='assign') && get('pickModels').checked){
+      run.phase='choose';
+      setHive(true);
+      get('beeModels').open=true;
+      get('beeModels').scrollIntoView({block:'nearest'});
+      return;
+    }
+    dispatchBee(run);
+  }
+  setInterval(advanceSwarm,250);
   function resizeHive(){
     const center=host.parentElement;
     if(!center) return;
     const width=center.clientWidth;
     const docked=hiveOpen && width>=740;
-    const size=Math.min(320,Math.max(268,Math.round(width*.31)),width-12);
+    const size=Math.min(356,Math.max(288,Math.round(width*.34)),width-12);
     center.style.setProperty('--lime-hive-space',docked ? size+'px' : '0px');
     host.style.setProperty('--hive-width',size+'px');
     host.style.setProperty('--hive-height',center.clientHeight+'px');
@@ -619,9 +852,6 @@
   }
   function setHive(open){
     hiveOpen=open;
-    clearTimeout(hiveTimer);
-    hiveTimer=undefined;
-    hiveObserver?.disconnect();
     hiveLayout?.disconnect();
     hive.hidden=!open;
     ribbon.hidden=true;
@@ -633,16 +863,7 @@
     hiveLayout=new ResizeObserver(resizeHive);
     hiveLayout.observe(host.parentElement,{box:'border-box'});
     activity();
-    // Streamed tokens can arrive faster than a paint. Coalesce updates and
-    // leave a quiet conversation idle. The panel is in a separate shadow tree.
-    hiveObserver=new MutationObserver(()=>{
-      if(hiveTimer!==undefined) return;
-      hiveTimer=setTimeout(()=>{hiveTimer=undefined;activity();},180);
-    });
-    hiveObserver.observe(host.parentElement,{
-      childList:true,characterData:true,subtree:true,attributes:true,
-      attributeFilter:['data-conversation-session','data-member-status','data-turn-process-tool-calls','hidden','aria-label']
-    });
+    bridge.postMessage({type:'lime-project-models'});
   }
   function minimizeHive(){
     if(!hiveOpen || !hive.classList.contains('floating')) return;
@@ -653,136 +874,117 @@
   get('minHive').onclick=minimizeHive;
   get('closeHive').onclick=()=>setHive(false);
   ribbon.onclick=()=>setHive(true);
-  function scanTranscriptRoles(body){
-    const steps=currentSwarmPreset().steps;
-    const found=[];
-    let user,latest;
-    for(const row of body?.querySelectorAll('[data-message-bubble],[data-chat-flow-kind="assistant-step"]') || []){
-      if(row.hasAttribute('data-message-bubble')){
-        user=row;
-        if(/^(Start LIME Swarm|LIME Swarm \()/i.test(row.textContent.trim())) found.length=0;
-        continue;
-      }
-      if(baseline.has(row) || row.dataset.chatGroupPart==='reasoning' || row.closest('[hidden]')) continue;
-      for(const el of row.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li')){
-        if(el.closest('[data-tool],[data-variant="think"],pre,code,blockquote,[hidden]') ||
-           el.matches('li:has(> p),li:has(> h3)') || el.querySelector('code')) continue;
-        const text=el.textContent.trim();
-        if(text.length>125 || (!el.matches('h1,h2,h3,h4,h5,h6') && !text.startsWith('[') && !text.startsWith('#'))) continue;
-        const match=ROLE_HEADING_RE.exec(text);
-        if(!match) continue;
-        const role=match[1].toLowerCase();
-        const final=role==='summary' || (role==='coordinator' && /final|summary|synth/i.test(match[2]||''));
-        const index=final ? steps.length-1 : steps.findIndex(s=>s.role===role);
-        if(index<0) continue;
-        if(index===0 && found.some(e=>e.index===0)) found.length=0;
-        if(found.at(-1)?.index!==index) found.push({index,role:steps[index].name,el});
-        latest=user;
-      }
+  // Six outer cells around the Coordinator. The Reviewer is always below it.
+  const seats=[[192,208],[192,354],[192,62],[322,135],[62,135],[322,281],[62,281]];
+  function roleCell(name,i,active,seen){
+    const [x,y]=seats[i];
+    const color=roleColors[i];
+    const state=active?'active':seen?'seen':'waiting';
+    const lines=[];
+    for(const word of name.split(' ')){
+      if(lines.length && (lines.at(-1)+' '+word).length<=13) lines[lines.length-1]+=' '+word;
+      else lines.push(word);
     }
-    return {found,current:latest===user};
+    function shorten(text){return text.length>13 ? text.slice(0,12)+'…' : text;}
+    const labels=[shorten(lines[0])];
+    if(lines.length>1) labels.push(shorten(lines.slice(1).join(' ')));
+    // Role names pass cleanRole. Still escape them at the SVG text boundary.
+    const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    return `<g transform="translate(${x} ${y})" class="worker ${state}" data-index="${i}" style="--bee:${color}">
+      <title>${escape(name)} · ${active?'Working':seen?'Reported':'Resting'}</title>
+      <path class="comb" d="M-5 -57Q0 -60 5 -57L46 -34Q52 -31 52 -24V24Q52 31 46 34L5 57Q0 60 -5 57L-46 34Q-52 31 -52 24V-24Q-52 -31 -46 -34Z"/>
+      <g transform="translate(-20 -39) scale(1.25)"><g class="fly">${bee.replace('#ffcb45',color)}</g></g>
+      ${active?'<circle cy="39" r="4" fill="var(--bee)"/>':'<text x="23" y="-25" class="sleep">z</text><text x="32" y="-34" class="sleep">Z</text>'}
+      ${labels.map((label,k)=>'<text y="'+((labels.length===2?13:20)+16*k)+'">'+escape(label)+'</text>').join('')}
+    </g>`;
   }
-  function renderSwarmGraph(steps,live,finished){
-    const key=[get('swarmMode').value,live,finished,...history.map(e=>e.index)].join(':');
+  function renderSwarmGraph(names,live){
+    const log=swarm?.log || [];
+    const current=names.indexOf(log.at(-1)?.name), previous=names.indexOf(log.at(-2)?.name);
+    const key=JSON.stringify([names,live,log.length,current,previous]);
     if(key===lastGraph) return;
     lastGraph=key;
-    const current=history.at(-1)?.index;
-    const previous=history.at(-2)?.index;
-    const point=i=>[i%2 ? 215 : 71,57+i*60];
-    const seen=new Set(history.map(e=>e.index));
-    const edges=new Set(steps.slice(1).map((_,i)=>i+'-'+(i+1)));
-    const traversed=new Set();
-    history.slice(1).forEach((e,i)=>{
-      const link=history[i].index+'-'+e.index;
-      edges.add(link);
-      traversed.add(link);
-    });
-    let svg='<defs><g id="workerBee">'+bee+'</g></defs>';
-    for(const pair of edges){
-      const [from,to]=pair.split('-').map(Number);
-      const [x,y]=point(from),[u,v]=point(to);
-      const active=live && from===previous && to===current;
-      const state=active?'active':traversed.has(pair)?'seen':'waiting';
-      const dx=u-x,dy=v-y;
-      const length=Math.hypot(dx,dy);
-      const angle=Math.atan2(dy,dx)*180/Math.PI;
-      const tip=length-55;
-      // Route skipped roles along the outside lane.
-      let shape='<g transform="translate('+x+' '+y+') rotate('+angle+')"><path class="link" d="M55 0H'+tip+'"/><path d="M'+(tip-7)+' -5l7 5-7 5"/></g>';
-      if(Math.abs(to-from)>1){
-        const rail=x<140?7:279;
-        const start=x<140?x-49:x+49;
-        const end=u<140?u-50:u+50;
-        const dir=u<140?-1:1;
-        const mid=(v+y)/2;
-        const path=x===u ? 'H'+rail+'V'+v : 'H'+rail+'V'+mid+'H'+(286-rail)+'V'+v;
-        shape='<path class="link" d="M'+start+' '+y+path+'H'+end+'"/><path d="M'+(end+dir*6)+' '+(v-4)+'l'+(-dir*6)+' 4 '+(dir*6)+' 4"/>';
-      }
-      svg+='<g class="transfer '+state+'" data-handoff="'+pair+'">'+shape+'</g>';
+    const graph=get('swarmGraph');
+    const seen=new Set(log.map(row=>row.name));
+    let svg='';
+    for(let i=1;i<names.length;i++){
+      const [x,y]=seats[i], [cx,cy]=seats[0];
+      const angle=Math.atan2(y-cy,x-cx)*180/Math.PI;
+      const length=Math.hypot(y-cy,x-cx);
+      const returning=current===0 && previous===i;
+      const outbound=current===i && previous===0;
+      const moving=live && (returning || outbound);
+      const edge=returning?i+'-0':'0-'+i;
+      const source=returning?x:cx,top=returning?y:cy;
+      const tip=length-61;
+      svg+=`<g class="transfer ${moving?'active':seen.has(names[i])?'seen':'waiting'}" data-handoff="${edge}"
+          style="--bee:${roleColors[i]}" transform="translate(${source} ${top}) rotate(${angle+(returning?180:0)})">
+          <path class="link" d="M60 0H${tip}"/>
+          ${(moving || returning || outbound)?'<path d="M'+(tip-7)+' -5l7 5-7 5"/>':''}</g>`;
     }
-    steps.forEach((step,i)=>{
-      const [x,y]=point(i);
-      const state=live && current===i ? 'active' : seen.has(i)?'seen':'waiting';
-      const label=state==='active'?'Working':state==='waiting'?'Waiting':i===current && !finished?'Last seen':i===current?'Reported':'Passed on';
-      svg+='<g class="worker '+state+'" data-role="'+step.role+'" transform="translate('+x+' '+y+')">'+
-        '<title>'+step.name+' · '+label+'</title>'+
-        '<path class="comb" d="M-5 -53Q0 -56 5 -53L44 -31Q49 -28 49 -22V22Q49 28 44 31L5 53Q0 56 -5 53L-44 31Q-49 28 -49 22V-22Q-49 -28 -44 -31Z"/>'+
-        '<use href="#workerBee" x="-14" y="-36" width="28" height="28"/>'+
-        '<text y="10">'+step.name+'</text><text class="mini" y="25">'+label+'</text></g>';
-    });
-    get('swarmGraph').innerHTML='<svg viewBox="0 0 286 '+(114+60*(steps.length-1))+'" role="img" aria-label="Sequential Swarm progress">'+svg+'</svg>';
+    svg+=names.map((name,i)=>roleCell(name,i,live && i===current,seen.has(name))).join('');
+    graph.innerHTML='<svg viewBox="0 0 384 416" role="img" aria-label="Coordinator and local specialists">'+svg+'</svg>';
     const list=get('handoffs').querySelector('ol');
     list.replaceChildren();
-    for(const [i,entry] of history.entries()){
-      const row=document.createElement('li');
-      const time=document.createElement('time');
-      time.textContent=entry.time || 'Earlier';
-      row.append((i ? history[i-1].role+' → ' : '')+entry.role,time);
+    log.forEach((entry,i)=>{
+      const row=document.createElement('li'),time=document.createElement('time');
+      time.textContent=entry.time;
+      row.title=displayModel(entry.model);
+      row.append((i && log[i-1].name!==entry.name ? log[i-1].name+' → ' : '')+entry.name,time);
       list.prepend(row);
-    }
-    get('handoffs').hidden=!history.length;
-    get('transition').textContent=previous===undefined ? '' : steps[previous].name+' → '+steps[current].name;
+    });
+    get('handoffs').hidden=!log.length;
+    get('transition').textContent=previous>=0 && previous!==current ? names[previous]+' → '+names[current] : '';
   }
   function activity(){
-    if(!hiveOpen || !host.isConnected || document.hidden) return;
-    const body=conversation();
-    if(monitoredSession!==sessionKey()) resetRun();
-    const {found,current}=scanTranscriptRoles(body);
-    const busy=!!stopButton();
-    const steps=currentSwarmPreset().steps;
-    const now=new Date().toLocaleTimeString([], {hour12:false});
-    history=found.map((e,i)=>{
-      const saved=history.find(h=>h.el===e.el && h.index===e.index) || (history[i]?.index===e.index ? history[i] : null);
-      return {...e,time:saved?.time ?? (busy && current && i===found.length-1 ? now : '')};
-    });
-    const latest=history.at(-1);
-    const live=!!latest && current && busy;
-    const finished=!busy && latest?.index===steps.length-1;
-    renderSwarmGraph(steps,live,finished);
-    lastTurn=Array.from(body?.querySelectorAll('[data-turn-process-subagents]')||[]).at(-1);
-    const status=live ? latest.role+' is working' : busy ? 'Waiting for a role update' :
-      finished ? 'Summary received' : latest ? 'Last seen · '+latest.role : 'Waiting for a task';
-    const hint=live ? steps[latest.index].desc : finished ? 'Review the final response in Chat.' :
-      latest && !busy ? 'Turn ended. Review the last step in Chat.' : 'Role headings will light up the graph.';
-    const members=Array.from(body?.querySelectorAll('[data-member-status]')||[]).map(el=>
-      (el.getAttribute('aria-label')||el.textContent).slice(0,70)+' · '+el.dataset.memberStatus);
-    const key=[status,hint,!!lastTurn,lastTurn?.dataset.turnProcessToolCalls,...members].join('|');
-    if(key===lastStatus) return;
-    lastStatus=key;
-    get('activity').textContent=status;
-    get('activity').dataset.phase=live?'live':finished?'finished':'idle';
+    if(!hiveOpen) return;
+    const run=swarm, phase=run?.phase;
+    const live=phase==='reply' && !!stopButton();
+    const running=run && phase!=='ended';
+    const name=run?actor(run):coordinator;
+    let text='Coordinator ready', hint='Describe your task. The Coordinator will choose the team.';
+    if(phase==='routing' || phase==='restore'){
+      text=phase==='restore'?'Restoring original model':'Preparing '+name;
+      hint=displayModel(run.requested);
+    }else if(phase==='question'){
+      text='Waiting for your reply';
+      hint='Answer the Coordinator in Chat to continue.';
+    }else if(phase==='choose'){
+      text='Your team is ready';
+      hint='Assign models below or use the loaded model for everyone.';
+    }else if(running){
+      text=name+(live?' is working':' · Waiting for Chat');
+      hint=({plan:'Inspecting the task',work:'Specialist pass',collect:'Checking the report',assign:'Assigning corrections',review:'Checking the results',final:'Writing the answer',limited:'Reporting unresolved issues'})[run.step]+' · '+displayModel(run.current);
+    }else if(run){
+      text=run.completed?'Review passed':'Swarm ended';
+      hint=run.message;
+    }
+    get('activity').style.setProperty('--bee',roleColors[roles().indexOf(name)]);
+    get('activity').textContent=text;
+    get('activity').dataset.phase=live?'live':run?.completed?'finished':'idle';
     get('swarmHint').textContent=hint;
-    ribbon.querySelector('span').textContent='Swarm · '+status;
-    get('cancelSwarm').hidden=get('cancelSwarm').disabled=!busy;
-    get('resumeSwarm').hidden=busy || !latest || finished;
-    get('plan').hidden=busy || !get('resumeSwarm').hidden;
-    get('swarmKick').hidden=busy;
-    get('swarmMode').disabled=busy;
+    ribbon.querySelector('span').textContent='Swarm · '+text;
+    renderSwarmGraph(roles(),live);
+    renderBeeModels();
+    get('cancelSwarm').hidden=!running;
+    get('resumeSwarm').hidden=phase!=='choose';
+    get('swarmKick').hidden=!!running;
+    get('swarmMode').disabled=!!running;
+    get('beeList').querySelectorAll('select').forEach((el,i)=>{
+      el.disabled=running ? !['choose','question'].includes(phase) : i>=2;
+    });
+    lastTurn=Array.from(conversation()?.querySelectorAll('[data-turn-process-subagents]')||[]).at(-1);
     get('details').hidden=!lastTurn;
-    if(lastTurn) get('details').textContent='Turn details · '+(lastTurn.dataset.turnProcessToolCalls || '0')+' tool calls';
-    get('members').textContent=members.join(' · ');
+    if(lastTurn) get('details').textContent='Turn details · '+(lastTurn.dataset.turnProcessToolCalls||'0')+' tool calls';
   }
-  get('swarmMode').onchange=()=>{resetRun(true);activity();};
+  get('resumeSwarm').onclick=()=>{
+    if(swarm?.phase!=='choose') return;
+    get('beeModels').open=false;
+    hive.scrollTop=0;
+    dispatchBee(swarm);
+  };
+  get('cancelSwarm').onclick=()=>stopSwarm('Stopped by you.',true);
+  get('swarmMode').onchange=()=>{if(swarm?.phase==='ended') swarm=null;activity();};
   function update(){
     if (!host.isConnected || document.hidden) return;
     if(mode === 'comfy') bridge.postMessage({type:'lime-comfy-status'});
@@ -867,9 +1069,13 @@
     bridge.postMessage({type:'lime-media-run',mode,prompt,strength:Number(get('strength').value)/100,frames:Number(get('frames').value)});
   };
   bridge.addEventListener('message', ({data}) => {
+    if(data?.type==='lime-swarm-ready'){
+      if(swarm?.id===data.run && swarm.route?.ticket===data.ticket) swarm.route.complete(data);
+      return;
+    }
     if(data?.type==='lime-project-models'){
       modelList=data.models;
-      renderModels(); return;
+      renderModels();renderBeeModels();return;
     }
     if(data?.type==='lime-project-files'){
       project().memory = [project().memory,...data.files].filter(Boolean).join('\n').slice(0,8000);
@@ -877,7 +1083,7 @@
       persist(true); return;
     }
     if(data?.type==='lime-library') return restoreLibrary(data);
-    if(data?.type==='lime-route'){localRoute=!!data.local;return;}
+    if(data?.type==='lime-route'){localRoute=!!data.local;if(!localRoute) stopSwarm('Provider changed. Swarm stopped.');return;}
     if(data?.type==='lime-notice') return notify(data.message);
     if(data?.type==='lime-dictation'){
       notify('');
@@ -938,11 +1144,6 @@
       }
     }
   });
-  function swarmPrompt(){
-    const preset=currentSwarmPreset();
-    const headings=preset.steps.map(step=>step.isFinal?'[Coordinator — Final Summary]':'['+step.name+']').join(' → ');
-    return 'Start LIME Swarm ('+preset.title+'). Ask what I want to do and clarify the goal first. Wait for my reply before using tools or beginning the task. Then work sequentially, one role at a time. Never launch parallel agents. Start each pass with its own Markdown heading in this order: '+headings+'. Pass findings forward. '+(get('swarmMode').value==='plan'?'Remain read only. No edits or external actions.':'Check the work and report any unresolved issues.');
-  }
   const COMFY_KICKOFF_PROMPT = 'Start LIME ComfyUI. Ask what I want to create or edit (image, video or 3D), then help me choose a local workflow. Wait for my reply before using tools or running anything.';
   const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the request below. Do not substitute cloud services. Report the actual result and output paths. Request:';
   function findComposerInput(){
@@ -993,7 +1194,7 @@
     return null;
   }
   let submittingPrompt = false;
-  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null } = {}){
+  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null, sent = null } = {}){
     if(submittingPrompt) return;
     const before = findComposerInput();
     const originalSession = sessionKey();
@@ -1014,12 +1215,10 @@
          send.getAttribute('aria-disabled') !== 'true' && send.getAttribute('aria-busy') !== 'true' &&
          !send.hasAttribute('data-sending') && !send.querySelector('rect')){
         send.click();
+        sent?.();
       } else if(performance.now() < deadline && (!editor || unchanged || readComposer(editor).trim() === draft.trim())){
         window.setTimeout(sendWhenReady, 60);
         return;
-      }
-      else if(fallbackDrawer==='swarm' && unchanged){
-        notify('Swarm instructions are in your draft. Choose a model or workspace, then send.');
       }
       window.setTimeout(() => { submittingPrompt = false; }, 300);
     }
@@ -1033,15 +1232,10 @@
       if(!window.confirm('Include your current draft in the guided chat prompt? Cancel to keep editing.')) return;
       prompt += ' Here is my draft for context:';
     }
-    if(mode==='swarm'){resetRun(true);activity();}
     submitChatPrompt(prompt, { fallbackDrawer: mode });
   }
-  get('swarm').onclick = get('swarmKick').onclick = () => {
-    setHive(true);
-    if(!stopButton() && !submittingPrompt) startGuided('swarm',swarmPrompt());
-  };
+  get('swarm').onclick = get('swarmKick').onclick = () => beginSwarm();
   get('comfy').onclick = () => startGuided('comfy', COMFY_KICKOFF_PROMPT);
-  get('plan').onclick = () => insert(currentSwarmPreset().prompt);
   get('prepare').onclick = () => {
     const [label,tool] = selected();
     insert('Use the local ComfyUI bridge tool '+tool+' for this request ('+label+'). If unavailable, explain what is missing. Do not substitute another workflow or cloud service. Report the actual result and any output paths.'+(get('action').selectedIndex<4?' Details:':''));
@@ -1095,9 +1289,7 @@
       }
       window.requestAnimationFrame(() => {
         if(id === 'swarm'){
-          resetRun(true);
-          setHive(true);
-          submitChatPrompt(hasTask ? currentSwarmPreset().prompt : swarmPrompt(), { fallbackDrawer: 'swarm' });
+          beginSwarm(true);
         } else {
           submitChatPrompt(hasTask ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' });
         }
@@ -1351,6 +1543,7 @@
     if(!event.isTrusted || !card()?.contains(event.target)) return;
     generation++;
     if((event.key==='Enter' && !event.shiftKey) || event.target.closest('button[aria-label="Send message"]')){
+      if(swarm && swarm.phase!=='question' && !stopButton()) stopSwarm('Manual message sent. Swarm stopped.');
       attempts.delete(sessionKey());
       notify('');
     }
@@ -1369,6 +1562,7 @@
     const lastTurn=[...(conversation()?.querySelectorAll('[data-turn-process-tool-calls]')||[])].at(-1);
     const current=conversation()?.querySelector('[data-variant="think"][data-state="running"]')?.closest('[data-chat-turn]');
     if(current && lastTurn?.closest('[data-chat-turn]')?.dataset.chatTurn===current.dataset.chatTurn && Number(lastTurn?.dataset.turnProcessToolCalls)>0 && !manual) tools=true;
+    stopSwarm(reason+' · Swarm stopped.');
     cancelling=true;
     try{
       const used=attempts.get(id)||0;
@@ -1391,14 +1585,10 @@
     } finally { cancelling=false; }
   }
   get('answer').onclick = ()=>interrupt('Answer now',true);
-  get('cancelSwarm').onclick = () => stopButton()?.click();
-  get('resumeSwarm').onclick = () => {
-    if(stopButton()) return notify('Stop or finish the current turn first.');
-    activity();
-    const role = history.at(-1)?.role;
-    if(!role) return notify('No role checkpoint in view.');
-    insert('Resume the sequential Swarm at the last visible role ('+role+'). Review what completed and ask before retrying any action. Do not repeat completed work.');
-  };
+  document.addEventListener('click',e=>{
+    if(e.isTrusted && swarm?.phase==='reply' && stopButton() && e.target.closest?.('button')===stopButton()) stopSwarm('Stopped in Chat.');
+  },true);
+  window.addEventListener('pagehide',()=>stopSwarm('Chat closed.'));
   function watchChat(){
     if(!host.isConnected) return;
     const busy=!!stopButton();
