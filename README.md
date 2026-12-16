@@ -4,7 +4,7 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.6.0
+## Using LIME Harness 4.6.1
 
 Click **Swarm** and describe the task. The Coordinator starts alone. It inspects the project and gives the first specialist a concrete assignment. After each report it decides whether to reuse a bee, create another specialist or send the combined work for review. Expand the assignment to see the context and how the bee will check its work. **Handoff history** keeps the briefs and reports for this run.
 

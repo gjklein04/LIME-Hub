@@ -1,4 +1,4 @@
-LIME Harness 4.6.0 | Windows x64
+LIME Harness 4.6.1 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.

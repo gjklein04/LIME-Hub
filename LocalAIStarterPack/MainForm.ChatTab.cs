@@ -867,8 +867,9 @@ public sealed partial class MainForm
                         Run strictly ONE role at a time in sequence — do NOT launch parallel subagents
                         or concurrent tool calls, because this PC runs a single local GPU model.
                         Begin with the Coordinator alone. Inspect the project read-only and define scope.
-                        Assign one task with context and a success check. Reuse a specialist by title
-                        when possible. Create a new role only if a different skill is needed.
+                        Start with no specialists. Choose the first unblocked project task. Name a bee
+                        for the expertise it requires. Give it a deliverable, context and success check.
+                        Reuse a bee by title where possible. Create new roles only for missing expertise.
                         Each specialist returns findings and evidence to the Coordinator. Integrate
                         each result before choosing the next assignment. Respect read-only requests.
                         Once integrated, ask a Reviewer to check the complete result.

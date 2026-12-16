@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.6.0) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.6.1) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.1" }
           New-Item -ItemType Directory -Force -Path "dist\out" | Out-Null
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -67,16 +67,13 @@ jobs:
           $setupSize = if ($setupLen -ge 1MB) { "{0:N1} MB" -f ($setupLen / 1MB) } else { "{0:N0} KB" -f ([Math]::Ceiling($setupLen / 1KB)) }
 
           $notes = @'
-          ## LIME Harness __TAG__ — Swarm creates and reuses bees as work unfolds
+          ## LIME Harness __TAG__ — Project-specific Swarm roles
 
           **Install or update on Windows x64** by running `LIME-Harness-__TAG__-Setup.exe`. Close LIME before updating. Setup verifies and installs the Unified bundle, including .NET, Strata and DeepSeek Harness. Chat models download separately.
 
           ### What changed
-          - **Swarm** starts with the Coordinator alone. After inspecting the project, it gives one bee a task, context and a success check. Expand the assignment to see the details.
-          - Each report returns to the Coordinator. It can reuse a bee with its previous report and model selection, create a new specialist, or send the combined work to the Reviewer.
-          - The five-specialist limit is gone. Browse groups of six around the central Coordinator. **Handoff history** shows assignments and reports.
-          - One bee works at a time on the loaded Strata model. Enable **Choose models before work** to pick an installed model as each new bee appears.
-          - Swarm stops on invalid handoffs and duplicate briefs. After every eight assignments, check progress before continuing. The Coordinator can send work back for two rounds of corrections.
+          - Each Swarm begins with the Coordinator alone. It creates specialists based on project dependencies and passes their results to the next assignment.
+          - The old Button Programmer label now maps to Core Programmer if a model returns it. Neither role is preloaded.
 
           ### Offline installation
           Extract all of `LIME-Harness-__TAG__-Unified-win-x64.zip` and follow `START-HERE.txt`. Keep the runtimes and Adapters folders with the app. Embedded Chat requires WebView2.
@@ -103,7 +100,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
-          $title = "LIME Harness $tag — Swarm creates and reuses bees as work unfolds"
+          $title = "LIME Harness $tag — Project-specific Swarm roles"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
@@ -145,7 +142,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.6.1" }
           $unifiedZip = "dist\LIME-Harness-$tag-Unified-win-x64.zip"
           .\scripts\bundle-unified.ps1 -ZipPath $unifiedZip
 
