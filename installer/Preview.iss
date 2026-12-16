@@ -13,7 +13,7 @@ SetupIconFile=..\LocalAIStarterPack\Assets\LimeHub.ico
 UninstallDisplayIcon={app}\{#AppExe}
 OutputDir=..\dist\preview
 OutputBaseFilename=LIME-Harness-{#Revision}-Setup
-Compression=zip/fast
+Compression=zip/3
 WizardStyle=modern
 DisableProgramGroupPage=yes
 

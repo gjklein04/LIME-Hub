@@ -199,6 +199,20 @@ jobs:
           & $compiler /Qp "/DRevision=$revision" installer\Preview.iss
           if ($LASTEXITCODE -ne 0) { throw "Preview installer compilation failed" }
           $setup = Get-Item "dist\preview\LIME-Harness-$revision-Setup.exe"
+          # Exercise the packaged installer on this disposable Windows runner.
+          # The postinstall launch is skipped in silent mode.
+          $target = Join-Path $env:RUNNER_TEMP "lime-preview-test"
+          $test = Start-Process -FilePath $setup.FullName -Wait -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$target`""
+          )
+          if ($test.ExitCode -ne 0) { throw "Preview install failed with code $($test.ExitCode)" }
+          foreach ($file in @("LIME Harness.exe", "runtimes\strata\host\server\index.mjs",
+              "runtimes\dsh\resources\app.asar", "Adapters\Qwen4-35B-A3B-Loop.safetensors",
+              "Adapters\Qwen4-35B-A3B-experimental-speed-projection.gguf")) {
+            $original = Get-FileHash (Join-Path "dist\LIME-Harness-Unified-win-x64" $file)
+            $installed = Get-FileHash (Join-Path $target $file)
+            if ($original.Hash -ne $installed.Hash) { throw "Installed file mismatch: $file" }
+          }
           $digest = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  $($setup.Name)" | Set-Content "$($setup.FullName).sha256" -Encoding ascii
 
