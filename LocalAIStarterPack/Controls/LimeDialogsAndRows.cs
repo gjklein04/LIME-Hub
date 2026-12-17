@@ -941,7 +941,7 @@ public sealed class ApplyRestartWarningDialog : Form
         {
             (true, true) => "the embedded engine and chat",
             (true, false) => "the embedded Strata engine",
-            (false, true) => "embedded chat",
+            (false, true) => "DeepSeek Harness",
             _ => "affected embedded services",
         };
 

@@ -181,7 +181,7 @@ public sealed partial class MainForm
 
         var btnPrimary = new AppleButton
         {
-            Text = needsModel ? "Browse models" : stackInstalled ? "Open chat" : NetworkGuard.OfflineMode ? "Offline settings" : "Start setup",
+            Text = needsModel ? "Browse models" : stackInstalled ? "Open DSH" : NetworkGuard.OfflineMode ? "Offline settings" : "Start setup",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 9f,
             FontSizePt = 8.4f,
@@ -366,7 +366,7 @@ public sealed partial class MainForm
         };
         coreCard.Controls.Add(rowStrata);
 
-        // Row 2: Embedded AI Chat (DeepSeek Harness)
+        // Row 2: DeepSeek Harness (DeepSeek Harness)
         bool dshUpdateAvail = _appsSnap.DshInstalled && _appsSnap.DshLatest is not null &&
                               !string.Equals(_appsSnap.DshVersion, _appsSnap.DshLatest.Version, StringComparison.OrdinalIgnoreCase);
         int currentIncompat = _dshSnap.IncompatibleInstalledCount;
@@ -403,7 +403,7 @@ public sealed partial class MainForm
             ShowBadgeDot = true,
         };
         rowDsh.ConfigureButtons(
-            primaryText: !_appsSnap.DshInstalled ? "Install" : "Open Chat",
+            primaryText: !_appsSnap.DshInstalled ? "Install" : "Open DSH",
             primaryVariant: !_appsSnap.DshInstalled || !dshRunning ? AppleButtonVariant.Primary : AppleButtonVariant.Success,
             primaryEnabled: !_isBusy && (_appsSnap.DshInstalled || NetworkGuard.IsOnline),
             secondaryText: _appsSnap.DshInstalled ? (dshRunning ? "Reload" : (dshUpdateAvail ? "Update" : "Versions ▾")) : null,
@@ -996,7 +996,7 @@ public sealed partial class MainForm
     private async Task LaunchLocalAiStackAsync()
     {
         if (_isBusy) return;
-        await StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: true);
+        await OpenHarnessAsync();
     }
 
     private async Task RunDoctorCheckAsync()
@@ -1331,7 +1331,7 @@ public sealed partial class MainForm
 
                     if (_dshHost.IsRunning)
                     {
-                        UpdateProgressSafe(97f, "Reloading embedded chat to load ComfyUI Bridge…");
+                        UpdateProgressSafe(97f, "Reloading DeepSeek Harness to load ComfyUI Bridge…");
                         await RefreshEmbeddedChatAfterApplyAsync();
                     }
                 }
@@ -1627,7 +1627,7 @@ public sealed partial class MainForm
             }
             if (dshWasRunning)
             {
-                UpdateProgressSafe(98f, "Reloading embedded chat to load plugins…");
+                UpdateProgressSafe(98f, "Reloading DeepSeek Harness to load plugins…");
                 await RefreshEmbeddedChatAfterApplyAsync();
             }
 
@@ -1642,6 +1642,8 @@ public sealed partial class MainForm
         {
             SetBusy(false);
         }
+        if (!IsDisposed && _prefs.AutoStartStackOnLaunch && _appsSnap.StrataInstalled && _appsSnap.DshInstalled)
+            await OpenHarnessAsync();
     }
 
     // Plugins that speed up sessions or add zero prompt/tool/hook token overhead in Max Speed:
@@ -1909,7 +1911,7 @@ public sealed partial class MainForm
 
             if (_dshHost.IsRunning)
             {
-                _statusBanner.ShowMessage("Reloading embedded chat…", AppleBadgeTone.Blue);
+                _statusBanner.ShowMessage("Reloading DeepSeek Harness…", AppleBadgeTone.Blue);
                 var dr = await RefreshEmbeddedChatAfterApplyAsync();
                 AppendLog($"[Profile] {dr.Message}");
             }

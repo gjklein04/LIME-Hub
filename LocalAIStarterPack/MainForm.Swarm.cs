@@ -57,7 +57,7 @@ public sealed partial class MainForm
             var ready = await router.PrepareAsync(closing ? "" : target, id =>
             {
                 if (_swarmApproved.Contains(id)) return true;
-                if (MessageBox.Show(this,
+                if (MessageBox.Show(ChatDialogOwner,
                     $"Allow this Swarm to temporarily switch from {router.Original} to {id}? Only one model will run at a time. LIME will switch back for unassigned bees and after the final answer.",
                     "Swarm model", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return false;
                 _swarmApproved.Add(id);

@@ -97,7 +97,7 @@ public static class LocalizationService
     {
         ["en"] = new()
         {
-            ["nav.chat"] = "Chat",
+            ["nav.hub"] = "Hub",
             ["nav.setup"] = "Setup",
             ["nav.plugins"] = "Plugins & Hub",
             ["nav.skills"] = "Skills Hub",

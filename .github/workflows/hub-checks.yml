@@ -1,0 +1,27 @@
+name: Windows Hub checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'LocalAIStarterPack/MainForm*.cs'
+      - 'tests/HubChecks/**'
+      - '.github/workflows/hub-checks.yml'
+permissions:
+  contents: read
+jobs:
+  windows-hub:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test the separate Harness window and capture the Hub
+        run: dotnet run -c Release --project tests/HubChecks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hub-checks
+          path: hub-checks/*.png
+          if-no-files-found: error

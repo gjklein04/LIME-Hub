@@ -207,6 +207,8 @@
       #contextBar button{font:inherit;color:var(--fg);background:var(--bg-active);border:none;border-radius:7px;padding:5px 9px;cursor:pointer}
       #contextBar #clearContext{margin-left:auto;background:transparent;color:var(--fg-2)}
       #contextBar #askContext{background:var(--accent);color:var(--accent-fg)}
+      #searchRow{padding:5px 14px 7px;color:var(--fg-2);font-size:12px;border-bottom:1px solid var(--line)}
+      #searchTopic{flex:1;min-width:110px;background:var(--bg-layer);border:1px solid var(--line);border-radius:7px;color:var(--fg);font:inherit;padding:6px 9px}
       #contextBar button:hover{text-decoration:underline}
       @container(max-width:595px){
         nav.row #more,nav.row #enhance{font-size:0;gap:0}
@@ -438,11 +440,11 @@
     <nav class="row" aria-label="LIME tools">
       <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
       <span class="split">
-        <button id="swarm" aria-pressed="false" title="Use Swarm for the next message">${beeIcon}Swarm</button>
+        <button id="swarm" aria-pressed="false" title="Use Swarm for this chat">${beeIcon}Swarm</button>
         <button id="swarmMenu" class="chev" aria-expanded="false" aria-label="Swarm pipeline and presets" title="Swarm pipeline &amp; presets"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
       <span class="split">
-        <button id="comfy" aria-pressed="false" title="Use ComfyUI for the next message"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
+        <button id="comfy" aria-pressed="false" title="Use ComfyUI for this chat"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
         <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
       <button id="enhance" aria-label="Enhance prompt" title="Enhance your draft with clarifying questions" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6.5 2 1.3 4.4L12 8l-4.2 1.6L6.5 14 5 9.6.9 8 5 6.4zM13 1v4m-2-2h4"/></svg>Enhance</button>
@@ -450,8 +452,9 @@
       <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
       <button id="more" aria-label="Chat tools" aria-expanded="false" aria-controls="drawer" title="Chat tools · Projects, folders, loop protection, voice and code"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
     </nav>
-    <div id="contextBar" hidden class="row"><span>Next message</span><span class="row" id="contextChips" aria-live="polite"></span>
+    <div id="contextBar" hidden class="row"><span>This chat</span><span class="row" id="contextChips" aria-live="polite"></span>
       <button id="askContext" hidden>Ask in chat</button><button id="clearContext">Clear all</button></div>
+    <label id="searchRow" class="row" hidden>Research topic<input id="searchTopic" maxlength="220" placeholder="Enter a public topic or leave blank to skip" autocomplete="off"></label>
     <div id="status" hidden role="status"><span id="statusText"></span><button id="dismiss" aria-label="Dismiss">×</button></div>
     <button id="hiveRibbon" hidden>${beeIcon}<span></span>View graph ↗</button>
     <aside id="hive" aria-label="Swarm activity" hidden>
@@ -1056,10 +1059,10 @@
       run.since=Date.now();
       run.prior=lastUser(conversation());
       submitChatPrompt(run.draft?'':run.prompt,{
-        context,
+        context,topic:searchTopic(run.choice,run.draft),
         guard:()=>canSendBee(run) && run.phase==='sending' && (!run.choice || run.choice===currentSelection()),
         sent:()=>{
-          if(run.choice) clearSelection();
+          if(run.choice) resetTopic();
           delete run.choice;
           run.draft=''; stamp(run);
         }
@@ -1544,7 +1547,7 @@
       renderModels();renderBeeModels();return;
     }
     if(data?.type==='lime-project-files'){
-      if(currentSelection().notes) selectContext({notes:''});
+      forgetExcerpts(null);
       project().memory = [project().memory,...data.files].filter(Boolean).join('\n').slice(0,8000);
       get('memory').value = project().memory;
       persist(true); return;
@@ -1667,7 +1670,7 @@
     return null;
   }
   let submittingPrompt = false;
-  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null, sent = null, context = '' } = {}){
+  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null, sent = null, context = '', topic = '' } = {}){
     if(submittingPrompt) return;
     const before = findComposerInput();
     const originalSession = sessionKey();
@@ -1687,8 +1690,8 @@
       if(unchanged && send?.getClientRects().length && !send.disabled &&
          send.getAttribute('aria-disabled') !== 'true' && send.getAttribute('aria-busy') !== 'true' &&
          !send.hasAttribute('data-sending') && !send.querySelector('rect')){
-        if(context){
-          const ticket=await stageContext(originalSession,submittedText,context);
+        if(context || topic){
+          const ticket=await stageContext(originalSession,submittedText,context,topic);
           if(!ticket || originalSession!==sessionKey() || (guard && !guard()) || document.hidden ||
              !send.isConnected || send.disabled || stopButton() || draftText()!==submittedText){
             if(ticket) cancelContext(ticket);
@@ -1799,6 +1802,8 @@
       book = saved;
     }
     loaded = true;
+    selection=undefined;
+    bridge.postMessage({type:'lime-search-status'});
     localRoute = !!data.local;
     get('sensitivity').value = String(book.sensitivity);
     get('retries').value = String(book.retries);
@@ -1911,7 +1916,7 @@
     renderProject(); persist(true);
   };
   for(const id of ['instructions','memory']) get(id).oninput = e => {
-    if(id==='memory' && currentSelection().notes) selectContext({notes:''});
+    if(id==='memory') forgetExcerpts(null);
     project()[id]=e.target.value; persist();
   };
   get('context').onclick = () => {
@@ -2072,6 +2077,7 @@
     mountCitrus();
     currentSelection();
     updateAsk();
+    if(!editedTopic && selection.keys.includes('research') && searchBox.value!==suggestedTopic(draftText())) updateResearch();
     if(guideContext && (guideContext.owner!==project() || guideContext.session!==sessionKey())) show('');
     connectDshPreview();
     if(hiveOpen || !sheet.hidden) showPermissions();

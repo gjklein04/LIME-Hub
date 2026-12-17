@@ -84,7 +84,7 @@ public sealed partial class MainForm
         }
         Choose("GPU memory for local media","Auto checks free VRAM. Performance keeps Strata loaded. Manual asks each time.",
             _prefs.MemoryMode,["Auto","Performance","Manual"], v => _prefs.MemoryMode = v);
-        Choose("Unload an idle model","Only when the PC and embedded chat are idle. Applies to LIME-managed Strata.",
+        Choose("Unload an idle model","Only when the PC and DeepSeek Harness are idle. Applies to LIME-managed Strata.",
             _prefs.IdleMinutes == 0 ? "Off" : $"{_prefs.IdleMinutes} min",["Off","5 min","15 min","30 min","60 min"],
             v => _prefs.IdleMinutes = v == "Off" ? 0 : int.Parse(v.Split(' ')[0]));
         Toggle("Restart crashed services","Recover LIME-managed services up to twice in ten minutes.",
@@ -171,8 +171,8 @@ public sealed partial class MainForm
     {
         _requestedTool = tool;
         _galleryImage = image;
-        _mainTabs.SelectedIndex = 8;
         _workflowPanel?.Hide();
+        _ = OpenHarnessAsync();
         if (_libraryLoaded && _chatWebViewInitialized && !_chatStarting) DeliverStudioRequest();
     }
 

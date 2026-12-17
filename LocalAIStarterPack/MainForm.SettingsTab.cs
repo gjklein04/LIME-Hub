@@ -86,8 +86,8 @@ public sealed partial class MainForm
         {
             Location = new Point(4, 4),
             Size = new Size(w - 8, 60),
-            Title = LocalizationService.T("settings.autostart_stack_title", "Start chat on launch"),
-            Subtitle = LocalizationService.T("settings.autostart_stack_sub", "Open Chat and start Strata and DeepSeek Harness when LIME launches."),
+            Title = LocalizationService.T("settings.autostart_stack_title", "Open DeepSeek Harness on launch"),
+            Subtitle = LocalizationService.T("settings.autostart_stack_sub", "Start Strata, then open DeepSeek Harness in a separate window."),
             BadgeText = _prefs.AutoStartStackOnLaunch ? "ON" : "OFF",
             BadgeTone = _prefs.AutoStartStackOnLaunch ? AppleBadgeTone.Green : AppleBadgeTone.Neutral,
             Enabled = !_isBusy,

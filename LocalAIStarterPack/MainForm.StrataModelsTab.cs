@@ -868,14 +868,14 @@ public sealed partial class MainForm
             {
                 var btnChat = new AppleButton
                 {
-                    Text = "Open Chat",
+                    Text = "Open DSH",
                     Variant = AppleButtonVariant.Primary,
                     CornerRadius = 7.5f,
                     FontSizePt = 7.9f,
                     Size = new Size(84, 32),
                     Location = new Point(btnRight - 84, 20),
                 };
-                btnChat.Click += (_, _) => _mainTabs.SelectedIndex = 8;
+                btnChat.Click += async (_, _) => await OpenHarnessAsync();
                 rowPanel.Controls.Add(btnChat);
                 btnRight = btnChat.Left - 10;
 

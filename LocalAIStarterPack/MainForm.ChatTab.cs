@@ -97,13 +97,13 @@ public sealed partial class MainForm
         {
             if (!string.Equals(current.Provider, "strata", StringComparison.OrdinalIgnoreCase))
             {
-                // User explicitly switched to Unsloth or another provider inside the embedded chat UI.
+                // User explicitly switched to Unsloth or another provider inside the DeepSeek Harness UI.
                 _chatManualProviderOverride = true;
                 SendMedia(new { type = "lime-route", local = false });
             }
             else
             {
-                // User returned to Strata inside the embedded chat UI.
+                // User returned to Strata inside the DeepSeek Harness UI.
                 _chatManualProviderOverride = false;
                 SendMedia(new { type = "lime-route", local = true });
             }
@@ -172,10 +172,6 @@ public sealed partial class MainForm
     private bool _chatNeedsAuthRecovery;
     private string? _lastChatStatusSignature;
 
-    /// <summary>
-    /// Ensures the persistent embedded DeepSeek Harness Chat container exists inside _canvasHost.
-    /// Kept alive across tab switches so active agent runs, streaming responses, and DSH plugins never disconnect!
-    /// </summary>
     private void EnsureChatContainerCreated()
     {
         if (_chatPersistentContainer is not null && !_chatPersistentContainer.IsDisposed)
@@ -204,7 +200,7 @@ public sealed partial class MainForm
             using var pen = new Pen(p.CardDivider, 1f);
             g.DrawLine(pen, 0, _chatTopBar.Height - 1, _chatTopBar.Width, _chatTopBar.Height - 1);
             using var titleF = AppleTheme.MakeFont(10.0f, FontStyle.Bold);
-            TextRenderer.DrawText(g, "LIME Chat", titleF, new Rectangle(4, 0, 92, _chatTopBar.Height), p.TextPrimary,
+            TextRenderer.DrawText(g, "LIME Hub", titleF, new Rectangle(4, 0, 92, _chatTopBar.Height), p.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         };
 
@@ -257,14 +253,13 @@ public sealed partial class MainForm
 
         _chatSwitchModelBtn = new AppleButton
         {
-            Text = "Models    ▾",
+            Text = "Choose model   ▾",
             Variant = AppleButtonVariant.Secondary,
             CornerRadius = 14f,
             FontSizePt = 9.2f,
-            Size = new Size(106, 30),
+            Size = new Size(148, 34),
         };
         _chatSwitchModelBtn.Click += (_, _) => ShowChatModelPickerMenu(_chatSwitchModelBtn);
-        _chatTopBar.Controls.Add(_chatSwitchModelBtn);
 
         _chatQualityBtn = new AppleButton
         {
@@ -281,7 +276,7 @@ public sealed partial class MainForm
 
         _chatTopBar.Resize += (_, _) => LayoutChatTopBar();
 
-        // Embedded WebView2 host for full DeepSeek Harness UI + all installed Cordis plugins
+        // Keep all LIME integration scripts on the separate Harness surface.
         _chatWebView = new WebView2
         {
             Dock = DockStyle.Fill,
@@ -289,7 +284,7 @@ public sealed partial class MainForm
             DefaultBackgroundColor = AppleTheme.Current.CanvasBackground,
         };
 
-        // Clean LIME Splash Panel shown while embedded DSH + Strata + background services boot
+        CreateHarnessWindow();
         _chatSplashPanel = new DoubleBufferedPanel
         {
             Dock = DockStyle.Fill,
@@ -298,24 +293,17 @@ public sealed partial class MainForm
 
         _chatSplashStartBtn = new AppleButton
         {
-            Text = "🚀 Start AI Chat",
+            Text = "Open DeepSeek Harness",
             Variant = AppleButtonVariant.Primary,
             CornerRadius = 10f,
             FontSizePt = 9.4f,
             Size = new Size(220, 42),
         };
-        _chatSplashStartBtn.Click += async (_, _) =>
-        {
-            if (!_appsSnap.DshInstalled) { _mainTabs.SelectedIndex = 0; return; }
-            if (_chatNeedsAuthRecovery || _dshHost.IsRunning)
-                await RestartEmbeddedDshAndReloadChatAsync();
-            else
-                await StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: true);
-        };
+        _chatSplashStartBtn.Click += async (_, _) => await OpenHarnessAsync();
 
         _chatSplashStatus = new Label
         {
-            Text = "Starting Strata, Embedded AI Chat & background services…",
+            Text = "Open DeepSeek Harness to start the local services.",
             ForeColor = AppleTheme.Current.TextSecondary,
             BackColor = Color.Transparent,
             Font = AppleTheme.MakeFont(9.2f, FontStyle.Regular),
@@ -323,11 +311,15 @@ public sealed partial class MainForm
             Size = new Size(560, 48),
         };
 
-        _chatSplashPanel.Controls.Add(_chatSplashStatus);
-        _chatSplashPanel.Controls.Add(_chatSplashStartBtn);
+        _hubCard = new AppleCardPanel { DrawRowDividers = false };
+        _hubCard.Paint += PaintHubCard;
+        _hubCard.Controls.AddRange([_chatSplashStatus, _chatSplashStartBtn, _chatSwitchModelBtn]);
+        _hubProjects = StudioButton(_hubCard, "Projects", 0, 0, 106, () => OpenStudioChat("projects"));
+        _hubHardware = StudioButton(_hubCard, "Hardware", 0, 0, 106, () => _mainTabs.SelectedIndex = 5);
+        _chatSplashPanel.Controls.Add(_hubCard);
+        _chatSplashPanel.AutoScroll = true;
         _chatSplashPanel.Resize += (_, _) => LayoutChatSplash();
 
-        _chatPersistentContainer.Controls.Add(_chatWebView);
         _chatPersistentContainer.Controls.Add(_chatSplashPanel);
         _chatPersistentContainer.Controls.Add(_chatTopBar);
         _canvasHost.Controls.Add(_chatPersistentContainer);
@@ -498,6 +490,8 @@ public sealed partial class MainForm
         _chatPersistentContainer.BackColor = p.CanvasBackground;
         if (_chatTopBar is { IsDisposed: false }) _chatTopBar.BackColor = p.CanvasBackground;
         if (_chatSplashPanel is { IsDisposed: false }) _chatSplashPanel.BackColor = p.CanvasBackground;
+        if (_harnessWindow is { IsDisposed: false }) _harnessWindow.BackColor = p.CanvasBackground;
+        _hubCard?.Invalidate(true);
         if (_chatSplashStatus is { IsDisposed: false }) _chatSplashStatus.ForeColor = p.TextSecondary;
         if (_chatWebView is { IsDisposed: false })
         {
@@ -533,11 +527,6 @@ public sealed partial class MainForm
             _chatUnloadBtn.Location = new Point(right - _chatUnloadBtn.Width, y);
             right = _chatUnloadBtn.Left - 10;
         }
-        if (_chatSwitchModelBtn is not null)
-        {
-            _chatSwitchModelBtn.Location = new Point(right - _chatSwitchModelBtn.Width, y);
-            right = _chatSwitchModelBtn.Left - 10;
-        }
         if (_chatQualityBtn is not null)
         {
             _chatQualityBtn.Location = new Point(right - _chatQualityBtn.Width, y);
@@ -564,17 +553,16 @@ public sealed partial class MainForm
     private void LayoutChatSplash()
     {
         if (_chatSplashPanel is null || _chatSplashPanel.IsDisposed) return;
-        int cx = _chatSplashPanel.Width / 2;
-        int cy = _chatSplashPanel.Height / 2;
-        if (_chatSplashStatus is not null)
-        {
-            _chatSplashStatus.Width = Math.Min(580, Math.Max(300, _chatSplashPanel.Width - 48));
-            _chatSplashStatus.Location = new Point(cx - _chatSplashStatus.Width / 2, cy - 58);
-        }
-        if (_chatSplashStartBtn is not null)
-        {
-            _chatSplashStartBtn.Location = new Point(cx - _chatSplashStartBtn.Width / 2, cy + 4);
-        }
+        if (_hubCard == null || _chatSplashStatus == null || _chatSplashStartBtn == null) return;
+        int w = Math.Min(780, Math.Max(500, _chatSplashPanel.ClientSize.Width - 40));
+        const int h = 482;
+        _hubCard.Bounds = new Rectangle((_chatSplashPanel.ClientSize.Width-w)/2,
+            Math.Max(10, (_chatSplashPanel.ClientSize.Height-h)/2), w, h);
+        _chatSwitchModelBtn!.Location = new Point(w-172,38);
+        _chatSplashStatus.Bounds = new Rectangle(16,352,w-32,56);
+        _chatSplashStartBtn.Location = new Point(w/2-110,416);
+        _hubProjects!.Location = new Point(w/2-228,420);
+        _hubHardware!.Location = new Point(w/2+122,420);
     }
 
     private void ShowChatTab()
@@ -592,16 +580,10 @@ public sealed partial class MainForm
         }
         _contentHost.Visible = false;
 
-        // Auto-start embedded stack when runtimes are installed and not started yet
-        if (!_chatStarting && !_dshHost.IsRunning && _appsSnap.DshInstalled)
-        {
-            _ = StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: false);
-        }
-        else if (!_chatStarting && !_dshHost.IsRunning && !_appsSnap.DshInstalled)
-        {
-            SetChatSplashStatus("Install DeepSeek Harness to start chatting.", startBtnEnabled: true);
-            if (_chatSplashStartBtn != null) _chatSplashStartBtn.Text = "Open setup";
-        }
+        if (!_chatStarting && !_appsSnap.DshInstalled)
+            SetChatSplashStatus("Install DeepSeek Harness to start chatting.", true);
+        else if (!_chatStarting && !_dshHost.IsRunning && !_chatNeedsAuthRecovery)
+            SetChatSplashStatus("Open DeepSeek Harness to start the local services.", true);
     }
 
     private void HideChatTab()
@@ -669,8 +651,12 @@ public sealed partial class MainForm
         }
 
         if (_chatModelBadge is null || _chatModelBadge.IsDisposed) return;
+        _hubCard?.Invalidate();
 
-        var (_, runningLabel, isLoading, _) = ResolveRunningStrataModelInfo();
+        _hubModel = ResolveRunningStrataModelInfo();
+        var (_, runningLabel, isLoading, _) = _hubModel;
+        if (_mainTabs.SelectedIndex == 8 && CountTotalPendingChanges() == 0)
+            _btnBottomPrimary.Enabled = !_isBusy && !_chatStarting && !isLoading && _hubModel.ModelId != null;
         string? loadedName = !string.IsNullOrWhiteSpace(runningLabel) ? runningLabel : null;
         string vramPart = _liveTelemetry.HasGpuMetrics
             ? $" · {_liveTelemetry.VramUsedGb:0.0}/{_liveTelemetry.VramTotalGb:0.#} GB"
@@ -833,7 +819,7 @@ public sealed partial class MainForm
         {
             var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
 
-            var reloadChat = new ToolStripMenuItem("↻ Reload Embedded Chat");
+            var reloadChat = new ToolStripMenuItem("↻ Reload DeepSeek Harness");
             reloadChat.Click += async (_, _) => await RestartEmbeddedDshAndReloadChatAsync();
             menu.Items.Add(reloadChat);
 
@@ -990,19 +976,21 @@ public sealed partial class MainForm
     {
         if (_chatStarting) return;
         _chatStarting = true;
+        _harnessReady = false;
         _chatAuthRetryAttempted = false;
         _chatNeedsAuthRecovery = false;
 
         EnsureChatContainerCreated();
         if (_chatSplashStartBtn is { IsDisposed: false })
-            _chatSplashStartBtn.Text = "🚀 Start AI Chat";
+            _chatSplashStartBtn.Text = "Open DeepSeek Harness";
         if (autoSwitchToChat && _mainTabs.SelectedIndex != 8)
             _mainTabs.SelectedIndex = 8;
 
+        _showWhenReady = true;
         // Kick off headless ComfyUI silently in the background so Chat opens immediately without waiting
         _ = EnsureComfyUiBackgroundAsync();
 
-        SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n1/3 Starting headless Strata model engine (127.0.0.1:47831)…", startBtnEnabled: false);
+        SetChatSplashStatus("1 of 3   ·   Starting Strata and restoring your model…", startBtnEnabled: false);
         try
         {
             // 1. Start headless Strata host if runtime is available (or attach to an already-running Strata host)
@@ -1026,7 +1014,7 @@ public sealed partial class MainForm
             }
 
             // 2. Ensure auto-model bridge (lime-active-model) is wired into the active DSH profile
-            SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n2/3 Wiring automatic model bridge & plugins…", startBtnEnabled: false);
+            SetChatSplashStatus("2 of 3   ·   Connecting the active model and plugins…", startBtnEnabled: false);
             _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
 
             // Default Chat automatically to whichever model is running/loading in Strata before DSH starts
@@ -1041,12 +1029,12 @@ public sealed partial class MainForm
                 _prefs.ChatToolOutputPrunerEnabled);
 
             // 3. Start headless DeepSeek Harness server for the active profile (loads ALL installed DSH plugins!)
-            SetChatSplashStatus("Starting Strata, Embedded AI Chat & background services…\n3/3 Opening Embedded AI Chat…", startBtnEnabled: false);
+            SetChatSplashStatus("3 of 3   ·   Opening DeepSeek Harness…", startBtnEnabled: false);
             var dshRes = await _dshHost.EnsureStartedAsync(_prefs.PreferredDshProfile, AppendLog);
             if (!dshRes.Success || string.IsNullOrEmpty(_dshHost.CurrentUrl))
             {
                 SetChatSplashStatus(
-                    $"Could not start Embedded AI Chat: {dshRes.Message}\nOpen Setup to install or repair runtimes.",
+                    $"Could not start DeepSeek Harness: {dshRes.Message}\nOpen Setup to install or repair runtimes.",
                     startBtnEnabled: true);
                 _statusBanner.ShowMessage(dshRes.Message, AppleBadgeTone.Orange);
                 return;
@@ -1057,7 +1045,6 @@ public sealed partial class MainForm
             if (navOk)
             {
                 _dshNeedsRestart = false;
-                if (_chatSplashPanel is not null) _chatSplashPanel.Visible = false;
                 if (_chatWebView is not null) _chatWebView.Visible = true;
                 UpdateChatActiveModelHeader();
                 UpdateChatComfyStatusPill();
@@ -1067,7 +1054,7 @@ public sealed partial class MainForm
         catch (Exception ex)
         {
             SetChatSplashStatus($"Startup error: {ex.Message}", startBtnEnabled: true);
-            _statusBanner.ShowMessage($"Embedded Chat failed: {ex.Message}", AppleBadgeTone.Red);
+            _statusBanner.ShowMessage($"DeepSeek Harness failed: {ex.Message}", AppleBadgeTone.Red);
         }
         finally
         {
@@ -1083,6 +1070,9 @@ public sealed partial class MainForm
         {
             if (!_chatWebViewInitialized)
             {
+                // Create the native parent before initializing a hidden WebView.
+                _ = _harnessWindow!.Handle;
+                _ = _chatWebView.Handle;
                 string userDataDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "LimeHub",
@@ -1140,6 +1130,7 @@ public sealed partial class MainForm
                 _chatWebViewInitialized = true;
             }
 
+            _workflowPanel?.Hide();
             _chatNavigatedUrl = url;
             _chatWebView.CoreWebView2.Navigate(url);
             return true;
@@ -1147,7 +1138,7 @@ public sealed partial class MainForm
         catch (Exception ex)
         {
             SetChatSplashStatus(
-                $"WebView2 could not initialize ({ex.Message}).\nInstall Microsoft Edge WebView2 Runtime to view the embedded Chat tab.",
+                $"WebView2 could not initialize ({ex.Message}).\nInstall Microsoft Edge WebView2 Runtime to view DeepSeek Harness.",
                 startBtnEnabled: true);
             return false;
         }
@@ -1171,8 +1162,29 @@ public sealed partial class MainForm
         }
     }
 
-    private async Task SendChatContextAsync(string ticket, string request)
+    private bool FreeSearchEnabled => !NetworkGuard.OfflineMode &&
+        _dshSnap.ActiveProfile.Equals(_dshHost.ActiveProfile, StringComparison.OrdinalIgnoreCase) &&
+        _dshSnap.Plugins.Any(p => p.PackageName == "dsh-free-search" && p.IsInstalled && p.IsEnabled && !p.IsHostIncompatible);
+
+    private async Task SendSearchStatusAsync()
     {
+        bool active = FreeSearchEnabled && await _dshHost.StageContextAsync("""{"probe":true}""");
+        if (!IsDisposed) SendMedia(new { type = "lime-search-status", active = active && FreeSearchEnabled });
+    }
+
+    private async Task SendChatContextAsync(string ticket, JsonElement message)
+    {
+        // The WebView can retain old state while Offline Mode or the profile changes.
+        bool cancel = message.TryGetProperty("cancel", out var c) && c.ValueKind == JsonValueKind.True;
+        string? topic = FreeSearchEnabled && message.TryGetProperty("topic", out var q) && q.ValueKind == JsonValueKind.String
+            ? q.GetString() : null;
+        string request = cancel ? JsonSerializer.Serialize(new { ticket, cancel }) : JsonSerializer.Serialize(new
+        {
+            ticket, topic,
+            session = message.GetProperty("session").GetString(),
+            text = message.GetProperty("text").GetString(),
+            context = message.GetProperty("context").GetString()
+        });
         var ok = await _dshHost.StageContextAsync(request);
         if (!IsDisposed) SendMedia(new { type = "lime-context-ready", ticket, ok });
     }
@@ -1193,10 +1205,11 @@ public sealed partial class MainForm
 
             string? msgType = typeProp.GetString();
             if (msgType == "lime-quick-commands") { BeginInvoke(OpenCommandPalette); return; }
+            if (msgType == "lime-search-status") { _ = SendSearchStatusAsync(); return; }
             if (msgType == "lime-context")
             {
                 var ticket = doc.RootElement.GetProperty("ticket").GetString();
-                if (Guid.TryParse(ticket, out _)) _ = SendChatContextAsync(ticket, rawJson);
+                if (Guid.TryParse(ticket, out _)) _ = SendChatContextAsync(ticket, doc.RootElement.Clone());
                 return;
             }
             if (msgType == "lime-studio-ready")
@@ -1240,7 +1253,7 @@ public sealed partial class MainForm
                         SendMedia(new { type = "lime-notice", message = "Finish the current task and save pending edits before switching." });
                         return;
                     }
-                    if (MessageBox.Show(this, $"Load {model.Label} in Strata and switch Chat? This can unload other models.",
+                    if (MessageBox.Show(ChatDialogOwner, $"Load {model.Label} in Strata and switch Chat? This can unload other models.",
                         "Project model",MessageBoxButtons.OKCancel) == DialogResult.OK)
                         await LoadStrataModelAndSyncChatAsync(model.ModelId, model.Label);
                 });
@@ -1251,7 +1264,7 @@ public sealed partial class MainForm
                 BeginInvoke(() =>
                 {
                     using var pick = new OpenFileDialog { Title = "Add local paths to project notes", Multiselect = true };
-                    if (pick.ShowDialog(this) == DialogResult.OK)
+                    if (pick.ShowDialog(ChatDialogOwner) == DialogResult.OK)
                         SendMedia(new { type = "lime-project-files", files = pick.FileNames.Take(20) });
                 });
                 return;
@@ -1320,6 +1333,12 @@ public sealed partial class MainForm
 
         try
         {
+            if (!e.IsSuccess)
+            {
+                if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                    HarnessNavigationFailed($"Could not open DeepSeek Harness ({e.WebErrorStatus}). Try reconnecting.");
+                return;
+            }
             await SyncChatEmbedThemeAsync();
 
             var core = _chatWebView.CoreWebView2;
@@ -1344,23 +1363,22 @@ public sealed partial class MainForm
 
                 _chatNeedsAuthRecovery = true;
                 AppendLog("[Chat] Embedded DSH session authentication still required after retry — showing recovery panel.");
-                if (_chatWebView is { IsDisposed: false }) _chatWebView.Visible = false;
-                if (_chatSplashPanel is { IsDisposed: false }) _chatSplashPanel.Visible = true;
-                if (_chatSplashStartBtn is { IsDisposed: false }) _chatSplashStartBtn.Text = "↻ Reconnect LIME Chat";
-                SetChatSplashStatus(
-                    "Embedded chat session requires a fresh local authentication token.\nClick 'Reconnect LIME Chat' to restart the local harness cleanly.",
-                    startBtnEnabled: true);
-                _statusBanner.ShowMessage("Embedded Chat needs a fresh session token — click Reconnect LIME Chat.", AppleBadgeTone.Orange);
+                HarnessNavigationFailed("Your local session expired. Reconnect to get a fresh session.");
             }
             else
             {
                 _chatNeedsAuthRecovery = false;
+                _harnessReady = true;
+                SetChatSplashStatus("Manage models and plugins here. Keep LIME running while using DeepSeek Harness.", true);
+                if (_showWhenReady) ShowHarnessWindow();
                 UpdateChatActiveModelHeader();
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore transient navigation/script errors
+            if (!IsDisposed && !Disposing && !_harnessReady)
+                HarnessNavigationFailed("Could not finish opening DeepSeek Harness. Reconnect to retry.");
+            AppendLog("[DSH] Navigation failed: " + ex.GetType().Name);
         }
     }
 
@@ -1783,24 +1801,25 @@ public sealed partial class MainForm
         try { await RestartEmbeddedDshAndReloadChatAsync(); }
         catch (Exception ex) { AppendLog($"[Chat] {ex.Message}"); }
         return _dshNeedsRestart
-            ? new(false, "Changes saved. Embedded chat could not reload. Use Reload Chat to retry.")
-            : new(true, "Embedded chat refreshed.");
+            ? new(false, "Changes saved. DeepSeek Harness could not reload. Use Reload DeepSeek Harness to retry.")
+            : new(true, "DeepSeek Harness refreshed.");
     }
 
     private async Task RestartEmbeddedDshAndReloadChatAsync()
     {
         if (_chatStarting) return;
         _chatStarting = true;
+        _harnessReady = false;
         _chatAuthRetryAttempted = false;
         _chatNeedsAuthRecovery = false;
         try
         {
             EnsureChatContainerCreated();
             if (_chatSplashStartBtn is { IsDisposed: false })
-                _chatSplashStartBtn.Text = "🚀 Start AI Chat";
-            if (_chatSplashPanel is not null) _chatSplashPanel.Visible = true;
+                _chatSplashStartBtn.Text = "Open DeepSeek Harness";
+            _showWhenReady |= _harnessWindow?.Visible == true;
             if (_chatWebView is not null) _chatWebView.Visible = false;
-            SetChatSplashStatus("Reloading Embedded AI Chat & plugins…", startBtnEnabled: false);
+            SetChatSplashStatus("Reloading DeepSeek Harness & plugins…", startBtnEnabled: false);
 
             _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
             SyncChatDefaultToRunningStrata(forceDefaultToStrata: !_chatManualProviderOverride);
@@ -1822,7 +1841,6 @@ public sealed partial class MainForm
             if (await NavigateChatWebViewAsync(_dshHost.CurrentUrl))
             {
                 _dshNeedsRestart = false;
-                if (_chatSplashPanel is not null) _chatSplashPanel.Visible = false;
                 if (_chatWebView is not null) _chatWebView.Visible = true;
                 if (_mainTabs.SelectedIndex == 8) ShowChatDefaultBanner();
             }
@@ -2216,9 +2234,17 @@ public sealed partial class MainForm
             try { BeginInvoke(() => SetChatSplashStatus(text, startBtnEnabled)); } catch { /* Shutting down */ }
             return;
         }
+        _hubCard?.Invalidate();
         if (_chatSplashStatus is not null && !_chatSplashStatus.IsDisposed)
+        {
             _chatSplashStatus.Text = text;
+            _toolTip.SetToolTip(_chatSplashStatus, text);
+        }
         if (_chatSplashStartBtn is not null && !_chatSplashStartBtn.IsDisposed)
+        {
             _chatSplashStartBtn.Enabled = startBtnEnabled;
+            _chatSplashStartBtn.Text = !_appsSnap.DshInstalled ? "Open setup" :
+                !startBtnEnabled ? "Starting…" : _chatNeedsAuthRecovery ? "Reconnect" : "Open DeepSeek Harness";
+        }
     }
 }

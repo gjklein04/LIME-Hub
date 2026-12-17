@@ -78,7 +78,7 @@
     #guideLibrary .guideText{padding:0 8px}
     #guideLibrary #guideProject{color:var(--fg-2)}
   </style>
-  <p>Check guides to include with your next message.</p>
+  <p>Checked guides stay on for this chat until you turn them off.</p>
   <div id="guideList"></div>
   <details id="noteMatches"><summary>Project notes &amp; reference files</summary>
     <p>Save up to four .txt or .md files as plain text on this PC. Avoid secrets. Only checked excerpts are attached.</p>
@@ -120,6 +120,7 @@
       selectContext({keys});
     };
     get('guideList').append(row,preview);
+    if(g.key==='research') get('guideList').insertAdjacentHTML('beforeend','<p id="searchStatus" role="status"></p>');
   }
   function inGuideChat(){
     return guideContext?.owner===project() && guideContext.session===sessionKey();
@@ -127,7 +128,7 @@
   let guideContext;
   function renderGuide(){
     const settings=guideSettings(),d=directions[settings.style],off=settings.depth==='off';
-    get('guideExplanation').textContent=off?'Checked guides still apply to the next message.':
+    get('guideExplanation').textContent=off?'Checked guides still apply to this chat.':
       settings.depth==='thorough'?'Adds deeper guidance, a small phone check for linked HTML and a second Swarm review. Uses more time.':
       'Picks up to two local guides for each task. No extra model download.';
     get('guideColors').replaceChildren(...d.colors.map(color=>{
@@ -135,6 +136,15 @@
     }));
     get('guideStyleInfo').textContent=d.text||'Use existing branding and the style requested in the brief.';
     for(const g of guides) get('preview-'+g.key).textContent=guidance('',settings,'browse',g);
+  }
+  // Store only references to excerpts. Reopening a chat never searches with
+  // a different draft or silently substitutes newly imported text.
+  function excerptText(owner,refs){
+    return refs.map(({name,line,start})=>{
+      const text=name?(owner.references||[]).find(file=>file.name===name)?.text:owner.memory;
+      const chunk=text?.split(/\r?\n/)[line]?.slice(start,start+480).trim();
+      return chunk && (name?name+' · line '+(line+1)+'\n'+chunk:chunk);
+    }).filter(Boolean).join('\n\n');
   }
   function refreshReferences(){
     const owner=project(),files=owner.references||[];
@@ -145,6 +155,7 @@
       remove.setAttribute('aria-label','Remove '+file.name);
       remove.onclick=()=>{
         if(owner!==project() || !confirm('Remove the stored copy of '+file.name+'? Your original file stays in place.')) return;
+        forgetExcerpts(file.name);
         owner.references=files.filter(item=>item!==file);
         persist(true);refreshReferences();
       };
@@ -162,17 +173,20 @@
         for(let start=0;start<lines[i].length;start+=480){
           const chunk=lines[i].slice(start,start+480).trim();
           const score=[...words(chunk)].filter(w=>query.has(w) && !/^(?:the|and|this|for|with|make|from|that|you|are|our)$/.test(w)).length;
-          if(score) scored.push({score,text:source.name?source.name+' · line '+(i+1)+'\n'+chunk:chunk});
+          if(score) scored.push({score,ref:{name:source.name||null,line:i,start}});
         }
       }
     }
-    const preview=scored.sort((a,b)=>b.score-a.score).slice(0,3).map(x=>x.text).join('\n\n');
+    const choice=currentSelection();
+    guideContext.refs=choice.notes?choice.refs:scored.sort((a,b)=>b.score-a.score).slice(0,3).map(x=>x.ref);
+    const preview=excerptText(owner,guideContext.refs);
     get('notePreview').textContent=preview||'Type a keyword or open this panel with a draft to find related passages.';
     get('noteRow').hidden=!preview;
-    const choice=currentSelection();
-    if(choice.notes && choice.notes!==preview) selectContext({notes:''});
   }
-  get('referenceQuery').oninput=refreshReferences;
+  get('referenceQuery').oninput=()=>{
+    if(currentSelection().notes) selectContext({refs:[]});
+    refreshReferences();
+  };
   get('pickReference').onclick=()=>get('referenceFile').click();
   get('referenceFile').onchange=async e=>{
     const file=e.target.files[0],context=guideContext;
@@ -202,11 +216,12 @@
     get('guideProject').textContent=owner.name+' · Settings for new tasks';
     get('guideDepth').value=settings.depth;
     get('guideStyle').value=settings.style;
-    const choice=currentSelection();
+    currentSelection();
+    bridge.postMessage({type:'lime-search-status'});
     get('guideOptions').open=false;
     for(const button of get('guideList').querySelectorAll('[aria-expanded=true]')) button.click();
     get('noteMatches').open=false;
-    get('referenceQuery').value=choice.notes?choice.query:'';
+    get('referenceQuery').value='';
     get('referenceStatus').textContent='';
     refreshReferences();
     renderGuide();show('guides');
@@ -221,6 +236,5 @@
   };
   get('noteCheck').onchange=event=>{
     if(!inGuideChat()) return show('');
-    selectContext({notes:event.target.checked?get('notePreview').textContent:'',
-      query:get('referenceQuery').value || guideContext.draft.slice(0,200)});
+    selectContext({refs:event.target.checked?guideContext.refs:[]});
   };

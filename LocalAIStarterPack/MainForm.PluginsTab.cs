@@ -931,7 +931,7 @@ public sealed partial class MainForm
             if (failed == 0)
             {
                 _statusBanner.ShowMessage(
-                    $"Successfully installed & enabled {ok} DeepSeek Harness plugin{(ok == 1 ? "" : "s")}! Changes load in embedded chat.",
+                    $"Successfully installed & enabled {ok} DeepSeek Harness plugin{(ok == 1 ? "" : "s")}! Changes load in DeepSeek Harness.",
                     AppleBadgeTone.Green);
             }
             else
@@ -1034,7 +1034,7 @@ public sealed partial class MainForm
                 tags,
                 isInstalled ? "Reinstall plugin" : "Install plugin",
                 primaryEnabled: !_isBusy && _dshSnap.IsDshInstalled,
-                primaryNote: "Installs into DeepSeek Harness, then refreshes embedded chat.");
+                primaryNote: "Installs into DeepSeek Harness, then refreshes DeepSeek Harness.");
             panel.PrimaryClicked += (_, _) =>
             {
                 CollapseInlineDetail();
@@ -1146,7 +1146,7 @@ public sealed partial class MainForm
             [
                 $"Updates {item.DisplayName} ({item.PackageName}) to its latest release.",
                 "Non-English files are automatically cleaned after updating.",
-                "Embedded chat will refresh if running.",
+                "DeepSeek Harness will refresh if running.",
             ],
             affectsStrata: false,
             affectsDsh: _dshHost.IsRunning,
@@ -1184,7 +1184,7 @@ public sealed partial class MainForm
             [
                 $"Updates {targets.Count} installed plugin(s) in profile '{_dshSnap.ActiveProfile}' to their latest releases.",
                 "Preserves each plugin's enabled/disabled state and keeps English-only files.",
-                "Embedded chat will refresh if running.",
+                "DeepSeek Harness will refresh if running.",
             ],
             affectsStrata: false,
             affectsDsh: _dshHost.IsRunning,
@@ -1221,14 +1221,13 @@ public sealed partial class MainForm
     private async Task ReloadLimeChatAsync()
     {
         if (_isBusy) return;
-        SetBusy(true, _dshHost.IsRunning ? "Reloading embedded DeepSeek Harness & plugins…" : "Starting embedded DeepSeek Harness…", indeterminate: true);
+        SetBusy(true, _dshHost.IsRunning ? "Reloading DeepSeek Harness & plugins…" : "Starting DeepSeek Harness…", indeterminate: true);
         try
         {
             _appInstaller.EnsureStrataDshBridge(_prefs.PreferredDshProfile, _strataSnap.Models, AppendLog);
             await RestartEmbeddedDshAndReloadChatAsync();
             RefreshAllState(showToast: false, allowAutoSelect: false);
-            if (_dshHost.IsRunning)
-                _mainTabs.SelectedIndex = 8;
+            if (_dshHost.IsRunning) await OpenHarnessAsync();
         }
         finally
         {

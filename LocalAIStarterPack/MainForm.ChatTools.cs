@@ -18,7 +18,7 @@ public sealed partial class MainForm
                 UseDescriptionForTitle = true,
                 ShowNewFolderButton = true
             };
-            if (picker.ShowDialog(this) == DialogResult.OK)
+            if (picker.ShowDialog(ChatDialogOwner) == DialogResult.OK)
                 path = picker.SelectedPath;
         }
         finally
@@ -40,7 +40,7 @@ public sealed partial class MainForm
             var runtime = ComfyUiHostService.ResolveRuntime();
             if (!runtime.IsAvailable)
             {
-                if (MessageBox.Show(this, "Download and run the ComfyUI Desktop installer? Complete its first-time setup, then return here to install models.",
+                if (MessageBox.Show(ChatDialogOwner, "Download and run the ComfyUI Desktop installer? Complete its first-time setup, then return here to install models.",
                     "Set up ComfyUI", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
                 if (_appsSnap.ComfyUiLatest == null) await RefreshOnlineReleasesAsync(silent: true);
                 await InstallOrUpdateComfyUiAsync();
@@ -48,19 +48,19 @@ public sealed partial class MainForm
             }
             if (!runtime.SupportsHeadless || string.IsNullOrWhiteSpace(runtime.BaseDir))
             {
-                MessageBox.Show(this, "Open ComfyUI Desktop to finish Python and GPU setup, then try again.", "ComfyUI");
+                MessageBox.Show(ChatDialogOwner, "Open ComfyUI Desktop to finish Python and GPU setup, then try again.", "ComfyUI");
                 return;
             }
             var files = ComfyMedia.Models(mode).Select(m => (m.Url, m.Gb,
                 Path: Path.Combine(runtime.BaseDir, "models", m.Folder, m.Name))).Where(m => !File.Exists(m.Path)).ToArray();
             if (files.Length == 0)
             {
-                MessageBox.Show(this, "ComfyUI is installed. No additional model files are needed for this preset. Run workflow checks the server's available nodes and models.", "ComfyUI");
+                MessageBox.Show(ChatDialogOwner, "ComfyUI is installed. No additional model files are needed for this preset. Run workflow checks the server's available nodes and models.", "ComfyUI");
                 return;
             }
             var gb = files.Sum(m => m.Gb);
             var list = string.Join(Environment.NewLine, files.Select(m => Path.GetFileName(m.Path)));
-            if (MessageBox.Show(this, $"Download these files from Comfy-Org on Hugging Face? Allow about {gb} GB of disk space. GPU requirements vary.\n\n{list}\n\n{runtime.BaseDir}",
+            if (MessageBox.Show(ChatDialogOwner, $"Download these files from Comfy-Org on Hugging Face? Allow about {gb} GB of disk space. GPU requirements vary.\n\n{list}\n\n{runtime.BaseDir}",
                 "Install workflow models", MessageBoxButtons.YesNo) != DialogResult.Yes || !RequireOnline("Workflow models")) return;
             SetBusy(true, "Downloading workflow models…", progressPct: 0);
             try
@@ -77,11 +77,11 @@ public sealed partial class MainForm
                     await ComfyMedia.ValidateWeightsAsync(staging);
                     File.Move(staging, file.Path);
                 }
-                MessageBox.Show(this, "Models installed. Refresh ComfyUI or restart it if the new models aren't listed.", "ComfyUI");
+                MessageBox.Show(ChatDialogOwner, "Models installed. Refresh ComfyUI or restart it if the new models aren't listed.", "ComfyUI");
             }
             finally { SetBusy(false); }
         }
-        catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, "Workflow setup"); }
+        catch (Exception ex) { if (!IsDisposed) MessageBox.Show(ChatDialogOwner, ex.Message, "Workflow setup"); }
     }
     private Dictionary<string,string> _recentImages = new();
 
@@ -105,7 +105,7 @@ public sealed partial class MainForm
             Filter = "Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp",
             Multiselect = true
         };
-        if (chooser.ShowDialog(this) != DialogResult.OK) return;
+        if (chooser.ShowDialog(ChatDialogOwner) != DialogResult.OK) return;
         SelectMediaImages(chooser.FileNames);
     }
 
@@ -131,7 +131,7 @@ public sealed partial class MainForm
             _mediaFiles = files;
             SendMedia(new { type = "lime-media-files", files = files.Select(f => Path.GetFileName(f)), preview });
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Image selection"); }
+        catch (Exception ex) { MessageBox.Show(ChatDialogOwner, ex.Message, "Image selection"); }
     }
 
     private static void SaveCutout(string input, string output)
@@ -176,7 +176,7 @@ public sealed partial class MainForm
                 if (_mediaFiles.Length != 1) throw new InvalidOperationException("Choose one image first.");
                 string input = _mediaFiles[0];
                 string output = Path.Combine(OutputFolder, $"LIME-cutout-{Guid.NewGuid():N}.png");
-                if (MessageBox.Show(this,$"Remove the solid background matching the top-left pixel? The original stays intact.\n\n{input}\n\nSave a PNG in {OutputFolder}?",
+                if (MessageBox.Show(ChatDialogOwner,$"Remove the solid background matching the top-left pixel? The original stays intact.\n\n{input}\n\nSave a PNG in {OutputFolder}?",
                     "Remove background",MessageBoxButtons.OKCancel) != DialogResult.OK)
                 {
                     SendMedia(new { type="lime-media-result", message="Cancelled." });
@@ -198,7 +198,7 @@ public sealed partial class MainForm
             int frames = request.GetProperty("frames").GetInt32();
             string[] files = mode == "t2v" ? [] : _mediaFiles;
             if (prompt.Length > 4000) throw new ArgumentException("Use a shorter prompt.");
-            if (MessageBox.Show(this, $"{operation}\n{string.Join("\n", files)}\n{prompt}\n\nQueue on local ComfyUI? GPU memory mode: {_prefs.MemoryMode}. Auto may temporarily unload the current model.",
+            if (MessageBox.Show(ChatDialogOwner, $"{operation}\n{string.Join("\n", files)}\n{prompt}\n\nQueue on local ComfyUI? GPU memory mode: {_prefs.MemoryMode}. Auto may temporarily unload the current model.",
                 "Run workflow", MessageBoxButtons.OKCancel) != DialogResult.OK)
             {
                 SendMedia(new { type = "lime-media-result", message = "Cancelled." });
@@ -290,13 +290,13 @@ public sealed partial class MainForm
 
     private async Task OpenComfyEditorAsync()
     {
-        if (_openingWorkflow || _chatPersistentContainer == null) return;
+        if (_openingWorkflow || _harnessWindow == null) return;
         _openingWorkflow = true;
         try
         {
             var result = await _comfyHost.EnsureStartedAsync(AppendLog);
             if (IsDisposed) return;
-            if (!result.Success) { MessageBox.Show(this, result.Message, "ComfyUI"); return; }
+            if (!result.Success) { MessageBox.Show(ChatDialogOwner, result.Message, "ComfyUI"); return; }
             if (_workflowPanel == null || _workflowView == null)
             {
                 var panel = new Panel { Dock = DockStyle.Fill, Visible = false };
@@ -309,7 +309,7 @@ public sealed partial class MainForm
                 tools.Controls.AddRange([back, refresh]);
                 panel.Controls.Add(view);
                 panel.Controls.Add(tools);
-                _chatPersistentContainer.Controls.Add(panel);
+                _harnessWindow.Controls.Add(panel);
                 _workflowPanel = panel;
                 _workflowView = view;
                 await view.EnsureCoreWebView2Async(_chatWebView?.CoreWebView2?.Environment);
@@ -336,7 +336,7 @@ public sealed partial class MainForm
             _workflowPanel?.Dispose();
             _workflowPanel = null;
             _workflowView = null;
-            if (!IsDisposed) MessageBox.Show(this, ex.Message, "ComfyUI");
+            if (!IsDisposed) MessageBox.Show(ChatDialogOwner, ex.Message, "ComfyUI");
         }
         finally { _openingWorkflow = false; }
     }

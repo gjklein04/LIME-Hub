@@ -15,7 +15,7 @@ namespace LocalAIStarterPack.Services;
 /// Supervises DeepSeek Harness headlessly via a synced web-compatible runtime profile
 /// (`dsh --profile lime-embedded --no-open --host 127.0.0.1 --port <port>`)
 /// so LIME Harness embeds the complete DeepSeek Harness UI + all installed Cordis plugins, skills, and MCP servers
-/// directly inside LIME Harness's Chat tab (WebView2) with zero separate Electron window.
+/// in a dedicated WebView2 window independent of the main Hub.
 /// </summary>
 public sealed class DshHostService : IDisposable
 {
@@ -310,7 +310,7 @@ public sealed class DshHostService : IDisposable
             }
 
             onLog?.Invoke($"[DSH Host] Embedded DeepSeek Harness ready at {RedactToken(CurrentUrl)}");
-            return new OperationResult(true, "Embedded DeepSeek Harness is ready inside LIME Harness.");
+            return new OperationResult(true, "DeepSeek Harness is ready.");
         }
         catch (Exception ex)
         {

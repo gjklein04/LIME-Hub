@@ -16,7 +16,7 @@ public sealed class StudioSidebarControl : Control
 {
     private readonly (int TabIndex, string Key, string Fallback, VectorIconKind Icon)[] _primaryItems =
     [
-        (8, "nav.chat",     "Chat",     VectorIconKind.MessageSquare),
+        (8, "nav.hub",      "Hub",      VectorIconKind.Gauge),
         (4, "nav.strata",   "Models",   VectorIconKind.Zap),
         (6, "nav.create",   "Create",   VectorIconKind.Sparkles),
         (7, "nav.settings", "Settings", VectorIconKind.Sliders),

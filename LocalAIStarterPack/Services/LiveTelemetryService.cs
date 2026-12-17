@@ -8,6 +8,7 @@ namespace LocalAIStarterPack.Services;
 
 public sealed class LiveTelemetrySnapshot
 {
+    public int? CpuUtilPct { get; set; }
     public bool HasGpuMetrics { get; set; }
     public double VramUsedGb { get; set; }
     public double VramTotalGb { get; set; }
@@ -66,9 +67,24 @@ public sealed class LiveTelemetryService
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
+    [DllImport("kernel32.dll")]
+    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    private (long Idle, long Total)? _lastCpu;
+
+    private int? SampleCpu()
+    {
+        if (!OperatingSystem.IsWindows() || !GetSystemTimes(out long idle, out long kernel, out long user)) return null;
+        long total = kernel + user; // Kernel time includes idle time.
+        var previous = _lastCpu;
+        _lastCpu = (idle, total);
+        if (previous is not { } before || total <= before.Total) return null;
+        double usage = 1 - (double)(idle - before.Idle) / (total - before.Total);
+        return (int)Math.Round(100 * Math.Clamp(usage, 0, 1));
+    }
+
     public async Task<LiveTelemetrySnapshot> PollAsync(CancellationToken ct = default)
     {
-        var snap = new LiveTelemetrySnapshot();
+        var snap = new LiveTelemetrySnapshot { CpuUtilPct = SampleCpu() };
 
         // 1. System RAM via GlobalMemoryStatusEx (0ms native call)
         try

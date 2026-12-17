@@ -11,7 +11,32 @@ test('only an approved, matching DSH turn receives pending context, once', async
   const pipe = 'lime-chat-' + randomUUID().replaceAll('-', '')
   process.env.LIME_CONTEXT_PIPE = pipe
   const handlers = {}
-  apply({ on: (event, fn) => { handlers[event] = fn }, logger: console })
+  let enabled = false, denied = false
+  const calls = []
+  const tools = {
+    get(name) {
+      if (enabled && name === 'research') return { parameters: { properties: {
+        question: { type: 'string' }, depth: { type: 'number' }
+      } } }
+    },
+    async execute(batch) {
+      calls.push(batch)
+      return { results: [{ result: { isError: denied, value: {
+        documents: [{ url: 'https://example.org/test', kind: 'body', content: 'Retrieved evidence' }]
+      } } }] }
+    }
+  }
+  const llm = {
+    async *stream(options) {
+      assert.equal(options.model, 'local-model')
+      assert.equal(options.messages[0].content[0].text, 'Public question')
+      assert.ok(!JSON.stringify(options).includes('Private project notes'))
+      yield { type:'reasoning-delta', text:'ignore this' }
+      yield { type:'text-delta', text:'["Aircraft lift equation SI units", "Gear limits for representative aircraft", "AIRCRAFT LIFT EQUATION SI UNITS?", "password 12345", "Common training aircraft types"]' }
+      yield { type:'finish', reason:{ kind:'stop' } }
+    }
+  }
+  apply({ tools, llm, on: (event, fn) => { handlers[event] = fn }, logger: console })
   t.after(() => { handlers.dispose(); delete process.env.LIME_CONTEXT_PIPE })
   const ticket = randomUUID()
   const message = { ticket, session: 'one', text: 'Hello 🌍\r\nworld', context: 'Selected guide' }
@@ -25,7 +50,7 @@ test('only an approved, matching DSH turn receives pending context, once', async
   }
   function turn(id, text = 'Hello 🌍\nworld', kind = 'enter') {
     const messages = [{ source: { kind: 'user' }, content: [{ type: 'text', text }] }]
-    return handlers['agent/pre-step']({ agent: { session: { header: { id } } }, messages }, async () => ({ kind, messages }))
+    return handlers['agent/pre-step']({ agent: { session: { header: { id } } }, modelSelection:{provider:'strata',model:'local-model'}, messages }, async () => ({ kind, messages }))
   }
   assert.equal(await stage({ ...message, session: '' }), 'invalid')
   assert.equal(await stage(), 'ok')
@@ -45,4 +70,32 @@ test('only an approved, matching DSH turn receives pending context, once', async
   await stage()
   await stage({ ticket, cancel: true })
   assert.equal((await turn('one')).messages.length, 1)
+
+  const request = { ...message, topic: 'Public question', context: 'Private project notes' }
+  assert.equal(await stage({probe:true}), 'invalid')
+  await stage(request)
+  assert.equal((await turn('one')).messages[1].content[0].text, request.context)
+  assert.equal(calls.length, 0)
+  enabled = true
+  assert.equal(await stage({probe:true}), 'ok')
+  await stage(request)
+  await turn('one', undefined, 'reject')
+  assert.equal(calls.length, 0)
+  await stage(request)
+  const researched = await turn('one')
+  assert.equal(calls.length, 3)
+  assert.equal(calls[0].agent.session.header.id,'one')
+  assert.equal(calls[0].calls[0].name,'research')
+  assert.deepEqual(calls.map(batch=>JSON.parse(batch.calls[0].arguments)), [
+    { question:'Aircraft lift equation SI units', depth:5 },
+    { question:'Gear limits for representative aircraft', depth:5 },
+    { question:'Common training aircraft types', depth:5 }
+  ])
+  assert.match(researched.messages[1].content[0].text,/Retrieved evidence/)
+  await turn('one')
+  assert.equal(calls.length, 3)
+  denied = true
+  await stage(request)
+  assert.match((await turn('one')).messages[1].content[0].text,/no usable evidence/)
+  assert.equal(calls.length, 4)
 })

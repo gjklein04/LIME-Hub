@@ -302,7 +302,7 @@ public sealed partial class MainForm : Form
             Location = new Point(0, 0),
             Size = new Size(10, 10),
             Visible = false,
-            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata & Models", "◉ Hardware", "Create", "⚙ Settings", "Chat"],
+            Items = ["✦ Setup", "❖ Plugins & Hub", "◈ Skills Hub", "⬡ MCP Servers", "⚡ Strata & Models", "◉ Hardware", "Create", "⚙ Settings", "Hub"],
             SelectedIndex = clampedMain,
         };
         _mainTabs.SelectedIndexChanged += async (_, _) =>
@@ -768,7 +768,8 @@ public sealed partial class MainForm : Form
     {
         var entries = new List<CommandPaletteEntry>
         {
-            new("Open Embedded Chat (DeepSeek Harness)", "Chat with your loaded Strata model & all DSH plugins inside LIME Harness", "Navigate", VectorIconKind.MessageSquare, () => _mainTabs.SelectedIndex = 8),
+            new("Open DeepSeek Harness", "Open or focus the chat window with your current model and plugins", "Navigate", VectorIconKind.MessageSquare, async () => await OpenHarnessAsync()),
+            new("LIME Hub", "Startup notes, active model and plugin status", "Navigate", VectorIconKind.Gauge, () => _mainTabs.SelectedIndex = 8),
             new("Edit running model", "Open settings for the active Strata model", "Navigate", VectorIconKind.Sliders, EditRunningModel),
             new("Download or Start Strata Models", "Browse Strata catalog, download models, load/unload & global settings", "Navigate", VectorIconKind.Download, () => OpenModelSection(4)),
             new("Go to Setup", "Installers, Launch Stack, Doctor & Profile Share", "Navigate", VectorIconKind.Sparkles, () => _mainTabs.SelectedIndex = 0),
@@ -785,7 +786,7 @@ public sealed partial class MainForm : Form
 
             new("Run 10s Local Speed Test", "Benchmark live Strata TTFT & decode tok/s on 127.0.0.1:47831", "Action", VectorIconKind.Zap, async () => { _mainTabs.SelectedIndex = 4; await RunStrataSpeedTestAsync(); }),
             new("Run Stack Doctor (Health Check)", "Check Strata API, bridge YAML, MCP runtimes & plugin compat", "Action", VectorIconKind.Shield, async () => { _mainTabs.SelectedIndex = 0; await RunDoctorCheckAsync(); }),
-            new("Launch Local AI Stack (Strata + Chat + ComfyUI)", "Starts headless Strata, embedded AI Chat & background ComfyUI right inside LIME Harness", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
+            new("Launch Local AI Stack (Strata + Chat + ComfyUI)", "Start Strata and ComfyUI and open the DeepSeek Harness window", "Action", VectorIconKind.Rocket, async () => await LaunchLocalAiStackAsync()),
             new("Stage Lossless Fast Preset", "All lossless Strata speedups ON, zero routing approximation", "Preset", VectorIconKind.Shield, async () => { if (!SelectRunningForTuning()) return; OpenModelSection(0, keepTarget: true); await ApplyLosslessFastToActiveModelAsync(); }),
             new("Stage Auto-Optimize for Small Cards", "Tight 6–8 GB VRAM Strata preset for small GPUs", "Preset", VectorIconKind.Rocket, async () => { if (!SelectRunningForTuning()) return; OpenModelSection(0, keepTarget: true); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: true); }),
             new("Stage Best for My PC Preset", $"Hardware-tuned Strata preset for {_hardware.PrimaryGpu.Name}", "Preset", VectorIconKind.Sparkles, async () => { if (!SelectRunningForTuning()) return; OpenModelSection(0, keepTarget: true); await ApplyHardwareBestToActiveModelAsync(use8GbTurbo: false); }),
@@ -798,7 +799,7 @@ public sealed partial class MainForm : Form
                 UserPrefsService.Save(_prefs);
             }),
             new("Restart Headless Strata Engine", "Cleanly restart embedded Strata host", "Action", VectorIconKind.Refresh, async () => await ExecuteRestartOnlyAsync()),
-            new("Reload Embedded DeepSeek Harness", "Cleanly restart embedded DSH host & reload Chat tab", "Action", VectorIconKind.Refresh, async () => await ReloadLimeChatAsync()),
+            new("Reload DeepSeek Harness", "Restart the local DSH service and refresh its window", "Action", VectorIconKind.Refresh, async () => await ReloadLimeChatAsync()),
             new("Restart Headless ComfyUI", "Cleanly restart background headless ComfyUI on 127.0.0.1:8000", "Action", VectorIconKind.Refresh, async () => await RestartHeadlessComfyUiWithUiAsync()),
         };
 
@@ -822,7 +823,9 @@ public sealed partial class MainForm : Form
         int x = Math.Clamp(Left + (Width - dlg.Width) / 2, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - dlg.Width - 8));
         int y = Math.Clamp(Top + (Height - dlg.Height) / 2, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - dlg.Height - 8));
         dlg.Location = new Point(x, y);
-        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Selection is not {} selected) return;
+        var owner = ChatDialogOwner;
+        if (dlg.ShowDialog(owner) != DialogResult.OK || dlg.Selection is not {} selected) return;
+        if (owner != this) RestoreFromTray();
         if (_isBusy && selected.Category is not ("Navigate" or "Plugin" or "Skill" or "MCP"))
         {
             _statusBanner.ShowMessage("Wait for the current operation to finish before running this command.", AppleBadgeTone.Orange);
@@ -833,7 +836,7 @@ public sealed partial class MainForm : Form
 
     private async Task PollLiveTelemetryAsync()
     {
-        if (_telemetryPolling || IsDisposed || !Visible) return;
+        if (_telemetryPolling || IsDisposed || (!Visible && _harnessWindow?.Visible != true)) return;
         _telemetryPolling = true;
         try
         {
@@ -862,6 +865,7 @@ public sealed partial class MainForm : Form
 
             UpdateChatComfyStatusPill();
             SyncSidebarState();
+            _hubCard?.Invalidate();
             RefreshHeroMetricStrips();
 
             // Refresh live telemetry panel inside Hardware tab if visible and not busy
@@ -1347,7 +1351,7 @@ public sealed partial class MainForm : Form
 
             if (dshDiskChange && (_dshHost.IsRunning || _chatStarting))
             {
-                _statusBanner.ShowMessage("Reloading embedded chat to load changes…", AppleBadgeTone.Blue);
+                _statusBanner.ShowMessage("Reloading DeepSeek Harness to load changes…", AppleBadgeTone.Blue);
                 var dr = await RefreshEmbeddedChatAfterApplyAsync();
                 AppendLog($"[DSH] {dr.Message}");
                 _dshNeedsRestart = !dr.Success;
@@ -2131,7 +2135,7 @@ public sealed partial class MainForm : Form
             }
             else if (_appsSnap.StrataInstalled && _appsSnap.DshInstalled && IsEverythingGreen())
             {
-                _btnBottomPrimary.Text = _strataSnap.Models.Count == 0 ? "Browse models" : "Open chat";
+                _btnBottomPrimary.Text = _strataSnap.Models.Count == 0 ? "Browse models" : "Open DSH";
                 _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
                 _btnBottomPrimary.Enabled = !_isBusy;
             }
@@ -2227,7 +2231,7 @@ public sealed partial class MainForm : Form
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
             _btnBottomLeft1.Enabled = _btnBottomLeft2.Enabled = _btnBottomPrimary.Enabled = !_isBusy;
         }
-        else if (tab == 8) // Embedded Chat (DeepSeek Harness + Auto Strata Model)
+        else if (tab == 8) // Hub
         {
             _btnBottomLeft1.Visible = true;
             _btnBottomLeft1.Text = "Plugins & Hub";
@@ -2239,9 +2243,9 @@ public sealed partial class MainForm : Form
             _btnBottomLeft2.Variant = AppleButtonVariant.Secondary;
             _btnBottomLeft2.Enabled = !_isBusy;
 
-            _btnBottomPrimary.Text = _dshHost.IsRunning ? "↻ Reload Chat" : "🚀 Start Embedded Chat";
+            _btnBottomPrimary.Text = "Edit running model";
             _btnBottomPrimary.Variant = AppleButtonVariant.Primary;
-            _btnBottomPrimary.Enabled = !_isBusy && !_chatStarting;
+            _btnBottomPrimary.Enabled = !_isBusy && !_chatStarting && !_hubModel.Loading && _hubModel.ModelId != null;
         }
         else // Settings (tab == 7)
         {
@@ -2385,10 +2389,7 @@ public sealed partial class MainForm : Form
                 await LaunchLocalAiStackAsync();
                 break;
             case 8:
-                if (_dshHost.IsRunning)
-                    await RestartEmbeddedDshAndReloadChatAsync();
-                else
-                    await StartEmbeddedStackAndOpenChatAsync(autoSwitchToChat: true);
+                EditRunningModel();
                 break;
         }
     }
@@ -2701,7 +2702,7 @@ public sealed partial class MainForm : Form
             _comfyHost.Dispose();
             _dshHost.Dispose();
             _strataHost.Dispose();
-            _chatWebView?.Dispose();
+            _harnessWindow?.Dispose();
             ProcessJobGuard.Instance.Dispose();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();

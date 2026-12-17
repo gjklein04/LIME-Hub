@@ -73,10 +73,10 @@ public sealed partial class MainForm
             if (op=="link")
             {
                 if (_swarmRun!=null || _chatGenerating) throw new InvalidOperationException("Link a folder before starting work.");
-                if (_review?.List().Length>0 && MessageBox.Show(this,"Changing folders clears the current comparisons. Keep the files as they are and continue?",
+                if (_review?.List().Length>0 && MessageBox.Show(ChatDialogOwner,"Changing folders clears the current comparisons. Keep the files as they are and continue?",
                     "Project testing",MessageBoxButtons.OKCancel)!=DialogResult.OK) throw new OperationCanceledException();
                 using var picker=new FolderBrowserDialog { Description="Choose the DSH project folder for local previews and file comparisons",UseDescriptionForTitle=true };
-                if (picker.ShowDialog(this)!=DialogResult.OK) throw new OperationCanceledException();
+                if (picker.ShowDialog(ChatDialogOwner)!=DialogResult.OK) throw new OperationCanceledException();
                 _review=new ProjectReview(picker.SelectedPath);
                 WatchProject(_review);
             }
@@ -99,7 +99,7 @@ public sealed partial class MainForm
                 case "compare": data=review.Compare(file); break;
                 case "approve": case "undo":
                     if (_swarmRun!=null || _chatGenerating) throw new InvalidOperationException("Stop Swarm or wait for it to finish first.");
-                    if (op=="undo" && MessageBox.Show(this,
+                    if (op=="undo" && MessageBox.Show(ChatDialogOwner,
                         $"Undo the recorded changes to {file}? If this file was created by the bee, it will be removed.",
                         "Undo one file",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)
                         throw new OperationCanceledException();

@@ -52,9 +52,9 @@ public sealed partial class MainForm
             Title = "Save a local copy", FileName = markdown ? "conversation.md" : "code.txt",
             Filter = markdown ? "Markdown|*.md" : "Text|*.txt", OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (dialog.ShowDialog(ChatDialogOwner) != DialogResult.OK) return;
         try { File.WriteAllText(dialog.FileName, text, Encoding.UTF8); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Save failed"); }
+        catch (Exception ex) { MessageBox.Show(ChatDialogOwner, ex.Message, "Save failed"); }
     }
 
     private async Task DictateAsync(string session)
@@ -63,7 +63,7 @@ public sealed partial class MainForm
         _listening = true;
         try
         {
-            if (MessageBox.Show(this,"Listen once with Windows offline speech recognition? The transcript goes into your draft for review.",
+            if (MessageBox.Show(ChatDialogOwner,"Listen once with Windows offline speech recognition? The transcript goes into your draft for review.",
                 "Local dictation", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             const string script = """
                 $ErrorActionPreference='Stop'
