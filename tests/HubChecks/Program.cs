@@ -57,6 +57,9 @@ internal static class Program
                     Invoke("LayoutChrome");
                     Invoke("LayoutChatContainer");
                     var card = Get<Control>("_hubCard");
+                    var panel = Get<Panel>("_chatSplashPanel");
+                    if (panel.HorizontalScroll.Visible || panel.VerticalScroll.Visible || !panel.ClientRectangle.Contains(card.Bounds))
+                        throw new Exception("Hub should fit without scrolling.");
                     var button = Get<Control>("_chatSplashStartBtn");
                     if (!card.Visible || !card.ClientRectangle.Contains(button.Bounds)) throw new Exception("Hub action unavailable.");
                     if (!main.ClientRectangle.Contains(main.RectangleToClient(card.RectangleToScreen(card.ClientRectangle))))

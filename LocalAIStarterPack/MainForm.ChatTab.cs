@@ -317,7 +317,6 @@ public sealed partial class MainForm
         _hubProjects = StudioButton(_hubCard, "Projects", 0, 0, 106, () => OpenStudioChat("projects"));
         _hubHardware = StudioButton(_hubCard, "Hardware", 0, 0, 106, () => _mainTabs.SelectedIndex = 5);
         _chatSplashPanel.Controls.Add(_hubCard);
-        _chatSplashPanel.AutoScroll = true;
         _chatSplashPanel.Resize += (_, _) => LayoutChatSplash();
 
         _chatPersistentContainer.Controls.Add(_chatSplashPanel);
