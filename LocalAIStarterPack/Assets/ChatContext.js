@@ -60,7 +60,9 @@
     for(const [id,name] of Object.entries(toolNames)){
       const active=tools.includes(id);
       get(id).setAttribute('aria-pressed',String(active));
-      get(id).title=active?name+' is on · Open settings':'Enable '+name+' and open settings';
+      get(id).title=id==='swarm' ? (active?'Swarm is on · Open settings':'Enable Swarm and open settings')
+        : active?name+' is on · Click to disable for this chat'
+        : id==='comfy'?'Use local ComfyUI when you request media':'Refine requests automatically when you send';
     }
     get('remove-swarm').hidden=!tools.includes('swarm');
     updateRemoveButton();
@@ -72,8 +74,7 @@
       'Paused. Enable DSH Free Web Search and its research tool, and turn off Offline Mode.';
   }
   function updateRemoveButton(){
-    get('remove-tool').hidden=mode==='guides' ? !(selection?.keys.length || selection?.notes)
-      : !selection?.tools.includes(mode);
+    get('remove-tool').hidden=mode!=='guides' || !(selection?.keys.length || selection?.notes);
   }
   function enableTool(tool){
     const {tools}=currentSelection();
@@ -81,41 +82,38 @@
     if(!tools.includes(tool)) selectContext({tools:[...tools,tool]});
     return currentSelection().tools.includes(tool);
   }
-  function openTool(tool){
+  get('swarm').onclick=()=>{
     syncSwarmView();
-    if(!enableTool(tool)) return;
-    if(tool==='swarm'){
-      setHive(true);
-      hive.scrollTop=0;
-    }else{
-      if(hiveOpen && !swarmRunning()) setHive(false);
-      if(tool==='enhance') openEnhance();
-      else show('comfy');
-    }
-  }
-  function removeTool(tool){
+    if(!enableTool('swarm')) return;
+    setHive(true);
+    hive.scrollTop=0;
+  };
+  get('remove-swarm').onclick=()=>{
     syncSwarmView();
     const {tools}=currentSelection();
-    if(tool==='guides'){
-      selectContext({keys:[],refs:[]});
-      show('');
-      get('knowledge').focus();
-      return;
-    }
-    if(!tools.includes(tool)) return;
-    if(tool==='swarm' && swarmRunning()){
+    if(!tools.includes('swarm')) return;
+    if(swarmRunning()){
       if(!confirm('Stop the current Swarm and remove it from this chat?')) return;
       stopSwarm('Removed from this chat.',true);
     }
-    selectContext({tools:tools.filter(id=>id!==tool)});
-    if(tool==='swarm') setHive(false);
-    else show('');
-    get(tool).focus();
-  }
+    selectContext({tools:tools.filter(id=>id!=='swarm')});
+    setHive(false);
+    get('swarm').focus();
+  };
   get('knowledge').onclick=()=>mode==='guides'?show(''):openGuides();
-  for(const id of Object.keys(toolNames)) get(id).onclick=()=>openTool(id);
-  get('remove-swarm').onclick=()=>removeTool('swarm');
-  get('remove-tool').onclick=()=>removeTool(mode);
+  get('remove-tool').onclick=()=>{
+    if(inGuideChat()) selectContext({keys:[],refs:[]});
+    show('');
+    get('knowledge').focus();
+  };
+  for(const id of ['comfy','enhance']){
+    get(id).onclick=()=>{
+      if(mode) show('');
+      const {tools}=currentSelection();
+      selectContext({tools:tools.includes(id)?tools.filter(t=>t!==id):[...tools,id]});
+      findComposerInput()?.focus({preventScroll:true});
+    };
+  }
 
   function selectedKnowledge(choice){
     if(!choice) return '';
@@ -137,19 +135,17 @@
     if(tool==='swarm') return beginSwarm();
     const choice=currentSelection(),draft=draftText();
     if(hasFiles()) return notify('Send attachments separately or remove the selected context.');
-    const comfy=tool==='comfy' || choice.tools.includes('comfy');
-    const enhance=!!draft && choice.tools.includes('enhance');
-    const context=[comfy?(draft?COMFY_DIRECT_PREFIX:COMFY_KICKOFF_PROMPT):'',selectedKnowledge(choice)].filter(Boolean).join('\n\n');
-    const topic=searchTopic(choice,draft);
+    const options=messageOptions(choice,draft,tool==='comfy');
+    const {topic}=options;
     const valid=()=>choice===currentSelection() && !hasFiles() &&
       (!topic || searchAvailable);
     if(swarmRunning()){
       if(swarm.phase!=='question' || tool) return notify('Wait for the current Swarm before sending this message.');
       const run=swarm;
-      return submitChatPrompt('',{context,guard:()=>valid() && swarm===run && run.phase==='question',topic,enhance});
+      return submitChatPrompt('',{...options,guard:()=>valid() && swarm===run && run.phase==='question'});
     }
     scheduleGpu('Chat',()=>submitChatPrompt(draft?'':'Help me choose a ComfyUI workflow.',{
-      context,guard:valid,topic,enhance
+      ...options,guard:valid
     }),()=>valid() && draftText()===draft);
   }
   function submitSelectedContext(event){

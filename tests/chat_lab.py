@@ -46,7 +46,6 @@ with sync_playwright() as p:
               if(m.op==='compare')reply.data={before:'old\\nkeep\\na',after:'new\\nkeep\\nb'};
             }
             if(m.type==='lime-swarm-route')reply={...m,type:'lime-swarm-ready',ok:true,models:[],current:'A',original:'A'};
-            if(m.type==='lime-enhance')reply={type:'lime-enhanced',ticket:m.ticket,answer:m.ask?'["What controls should the simulator use?"]':'Build a browser simulator with keyboard controls.'};
             if(reply)setTimeout(()=>receive(reply),20);
           };
         }""")
@@ -56,19 +55,13 @@ with sync_playwright() as p:
     draft.fill("Make a simulator")
     el("#enhance").click()
     page.evaluate("receive({type:'lime-gpu-media',busy:true})")
-    el("#interviewStart").click()
-    expect(el("#enhanceStatus")).to_contain_text("Queued")
-    el("#cancelEnhance").click()
-    expect(el("#enhanceStatus")).to_contain_text("Cancelled")
-    page.evaluate("receive({type:'lime-gpu-media',busy:false})")
-    el("#interviewStart").click()
-    el("#interview textarea").fill("Keyboard")
-    el("#composeBrief").click()
-    el("#useBrief").click()
-    expect(draft).to_have_value("Build a browser simulator with keyboard controls.")
+    expect(el("#drawer")).to_be_hidden()
+    draft.press("Enter")
+    expect(el("#gpuJobs")).to_contain_text("Chat")
+    el("#gpuJobs button").click()
+    expect(draft).to_have_value("Make a simulator")
     assert page.evaluate("!sent.length")
     draft.fill("")
-    page.evaluate("receive({type:'lime-gpu-media',busy:true})")
     def send_swarm():
         if el("#swarm").get_attribute("aria-pressed")!="true":
             el("#swarm").click()
@@ -86,6 +79,7 @@ with sync_playwright() as p:
     assert page.evaluate("!sent.length")
     page.evaluate("receive({type:'lime-gpu-media',busy:false})")
     page.wait_for_function("sent.length===1")
+    assert page.evaluate("events.filter(e=>e.type==='lime-context').at(-1).enhance===true")
     page.evaluate("answer('Okay')")
     el("#more").click()
     el("#openLab").click()
@@ -392,11 +386,16 @@ with sync_playwright() as p:
     page.evaluate("library=>receive({type:'lime-library',library,local:true})",saved_guides)
     draft.fill("Design a responsive flight dashboard UI")
     el("#enhance").click()
-    el("#interviewStart").click()
-    expect(el("#interview textarea")).to_be_visible()
-    reference=page.evaluate("JSON.parse(events.find(e=>e.type==='lime-enhance').input).reference")
-    assert "Interface design" in reference and "teal accent" in reference and "metric units" not in reference and "headings" not in reference
-    el("#close").click()
+    expect(el("#drawer")).to_be_hidden()
+    draft.press("Enter")
+    page.wait_for_function("sent.length===1")
+    request=page.evaluate("events.find(e=>e.type==='lime-context')")
+    assert request["enhance"] and "Interface design" in request["context"] and "teal accent" in request["context"]
+    assert "metric units" not in request["context"] and "headings" not in request["context"]
+    boot()
+    page.evaluate("library=>receive({type:'lime-library',library,local:true})",saved_guides)
+    draft.fill("Design a responsive flight dashboard UI")
+    el("#enhance").click()
     page.evaluate("""()=>{
       const post=bridge.postMessage;
       bridge.postMessage=m=>{
@@ -451,9 +450,9 @@ with sync_playwright() as p:
     expect(el("#openGuides")).to_be_focused()
     el("#close").click()
     el("#enhance").click()
-    el("#interviewStart").click()
-    expect(el("#interview textarea")).to_be_visible()
-    assert not page.evaluate("JSON.parse(events.find(e=>e.type==='lime-enhance').input).reference")
+    draft.press("Enter")
+    page.wait_for_function("sent.length===1")
+    assert page.evaluate("events.find(e=>e.type==='lime-context').enhance && !events.find(e=>e.type==='lime-context').context")
     boot()
     page.evaluate("library=>receive({type:'lime-library',library,local:true})",saved_guides)
     draft.fill("Check the headings")

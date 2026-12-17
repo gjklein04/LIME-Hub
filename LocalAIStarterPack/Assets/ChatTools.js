@@ -422,8 +422,8 @@
     <nav class="row" aria-label="LIME tools">
       <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
       <button id="swarm" aria-pressed="false" aria-expanded="false" aria-controls="hive" title="Use Swarm for this chat">${beeIcon}Swarm</button>
-      <button id="comfy" aria-pressed="false" aria-expanded="false" aria-controls="drawer" title="Use ComfyUI for this chat"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
-      <button id="enhance" aria-pressed="false" aria-controls="drawer" aria-label="Enhance prompt" title="Enhance your draft with clarifying questions" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6.5 2 1.3 4.4L12 8l-4.2 1.6L6.5 14 5 9.6.9 8 5 6.4zM13 1v4m-2-2h4"/></svg>Enhance</button>
+      <button id="comfy" aria-pressed="false" title="Use local ComfyUI when you request media"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
+      <button id="enhance" aria-pressed="false" aria-label="Enhance prompt" title="Refine requests automatically when you send"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6.5 2 1.3 4.4L12 8l-4.2 1.6L6.5 14 5 9.6.9 8 5 6.4zM13 1v4m-2-2h4"/></svg>Enhance</button>
       <button id="knowledge" aria-label="Knowledge" title="Add guides or project excerpts" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4Q5 2 1.5 3v10Q5 12 8 14q3-2 6.5-1V3Q11 2 8 4v10"/></svg>Knowledge</button>
       <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
       <button id="more" aria-label="Chat tools" aria-expanded="false" aria-controls="drawer" title="Chat tools · Projects, folders, loop protection, voice and code"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
@@ -702,7 +702,7 @@
     const {step,policy,team,jobs}=run;
     if(step==='recover') return recoveryPrompt(run);
     const media=sameChat(run) && currentSelection().tools.includes('comfy');
-    const mediaRule=media && step==='plan'?' ComfyUI Local Studio is enabled. For requested media, assign a specialist to use the local ComfyUI bridge within DSH permissions. Keep planning read-only. ':
+    const mediaRule=media && step==='plan'?' ComfyUI Local Studio is enabled. Only if the user requests media creation or editing, assign a specialist to use the local ComfyUI bridge within DSH permissions. Keep planning read-only. ':
       media && step==='work' && run.mode!=='plan'?' For media generation or editing assigned to you, use the local ComfyUI bridge. Do not substitute a cloud service. ':'';
     const rules=' '+policy+scope+mediaRule+swarmGuidance(run)+(run.folder?' Linked review folder: '+JSON.stringify(run.folder)+'. Work only if it matches the current workspace. ':'');
     if(step==='plan'){
@@ -1430,8 +1430,6 @@
     clearInterval(timer);
     mode = next;
     if(next && !sheet.hidden) closeLab();
-    enhancer.hidden=next!=='enhance';
-    get('enhance').setAttribute('aria-expanded',String(next==='enhance'));
     panel.hidden = !next;
     panel.scrollTop=0;
     library.hidden=next!=='guides';
@@ -1449,11 +1447,9 @@
       bridge.postMessage({type:'lime-project-models'});
     }
     if(next==='guides') get('title').textContent='Knowledge & design';
-    if(next==='enhance') get('title').textContent='Enhance prompt';
     if(next==='options'){get('title').textContent='Chat tools'; renderOptions();}
     if(next) minimizeHive();
     get('studio').hidden = next !== 'comfy';
-    get('comfy').setAttribute('aria-expanded', String(next==='comfy'));
     updateRemoveButton();
     if(next==='comfy'){ update(); timer = setInterval(update,5000); }
   }
@@ -1589,7 +1585,7 @@
     }
   });
   const COMFY_KICKOFF_PROMPT = 'Start LIME ComfyUI. Ask what I want to create or edit (image, video or 3D), then help me choose a local workflow. Wait for my reply before using tools or running anything.';
-  const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the user message above. Do not substitute cloud services. Report the actual result and output paths.';
+  const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Only when the user requests media creation, editing, or a ComfyUI operation, use the relevant local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for that request. For unrelated messages, respond normally without mentioning or calling ComfyUI. Never substitute cloud services. Report actual results and output paths for media jobs.';
   function findComposerInput(){
     const center=host.parentElement;
     const cards=center?.querySelectorAll('[data-composer-card]');

@@ -1,4 +1,4 @@
-LIME Harness 4.7.7 | Windows x64
+LIME Harness 4.7.8 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -20,9 +20,10 @@ LIME Harness 4.7.7 | Windows x64
    Disable draft saving in Chat tools to clear those copies.
    The Hub model picker lets you change the active provider. Unsloth
    options appear only when configured locally.
-   Click Swarm, ComfyUI or Enhance to enable it and open settings.
-   Green means active. Click again for settings and choose Remove from chat
-   to disable the tool. Choices stay on across restarts.
+   Click ComfyUI or Enhance to turn it on. Click again to turn it off.
+   Green means active. ComfyUI is for media requests. Enhance refines your
+   prompt when you send it. Choices stay on across restarts.
+   Click Swarm to enable it and open settings. Use Remove from chat to disable.
    Research and evidence uses your model to plan up to four public searches.
    Keep private details out of the first line. Enable DSH Free Web Search
    in Extensions to use this feature. Offline Mode pauses research.
@@ -39,7 +40,6 @@ LIME Harness 4.7.7 | Windows x64
    Open Knowledge > Automatic guides & design style for project settings.
    Auto matches guides to Swarm and Enhance. Choose Thorough for an extra
    Swarm review. Set a visual direction or follow the existing project.
-   Use Enhance beside ComfyUI to turn a short idea into a detailed draft.
    Link your trusted DSH folder under Chat tools > Project testing & changes
    before starting Swarm. Preview HTML, test it and review completed edits.
    Each chat in a project has a separate Swarm save. Reopen the original
@@ -48,8 +48,8 @@ LIME Harness 4.7.7 | Windows x64
    Click the top-left panel icon to open the Chat sidebar. Move outside
    briefly to close it. Compact icons also work without expanding.
 
-3. Open Create for media tools. In Chat, click ComfyUI, choose a
-   workflow and click Check & install. Complete ComfyUI Desktop's first
+3. Open Create in the Hub, choose a media workflow and click
+   Check & install. Complete ComfyUI Desktop's first
    launch, including Python and GPU setup. Return and click Check & install
    again for that workflow's models. Repeat for other presets as needed.
    Use Settings > Setup for the optional ComfyUI bridge and 3D tools.

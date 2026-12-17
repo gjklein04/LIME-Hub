@@ -9,7 +9,6 @@
   get('status').after(queueView);
   function gpuOwner(){
     if(mediaBusy) return 'ComfyUI';
-    if(enhanceTicket) return 'Enhance';
     if(swarmRunning()) return 'Swarm';
     if(stopButton() || submittingPrompt || cancelling || Date.now()<chatGrace) return 'Chat';
     return '';
@@ -20,7 +19,7 @@
     const key=JSON.stringify([owner,gpuJobs.map(j=>j.id)]);
     if(queueView.dataset.key===key) return;
     queueView.dataset.key=key;
-    queueView.hidden=!gpuJobs.length && !mediaBusy && !enhanceTicket;
+    queueView.hidden=!gpuJobs.length && !mediaBusy;
     queueView.replaceChildren(document.createTextNode(owner?'GPU · '+owner:'GPU queue'));
     gpuJobs.forEach((job,i)=>{
       const b=document.createElement('button');
@@ -78,7 +77,7 @@
       !event.target.closest?.('button[aria-label="Send message"]')) return;
     if(submitSelectedContext(event)) return;
     const active=swarmRunning() && swarm.phase!=='question';
-    if(!active && !mediaBusy && !enhanceTicket && !gpuJobs.length){
+    if(!active && !mediaBusy && !gpuJobs.length){
       // DSH handles normal submissions, slash commands and Coordinator replies.
       chatGrace=Date.now()+800;
       return;
@@ -116,8 +115,7 @@
         return;
       }
       submitChatPrompt(draft,{
-        context:[choice.tools.includes('comfy')?COMFY_DIRECT_PREFIX:'',selectedKnowledge(choice)].filter(Boolean).join('\n\n'),
-        topic:searchTopic(choice,draft),enhance:choice.tools.includes('enhance'),
+        ...messageOptions(choice,draft),
         guard:()=>choice===currentSelection()
       });
     },()=>empty() && run.completed && choice===currentSelection(),()=>{

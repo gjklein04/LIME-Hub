@@ -6,9 +6,9 @@ DeepSeek Harness runs in a separate WebView2 window using the LIME-managed DSH r
 
 ## Knowledge and design
 
-Click **Swarm**, **ComfyUI** or **Enhance** to enable the tool and open its settings. Its button turns green and stays green when you close the panel. Click the button again to reopen settings. Opening settings leaves your draft intact. Press Enter or click Send in chat. LIME applies your active tools to the message together. With nothing selected, your message follows the normal DSH path.
+Click **ComfyUI** or **Enhance** to turn it on or off. Green means active. Neither switch opens a menu or sends a message. ComfyUI tells your model to use the local bridge when you request media or a ComfyUI operation. Press Enter or click Send in chat. LIME applies your active tools to the message together. With nothing selected, your message follows the normal DSH path.
 
-Use **Remove from chat** in the panel header to turn the tool off. If Swarm is working, LIME asks before stopping it. Removing a tool leaves the other tools and saved Swarm history intact. When Swarm and ComfyUI are both on, the Coordinator can assign requested media work to a specialist using the local bridge.
+Click **Swarm** to enable it and open settings. Closing the panel leaves Swarm active. Click again to reopen it and choose **Remove from chat** to turn Swarm off. If Swarm is working, LIME asks before stopping it. Removing a tool leaves the other tools and saved Swarm history intact. When Swarm and ComfyUI are both on, the Coordinator can assign requested media work to a specialist using the local bridge.
 
 Open **Knowledge** and check one or more guides. **Preview** displays a guide. The Knowledge button turns green while guides or excerpts are active. Uncheck individual selections in the same panel or choose **Remove from chat** there to clear all checked guides and excerpts. Send attachments separately in the same conversation.
 
@@ -32,7 +32,7 @@ LIME uses up to 220 characters and skips short acknowledgments and some sensitiv
 
 DSH runs the plugin’s built-in research tool at depth 5, one question at a time. LIME deduplicates source URLs and gives the model up to two excerpts per question, with instructions to cross-check details, cite sources and flag uncertainty. Expand the turn's injected context to inspect the evidence. Check consequential facts against the original sources.
 
-If **Research paused** appears, check **Extensions → DSH Free Web Search**, its research tool setting, and Offline Mode. LIME skips research while unavailable. It does not enable the plugin or switch to another provider. Search failures or denied calls can leave partial results. Automatic offline guides in Swarm and Enhance do not activate web research.
+If Knowledge reports that research is paused, check **Extensions → DSH Free Web Search**, its research tool setting, and Offline Mode. LIME skips research while unavailable. It does not enable the plugin or switch to another provider. Search failures or denied calls can leave partial results. Automatic offline guides in Swarm and Enhance do not activate web research.
 
 ### Local references
 
@@ -43,8 +43,6 @@ Type keywords or reopen the panel with a draft. LIME matches distinct words agai
 ## Enhance a prompt
 
 Enable **Enhance** to have the current DSH model refine your request into a short task brief when you send it. LIME keeps the original message visible. The extra model call can add latency. A failed enhancement leaves the original message in place. The brief is separate from web research and automatic Swarm handoffs do not trigger new enhancement calls.
-
-For an optional interactive draft, open **Enhance** and use the prompt editor. **Ask me questions** uses the running Strata model to clarify your goal. Answer the questions that matter and choose **Build detailed prompt**. Review the result, then choose **Use in Chat** to replace your draft or **Copy** to keep both versions. You decide when to send. **Offline template** works without a loaded model. The manual editor sends the brief, answers and any matching built-in guidance to local Strata. It cannot inspect project files.
 
 ## Permissions and approval
 
@@ -86,7 +84,7 @@ Comparisons and undo copies stay in memory until Chat reloads or you link anothe
 
 ## GPU queue
 
-Chat, Swarm, Enhance and direct ComfyUI workflows in the DSH toolbar wait their turn. Click a waiting item to cancel it. Swarm holds its place between handoffs, including while waiting for an answer. A chat message queued during Swarm waits for successful completion. If you stop early, check your draft. Wait for the GPU before sending attachments. Waiting jobs belong to this Chat page and clear on reload. Jobs launched in other programs or through DSH tools use their own scheduling.
+Chat, Swarm and direct ComfyUI workflows from Create wait their turn. Enhancement runs within your chat turn. Click a waiting item to cancel it. Swarm holds its place between handoffs, including while waiting for an answer. A chat message queued during Swarm waits for successful completion. If you stop early, check your draft. Wait for the GPU before sending attachments. Waiting jobs belong to this Chat page and clear on reload. Jobs launched in other programs or through DSH tools use their own scheduling.
 
 ## Projects and drafts
 
@@ -112,7 +110,7 @@ In **Settings → Performance & recovery**, Auto can temporarily unload a single
 
 ## Edit an existing image
 
-1. Click **ComfyUI** and select **Edit an image**.
+1. In the Hub, open **Create → Edit image**.
 2. Select **Choose image or previous output** or click **Use** beside a recent local image. Check the filename and preview.
 3. Describe the desired result. Start near 20–35% change strength for a subtle edit.
 4. Choose **Run workflow** and confirm the source and operation. The job goes directly to the local ComfyUI queue.

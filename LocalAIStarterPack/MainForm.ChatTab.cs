@@ -1106,7 +1106,6 @@ public sealed partial class MainForm
                     _projectWatch?.Dispose();
                     _projectWatch = null;
                     _review = null;
-                    _enhancing?.Cancel();
                     _libraryLoaded = false;
                     _lastHeartbeat = default;
                 };
@@ -1224,8 +1223,6 @@ public sealed partial class MainForm
                 BeginInvoke(()=>_ = ProjectRequestAsync(request));
                 return;
             }
-            if (msgType == "lime-enhance") { _ = EnhanceAsync(doc.RootElement.Clone()); return; }
-            if (msgType == "lime-enhance-cancel") { _enhancing?.Cancel(); return; }
             if (msgType == "lime-swarm-route")
             {
                 _ = PrepareBeeAsync(doc.RootElement.Clone());

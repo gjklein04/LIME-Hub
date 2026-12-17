@@ -4,11 +4,13 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.7.7
+## Using LIME Harness 4.7.8
 
 **Hub** shows the active Strata model, enabled plugins, DeepSeek Harness status and live CPU, memory, GPU and VRAM readings when available. Click **Choose model** to switch. DeepSeek Harness opens in its own window when startup finishes. Close that window to return to the Hub. Keep LIME running to keep your session open.
 
-In DeepSeek Harness, click **Swarm**, **ComfyUI** or **Enhance** to enable it and open settings. Check guides under **Knowledge**. Green means active. Send your message normally and LIME applies the enabled tools together. Click an active tool to reopen settings and choose **Remove from chat** to turn it off. Your choices stay with this chat after a restart.
+Click **ComfyUI** or **Enhance** to turn it on for the current chat. Click again to turn it off. Green means active. Send your message normally. ComfyUI is for requested media work, and Enhance refines your prompt automatically. Your choices stay with this chat after a restart.
+
+**Swarm** opens its settings when enabled. Close the panel to keep Swarm active or choose **Remove from chat** to turn it off. Select guides and excerpts under **Knowledge**.
 
 **Research and evidence** uses the selected model to plan up to four searches for missing facts. It uses the first line of your prompt. Keep private details out. DSH Free Web Search must be enabled and online. [How AI research works](docs/chat-studio.md#ai-research)
 
@@ -18,7 +20,7 @@ Swarm follows the **DSH access selector** below your Chat draft. Workspace Write
 
 Open **Chat tools → Project testing & changes** and link the same folder you opened in DSH. Preview HTML on desktop or phone, see errors as you edit, and send an issue to Swarm. The Reviewer repeats the checks and routes failures for correction. **Changes** compares files by bee and lets you keep or undo completed edits individually.
 
-**Enhance** asks your chat model for a task brief when you send a message. Open its optional editor to refine a draft interactively. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Each chat in a project has its own Swarm save. Reopen that chat and use **Swarm → Resume Swarm → Resume** to continue. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
+**Enhance** asks your chat model for a task brief when you send a message. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Each chat in a project has its own Swarm save. Reopen that chat and use **Swarm → Resume Swarm → Resume** to continue. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
 
 Click **Swarm** and describe the task. For multi-part work, the Coordinator can plan several specialist bees together. Expand **Up next** to see their assignments. The Coordinator checks each report before handing off to the next bee, then requests independent review.
 
@@ -50,7 +52,7 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[LIME Hub](docs/screenshots/lab/hub.png) · [Compact Hub](docs/screenshots/lab/hub-compact.png) · [DeepSeek Harness](docs/screenshots/lab/chat.png) · [Knowledge & design](docs/screenshots/lab/knowledge.png) · [Swarm queue](docs/screenshots/hive/queue.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [ComfyUI panel](docs/screenshots/lab/comfy-context.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
+[LIME Hub](docs/screenshots/lab/hub.png) · [Compact Hub](docs/screenshots/lab/hub-compact.png) · [DeepSeek Harness](docs/screenshots/lab/chat.png) · [Knowledge & design](docs/screenshots/lab/knowledge.png) · [Swarm queue](docs/screenshots/hive/queue.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [ComfyUI enabled](docs/screenshots/lab/comfy-context.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
 
 [First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat tools](docs/screenshots/lab/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 
@@ -60,7 +62,7 @@ The Hub screenshots show the Windows app with sample model and system readings. 
 
 For Windows x64, download **`LIME-Harness-*-Setup.exe`** from [Releases](https://github.com/synklein/LIME-Hub/releases/latest) for a 1-click install (it downloads and SHA-256 verifies the latest Unified release from GitHub, installs into `%LOCALAPPDATA%\LimeHarness`, and creates Start Menu & Desktop shortcuts). For offline or manual installs, choose **`LIME-Harness-*-Unified-win-x64.zip`**, extract the entire folder, and keep `runtimes` beside `LIME Harness.exe` — it includes .NET, Strata, and DeepSeek Harness. See the [first-run checklist](docs/START-HERE.txt).
 
-In 4.2, **Chat → ComfyUI → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. See [Chat tools](docs/chat-studio.md).
+In the Hub, **Create → Edit image → Check & install** guides setup for the selected workflow. Models download separately. FLUX edits a selected image, while rotate, mirror, resize and slideshows use ComfyUI without generative weights. Wan video requires additional downloads and sufficient GPU memory. See [Chat tools](docs/chat-studio.md).
 
 <p align="center">
   <strong>An all-in-one Windows control center that installs, bridges, tunes, and manages your complete local AI workstation.</strong><br/>
