@@ -1,12 +1,16 @@
 # Chat tools in LIME Harness
 
-In embedded Chat, click **Swarm** or **ComfyUI** once to select a tool for your next message. Click it again to deselect it, or switch tools with one click. The arrows open the Swarm graph and ComfyUI workflows. With an empty draft, **Ask in chat** sends a short request for guided help.
+**Hub** shows startup progress and live system usage. Choose a model there, edit the running model or open Hardware for more details. GPU metrics depend on the installed driver. Use **Settings → Open DeepSeek Harness on launch** to control automatic startup.
+
+DeepSeek Harness runs in a separate WebView2 window using the LIME-managed DSH runtime. Closing the window hides it and returns to the Hub. **Open DeepSeek Harness** brings it back without reloading. Exiting LIME shuts down its managed services.
 
 ## Knowledge and design
 
-Open **Knowledge** and check one or more guides, with or without a tool. **Preview** shows a guide before you select it. The **Next message** row shows your selections. Click an item to remove it, or choose **Clear all**. Send your message as usual. For attachments, send the file separately in the same chat.
+Click **Swarm** or **ComfyUI** to select a tool. Click again to deselect, or switch with one click. The arrows open advanced options. With an empty draft, **Ask in chat** sends a short request for guided help.
 
-LIME passes your selections to embedded DSH as separate user-level context. Expand the turn details to inspect **Injected context**. Your selections clear on send, project switch or chat switch. Sent material remains part of that chat's history and can reach the selected provider in later turns. Standalone DSH is unchanged.
+Open **Knowledge** and check one or more guides. **Preview** displays a guide. The **This chat** row shows your selections. Remove individual items or choose **Clear all**. Send attachments separately in the same conversation.
+
+Choices are stored locally in the project library under the DSH chat ID. They survive a restart. Other chats in the same folder have independent selections. The research topic is temporary. Project excerpts refer to local source locations, and removing a source clears affected selections. Clearing a selection leaves past messages and their context in the conversation.
 
 Under **Automatic guides & design style**, settings belong to the displayed LIME project. New Swarms keep their original settings when you resume them.
 
@@ -16,7 +20,17 @@ Under **Automatic guides & design style**, settings belong to the displayed LIME
 
 For visual tasks, choose **Follow the project**, **Editorial**, **Technical** or **Playful**. The palette previews a direction. Existing brand requirements and your request take priority. For example, try a technical flight dashboard and ask for a map that stays readable on a phone.
 
-The bundle includes five guides covering graphic design, interface design, game art and motion, engineering, and research. Embedded DSH can discover them as skills with its default skill settings. If you already configured a custom bundled skill directory, LIME leaves it in place. The guides provide working methods. They do not update model weights, download current facts or give a text-only model vision.
+The bundle includes five guides covering graphic design, interface design, game art and motion, engineering, and research. LIME-managed DSH can discover them as skills with its default skill settings. If you already configured a custom bundled skill directory, LIME leaves it in place. The guides provide working methods. They do not update model weights, download current facts or give a text-only model vision.
+
+## AI research
+
+Check **Research and evidence** to have your chat model plan up to four distinct factual questions from the displayed **Research topic**. For a flight simulator it might check lift equations and units, which aircraft to model, and that aircraft’s landing gear limits. Questions depend on the task and model. A simple acknowledgment may need no searches.
+
+LIME suggests up to 220 characters from your first line and skips short acknowledgments and some sensitive patterns. Review or edit the topic before sending. Clear it to skip research on this turn. The model receives the topic through your active DSH provider. The Free Search plugin sends generated questions to the search engines configured in that plugin. Keep sensitive information out. LIME does not attach project excerpts, Swarm instructions or chat history to the planning request.
+
+DSH runs the plugin’s built-in research tool at depth 5, one question at a time. LIME deduplicates source URLs and gives the model up to two excerpts per question, with instructions to cross-check details, cite sources and flag uncertainty. Expand the turn's injected context to inspect the evidence. Check consequential facts against the original sources.
+
+If **Research paused** appears, check **Extensions → DSH Free Web Search**, its research tool setting, and Offline Mode. LIME skips research while unavailable. It does not enable the plugin or switch to another provider. Search failures or denied calls can leave partial results. Automatic offline guides in Swarm and Enhance do not activate web research.
 
 ### Local references
 
@@ -68,7 +82,7 @@ Comparisons and undo copies stay in memory until Chat reloads or you link anothe
 
 ## GPU queue
 
-Chat, Swarm, Enhance and direct ComfyUI workflows in the embedded toolbar wait their turn. Click a waiting item to cancel it. Swarm holds its place between handoffs, including while waiting for an answer. A chat message queued during Swarm waits for successful completion. If you stop early, check your draft. Wait for the GPU before sending attachments. Waiting jobs belong to this Chat page and clear on reload. Jobs launched in other programs or through DSH tools use their own scheduling.
+Chat, Swarm, Enhance and direct ComfyUI workflows in the DSH toolbar wait their turn. Click a waiting item to cancel it. Swarm holds its place between handoffs, including while waiting for an answer. A chat message queued during Swarm waits for successful completion. If you stop early, check your draft. Wait for the GPU before sending attachments. Waiting jobs belong to this Chat page and clear on reload. Jobs launched in other programs or through DSH tools use their own scheduling.
 
 ## Projects and drafts
 
@@ -127,7 +141,7 @@ Click the green panel icon at the top left to expand navigation. Hovering keeps 
 
 ## Swarm
 
-Load one Strata model, select the running model in embedded Chat and click **Swarm**. Describe your task when asked. You can also type `/swarm <task>`. Use the arrow beside **Swarm** to open the panel without sending anything. Choose automatic editing, read-only planning or debugging. These modes give the model instructions. DSH still controls workspace permissions and tool approvals.
+Load one Strata model, select the running model in DeepSeek Harness and click **Swarm**. Describe your task when asked. You can also type `/swarm <task>`. Use the arrow beside **Swarm** to open the panel without sending anything. Choose automatic editing, read-only planning or debugging. These modes give the model instructions. DSH still controls workspace permissions and tool approvals.
 
 1. The Coordinator starts alone. It inspects the project and can plan up to six assignments at once, in dependency order. For a small task it may choose a single specialist. Expand **Up next** to see the queue. Later decisions can add more specialists or reuse a bee.
 2. After each report, the Coordinator checks the result and decides what to do next. For an HTML flight simulator, it might create a Flight Physics bee to calculate altitude and roll. Once the flight data is available, a WebGL Renderer could use it to draw the horizon. These are example choices. Each project starts with an empty team.

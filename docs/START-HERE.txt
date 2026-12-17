@@ -1,12 +1,15 @@
-LIME Harness 4.7.5 | Windows x64
+LIME Harness 4.7.6 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
-   The Unified build includes .NET, Strata and DeepSeek Harness. If embedded
-   chat reports a missing Microsoft Edge WebView2 Runtime, install it from
+   The Unified build includes .NET, Strata and DeepSeek Harness. If the DSH
+   window reports a missing Microsoft Edge WebView2 Runtime, install it from
    https://developer.microsoft.com/microsoft-edge/webview2/ and relaunch.
 
-2. Open Models, choose a chat model that fits your memory and load it.
+2. Hub shows startup notes, the loaded model, service status and PC usage.
+   DeepSeek Harness opens in a separate window when startup finishes.
+   Closing that window returns to the Hub. Reopen it without restarting DSH.
+   Open Models, choose a chat model that fits your memory and load it.
    LIME restores the last loaded model by default. Change this in Settings.
    Select Edit running model for the current configuration. Advanced settings
    contains memory, CPU and drafting controls. For Qwen4-35B-A3B, the optional
@@ -15,9 +18,12 @@ LIME Harness 4.7.5 | Windows x64
    visible thinking for repetition. Find Open folder and Projects under
    Chat tools > Workspace. Projects keeps notes, pins and drafts on this PC.
    Disable draft saving in Chat tools to clear those copies.
-   Open Chat. Models lets you change the active provider. Unsloth
+   The Hub model picker lets you change the active provider. Unsloth
    options appear only when configured locally.
-   Click Swarm or ComfyUI to select a tool for the next message.
+   Choose Swarm or ComfyUI for this chat. Choices stay on across restarts.
+   Research and evidence uses your model to plan up to four public searches.
+   Review the topic and keep private details out. Enable DSH Free Web Search
+   in Extensions to use this feature. Offline Mode pauses research.
    Use Knowledge to check guides or excerpts. Review the items above Chat,
    then type and send. For guided help, leave Chat empty and click Ask in chat.
    In Swarm, the Coordinator plans assignments. Expand Up next to see queued bees. One bee
