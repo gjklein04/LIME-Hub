@@ -202,10 +202,18 @@
         nav.row #session{font-size:0;gap:0}
       }
       #more svg{display:none}
-      @container(max-width:515px){
+      nav button[aria-pressed=true],nav #knowledge.selected{color:var(--fg);background:var(--bg-active);box-shadow:inset 0 0 0 1px var(--accent)}
+      #contextBar{padding:7px 14px;border-bottom:1px solid var(--line);color:var(--fg-2);font-size:12px}
+      #contextBar button{font:inherit;color:var(--fg);background:var(--bg-active);border:none;border-radius:7px;padding:5px 9px;cursor:pointer}
+      #contextBar #clearContext{margin-left:auto;background:transparent;color:var(--fg-2)}
+      #contextBar #askContext{background:var(--accent);color:var(--accent-fg)}
+      #contextBar button:hover{text-decoration:underline}
+      @container(max-width:595px){
         nav.row #more,nav.row #enhance{font-size:0;gap:0}
         nav.row #more svg{display:block}
       }
+      @container(max-width:450px){nav.row #knowledge{font-size:0;gap:0}}
+      @container(max-width:375px){nav.row #comfy,nav.row #swarm{font-size:0;gap:0}}
       nav button{
         height:28px;
         padding:0 9px;
@@ -269,7 +277,7 @@
         top:calc(100% + 6px);
         right:10px;
         width:min(392px,calc(100% - 20px));
-        max-height:calc(100dvh - 68px);
+        max-height:calc(100dvh - 100% - 16px);
         overflow:auto;
         border:.5px solid var(--line);
         border-radius:var(--r-lg);
@@ -430,17 +438,20 @@
     <nav class="row" aria-label="LIME tools">
       <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
       <span class="split">
-        <button id="swarm" aria-expanded="false" aria-controls="hive" title="Start Swarm and follow the roles">${beeIcon}Swarm</button>
+        <button id="swarm" aria-pressed="false" title="Use Swarm for the next message">${beeIcon}Swarm</button>
         <button id="swarmMenu" class="chev" aria-expanded="false" aria-label="Swarm pipeline and presets" title="Swarm pipeline &amp; presets"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
       <span class="split">
-        <button id="comfy" title="Send a prompt to choose a ComfyUI workflow together"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
+        <button id="comfy" aria-pressed="false" title="Use ComfyUI for the next message"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
         <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
       </span>
       <button id="enhance" aria-label="Enhance prompt" title="Enhance your draft with clarifying questions" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6.5 2 1.3 4.4L12 8l-4.2 1.6L6.5 14 5 9.6.9 8 5 6.4zM13 1v4m-2-2h4"/></svg>Enhance</button>
+      <button id="knowledge" aria-label="Knowledge" title="Add guides or project excerpts" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4Q5 2 1.5 3v10Q5 12 8 14q3-2 6.5-1V3Q11 2 8 4v10"/></svg>Knowledge</button>
       <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
       <button id="more" aria-label="Chat tools" aria-expanded="false" aria-controls="drawer" title="Chat tools · Projects, folders, loop protection, voice and code"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
     </nav>
+    <div id="contextBar" hidden class="row"><span>Next message</span><span class="row" id="contextChips" aria-live="polite"></span>
+      <button id="askContext" hidden>Ask in chat</button><button id="clearContext">Clear all</button></div>
     <div id="status" hidden role="status"><span id="statusText"></span><button id="dismiss" aria-label="Dismiss">×</button></div>
     <button id="hiveRibbon" hidden>${beeIcon}<span></span>View graph ↗</button>
     <aside id="hive" aria-label="Swarm activity" hidden>
@@ -718,7 +729,7 @@
     if(step==='plan'){
       return 'Start LIME Swarm. You are the Coordinator.'+rules+
         ' If the objective is missing, ask the user for it and end with a question mark. Once you have it, inspect relevant project files read-only. State the goal and acceptance criteria. Ignore previous teams. Split a multi-part request into distinct, testable assignments in dependency order. Create specialists based on the expertise each part needs. Do not give one bee an entire multi-feature project. Use a single brief for a simple task. Include interfaces later work needs. End with one to six consecutive plain lines, one per assignment. Use short job titles (up to 30 characters). No bullets, markup or extra pipes. Only the first task will start now. Format: '+taskFormat+
-        (run.draft?' User task:':'');
+        (run.draft || run.initialIssue?' Use the user message above as the task.':' Ask what the user would like to accomplish before assigning work.');
     }
     const job=jobs.at(-1);
     const prefix='Swarm · '+actor(run)+' · '+jobs.length+'. ';
@@ -1035,36 +1046,46 @@
       }
       if(run!==swarm || run.phase==='ended') return;
       run.phase='sending';
-      run.prompt=instruction(run)+(run.initialIssue?' User task: '+run.initialIssue:'');
+      const context=[instruction(run),run.initialIssue,selectedKnowledge(run.choice)].filter(Boolean).join('\n\n');
+      const action={plan:'Help me plan a Swarm task.',recover:'Verify the workspace and resume',work:'Work on assignment '+run.jobs.length,
+        collect:'Integrate results',assign:'Assign corrections',review:'Review changes',audit:'Check edge cases',
+        limited:'Summarize progress',final:'Prepare the final answer'};
+      run.prompt=run.draft || (run.initialIssue?'Reproduce and fix the reported preview issue.':
+        run.step==='plan' && !run.repair?action.plan:'Swarm · '+actor(run)+' · '+(run.repair?'Clarify handoff':action[run.step]));
       run.initialIssue='';
       run.since=Date.now();
       run.prior=lastUser(conversation());
-      submitChatPrompt(run.prompt,{
-        guard:()=>canSendBee(run) && run.phase==='sending',
-        sent:()=>{run.draft=''; stamp(run);}
+      submitChatPrompt(run.draft?'':run.prompt,{
+        context,
+        guard:()=>canSendBee(run) && run.phase==='sending' && (!run.choice || run.choice===currentSelection()),
+        sent:()=>{
+          if(run.choice) clearSelection();
+          delete run.choice;
+          run.draft=''; stamp(run);
+        }
       });
     }catch(err){if(run===swarm) stopSwarm(err.message);}
   }
-  function beginSwarm(direct=false,issue=''){
+  function beginSwarm(issue=''){
     syncSwarmView();
     if(swarmRunning()) return setHive(true);
     showPermissions();
     const draft=draftText(),owner=project(),session=sessionKey(),selected=get('swarmMode').value;
     if(hasFiles()) return notify('Send attachments in Chat before starting Swarm.');
-    if(draft && !direct && !confirm('Include your current draft as the Swarm task?')) return;
     const saved=currentSave();
     if(saved && !saved.completed && saved.goal &&
        !confirm('Start over and replace this chat’s saved Swarm? Open the Swarm menu to resume it.')) return;
-    scheduleGpu('Swarm',()=>startSwarm(draft,issue),()=>draftText()===draft && !hasFiles() && owner===project() && session===sessionKey() && get('swarmMode').value===selected);
+    const choice=issue?null:currentSelection();
+    scheduleGpu('Swarm',()=>startSwarm(draft,issue,choice),()=>(!choice || choice===currentSelection()) && draftText()===draft && !hasFiles() && owner===project() && session===sessionKey() && get('swarmMode').value===selected);
   }
-  function startSwarm(draft,issue){
+  function startSwarm(draft,issue,choice){
     setHive(true);
     if((swarm && swarm.phase!=='ended') || stopButton() || submittingPrompt) return;
     const access=showPermissions();
     // Specialists belong to a single plan. A later task may reuse a title.
     for(const name of choices.keys()) if(name!==coordinator) choices.delete(name);
     lastChoices='';
-    swarm={id:crypto.randomUUID(),session:sessionKey(),step:'plan',phase:'start',draft,
+    swarm={id:crypto.randomUUID(),session:sessionKey(),step:'plan',phase:'start',draft,choice,
       autoApprove:loaded && access.ready && writable(access) && project().autoApprove!==false,
       owner:project(),guides:guideSettings(),mode:get('swarmMode').value,folder:linked()?lab.folder:'',entry:linked()?get('entry').value:'',initialIssue:issue,
       goal:issue||draft,team:[],jobs:[],pending:[],page:0,log:[],revisions:0,policy:policies[get('swarmMode').value]};
@@ -1127,7 +1148,7 @@
       return stopSwarm('DSH changed to Read Only. Editing stopped.',true);
     if(!run.session && sessionKey()) run.session=sessionKey();
     if(document.hidden || !host.isConnected) return;
-    if(run.phase==='sending' && Date.now()-run.since>2500) return stopSwarm('Could not send. Check the composer and model.');
+    if(run.phase==='sending' && Date.now()-run.since>4500) return stopSwarm('Could not send. Check the composer and model.');
     if(!['reply','question'].includes(run.phase)) return;
     const body=conversation();
     if(!body) return;
@@ -1239,7 +1260,6 @@
     hive.hidden=!open;
     ribbon.hidden=true;
     get('swarmMenu').setAttribute('aria-expanded',String(open));
-    get('swarm').setAttribute('aria-expanded',String(open));
     resizeHive();
     if(!open) return;
     show('');
@@ -1437,7 +1457,8 @@
     library.hidden=next!=='guides';
     if(next!=='guides') guideContext=null;
     get('backTools').hidden=next!=='projects' && next!=='guides';
-    get('more').setAttribute('aria-expanded',String(next==='options' || next==='projects' || next==='guides'));
+    get('more').setAttribute('aria-expanded',String(next==='options' || next==='projects'));
+    get('knowledge').setAttribute('aria-expanded',String(next==='guides'));
     get('notice').textContent = '';
     get('copy').hidden = true;
     get('title').textContent = next === 'swarm' ? 'Swarm instructions' : 'ComfyUI';
@@ -1523,6 +1544,7 @@
       renderModels();renderBeeModels();return;
     }
     if(data?.type==='lime-project-files'){
+      if(currentSelection().notes) selectContext({notes:''});
       project().memory = [project().memory,...data.files].filter(Boolean).join('\n').slice(0,8000);
       get('memory').value = project().memory;
       persist(true); return;
@@ -1542,13 +1564,13 @@
         const wait = setInterval(()=>{
           if(++ticks>60 || findComposerInput()){
             clearInterval(wait);
-            if(!document.hidden && findComposerInput()) startGuided('comfy',COMFY_KICKOFF_PROMPT);
+            if(!document.hidden && findComposerInput()) guidedComfy();
             else show('comfy');
           }
         },100);
         return;
       }
-      if(data.tool==='guided') return startGuided('comfy',COMFY_KICKOFF_PROMPT);
+      if(data.tool==='guided') return guidedComfy();
       if(data.tool==='projects') return show('projects');
       if(data.tool==='comfy') return show('comfy');
       get('media').value = data.tool;
@@ -1590,7 +1612,7 @@
     }
   });
   const COMFY_KICKOFF_PROMPT = 'Start LIME ComfyUI. Ask what I want to create or edit (image, video or 3D), then help me choose a local workflow. Wait for my reply before using tools or running anything.';
-  const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the request below. Do not substitute cloud services. Report the actual result and output paths. Request:';
+  const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the user message above. Do not substitute cloud services. Report the actual result and output paths.';
   function findComposerInput(){
     const center=host.parentElement;
     const cards=center?.querySelectorAll('[data-composer-card]');
@@ -1645,18 +1667,18 @@
     return null;
   }
   let submittingPrompt = false;
-  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null, sent = null } = {}){
+  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null, sent = null, context = '' } = {}){
     if(submittingPrompt) return;
     const before = findComposerInput();
     const originalSession = sessionKey();
     const draft = before ? readComposer(before) : '';
     const submittedText = draft.includes(prefix) ? draft.trim() : (prefix + ' ' + draft).trim();
     submittingPrompt = true;
-    const input = insert(prefix, { fallbackDrawer, deferred: true });
+    const input = prefix ? insert(prefix, { fallbackDrawer, deferred: true }) : before;
     if(!input){ submittingPrompt = false; return; }
     // DSH may remount its empty composer and enable Send on a later render.
     const deadline = performance.now() + 1200;
-    function sendWhenReady(){
+    async function sendWhenReady(){
       if((originalSession && sessionKey()!==originalSession) || (guard && !guard())){submittingPrompt=false;return;}
       const editor = findComposerInput();
       const card = editor?.closest('[data-composer-card], [class*="_composerStack"]');
@@ -1665,6 +1687,16 @@
       if(unchanged && send?.getClientRects().length && !send.disabled &&
          send.getAttribute('aria-disabled') !== 'true' && send.getAttribute('aria-busy') !== 'true' &&
          !send.hasAttribute('data-sending') && !send.querySelector('rect')){
+        if(context){
+          const ticket=await stageContext(originalSession,submittedText,context);
+          if(!ticket || originalSession!==sessionKey() || (guard && !guard()) || document.hidden ||
+             !send.isConnected || send.disabled || stopButton() || draftText()!==submittedText){
+            if(ticket) cancelContext(ticket);
+            submittingPrompt=false;
+            notify(ticket?'Message changed. Review it and send again.':'Could not attach context. Check the chat connection and try again.');
+            return;
+          }
+        }
         send.click();
         sent?.();
       } else if(performance.now() < deadline && (!editor || unchanged || readComposer(editor).trim() === draft.trim())){
@@ -1675,18 +1707,6 @@
     }
     window.requestAnimationFrame(sendWhenReady);
   }
-  function startGuided(mode, prompt){
-    if(submittingPrompt) return;
-    const input = findComposerInput();
-    const draft = input && readComposer(input).trim();
-    if(draft && !draft.startsWith(prompt)){
-      if(!window.confirm('Include your current draft in the guided chat prompt? Cancel to keep editing.')) return;
-      prompt += ' Here is my draft for context:';
-    }
-    scheduleGpu('Chat',()=>submitChatPrompt(prompt, { fallbackDrawer: mode }),()=>draftText()===(draft||''));
-  }
-  get('swarm').onclick = get('swarmKick').onclick = () => beginSwarm();
-  get('comfy').onclick = () => startGuided('comfy', COMFY_KICKOFF_PROMPT);
   get('prepare').onclick = () => {
     const [label,tool] = selected();
     insert('Use the local ComfyUI bridge tool '+tool+' for this request ('+label+'). If unavailable, explain what is missing. Do not substitute another workflow or cloud service. Report the actual result and any output paths.'+(get('action').selectedIndex<4?' Details:':''));
@@ -1740,10 +1760,9 @@
       }
       window.requestAnimationFrame(() => {
         if(id === 'swarm'){
-          beginSwarm(true);
+          beginSwarm();
         } else {
-          const draft=draftText();
-          scheduleGpu('Chat',()=>submitChatPrompt(hasTask ? COMFY_DIRECT_PREFIX : COMFY_KICKOFF_PROMPT, { fallbackDrawer: 'comfy' }),()=>draftText()===draft);
+          sendSelection('comfy');
         }
       });
   },true);
@@ -1808,6 +1827,7 @@
     get('memory').value = project().memory;
     get('searchPins').value = '';
     get('projectsBtn').title = 'Projects · '+project().name;
+    currentSelection();
     syncSwarmView();renderSaved();renderChanges();
     renderPins();
   }
@@ -1890,7 +1910,10 @@
     book.projects.splice(book.current,1); book.current=0;
     renderProject(); persist(true);
   };
-  for(const id of ['instructions','memory']) get(id).oninput = e => { project()[id]=e.target.value; persist(); };
+  for(const id of ['instructions','memory']) get(id).oninput = e => {
+    if(id==='memory' && currentSelection().notes) selectContext({notes:''});
+    project()[id]=e.target.value; persist();
+  };
   get('context').onclick = () => {
     const p = project();
     insert(['Project: '+p.name,p.instructions,p.memory].filter(Boolean).join('\n')+'\n\n');
@@ -1911,7 +1934,8 @@
   };
   get('retryLast').onclick = () => {
     if(!transcript().some(m=>m.user) || stopButton()) return notify('Open a completed chat first.');
-    startGuided('options','Answer my last question again, using the information already available. Do not repeat tools or actions.');
+    if(draftText()) return notify('Finish your draft before retrying.');
+    scheduleGpu('Chat',()=>submitChatPrompt('Answer my last question again, using the information already available. Do not repeat tools or actions.'),()=>!draftText());
   };
   get('dictate').onclick = () => bridge.postMessage({type:'lime-dictate', session:sessionKey()});
   get('listen').onclick = () => {
@@ -2046,6 +2070,8 @@
   function watchChat(){
     if(!host.isConnected) return;
     mountCitrus();
+    currentSelection();
+    updateAsk();
     if(guideContext && (guideContext.owner!==project() || guideContext.session!==sessionKey())) show('');
     connectDshPreview();
     if(hiveOpen || !sheet.hidden) showPermissions();

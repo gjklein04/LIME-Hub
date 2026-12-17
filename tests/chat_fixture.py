@@ -32,21 +32,28 @@ document.querySelector('[data-sidebar-toggle]').onclick=()=>{
 };
 window.chrome ??= {};
 const bridge=chrome.webview=new EventTarget();
-window.events=[]; window.sent=[]; window.stops=0;
+window.events=[]; window.sent=[]; window.visible=[]; window.stops=0;
 window.receive=data=>bridge.dispatchEvent(new MessageEvent('message',{data}));
 bridge.postMessage=m=>{
   events.push(m);
+  if(m.type==='lime-context'){
+    window.staged=m.cancel?null:m;
+    if(!m.cancel)setTimeout(()=>receive({type:'lime-context-ready',ticket:m.ticket,ok:!window.failStage}),10);
+  }
   if(m.type==='lime-studio-ready') setTimeout(()=>receive({type:'lime-library',library:{},local:true}),0);
 };
 const stopBtn=document.querySelector('button[aria-label="Stop generating"]');
 const sendBtn=document.querySelector('button[aria-label="Send message"]');
 stopBtn.onclick=()=>{window.stops++;stopBtn.hidden=true;};
-sendBtn.onclick=()=>{sent.push(document.querySelector('textarea').value);document.querySelector('textarea').value='';};
+sendBtn.onclick=()=>{const value=document.querySelector('textarea').value;
+  visible.push(value);
+  sent.push((window.staged?.context||'')+' '+value);
+  window.staged=null;document.querySelector('textarea').value='';};
 window.run=text=>{document.querySelector('.thinkBody').textContent=text;stopBtn.hidden=false;};
 </script>
 """
 
-modules=["ChatLab","ChatGuides","PromptEnhancer","SwarmMemory","GpuQueue","Citrus"]
+modules=["ChatLab","ChatGuides","PromptEnhancer","SwarmMemory","GpuQueue","Citrus","ChatContext"]
 source=toolbar.read_text().replace("/* LIME_MODULES */","\n".join((toolbar.parent/(m+".js")).read_text() for m in modules))
 guides={file.stem.removeprefix("lime-"):file.read_text() for file in (toolbar.parent/"Knowledge").glob("lime-*.md")}
 source=source.replace("/* LIME_GUIDES */ {}",json.dumps(guides))

@@ -1,0 +1,71 @@
+"""Exercise one-message context in the DSH composer without a model."""
+import shutil
+from playwright.sync_api import sync_playwright, expect
+from chat_fixture import fixture, source
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+    page = browser.new_page()
+    page.set_default_timeout(4000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/*", lambda r: r.fulfill(body=fixture, content_type="text/html"))
+    page.goto("http://127.0.0.1/")
+    page.add_script_tag(content=source)
+    el = page.locator
+    draft = el("[data-composer-card] textarea")
+    send = el('[aria-label="Send message"]')
+    draft.fill("Create a poster")
+    el("#swarm").click()
+    el("#comfy").click()
+    expect(el("#swarm")).to_have_attribute("aria-pressed","false")
+    el("#knowledge").click()
+    el("#guide-visual").check()
+    el("#guide-engineering").check()
+    el("#guide-game").check()
+    el('[aria-label="Remove Engineering and testing"]').click()
+    expect(el("#guide-engineering")).not_to_be_checked()
+    expect(draft).to_have_value("Create a poster")
+    assert not page.evaluate("sent.length")
+    send.click()
+    page.wait_for_function("sent.length===1")
+    assert page.evaluate("visible[0]==='Create a poster'")
+    first = page.evaluate("sent[0]")
+    assert "ComfyUI Local Studio" in first and "Graphic design" in first and "Game art" in first
+    assert "Engineering and testing" not in first and "Coordinator" not in first
+    expect(el("#contextBar")).to_be_hidden()
+
+    el("#comfy").click()
+    page.evaluate("document.querySelector('section').dataset.conversationSession='two'")
+    expect(el("#contextBar")).to_be_hidden()
+    draft.fill("Another chat")
+    send.click()
+    assert page.evaluate("sent[1].trim()==='Another chat'")
+
+    el("#knowledge").click()
+    el("#guide-game").check()
+    page.evaluate("receive({type:'lime-gpu-media',busy:true})")
+    draft.fill("Queued")
+    draft.press("Enter")
+    expect(el("#gpuJobs")).to_contain_text("Chat")
+    draft.fill("Changed")
+    page.evaluate("receive({type:'lime-gpu-media',busy:false})")
+    expect(el("#statusText")).to_contain_text("cancelled")
+    expect(draft).to_have_value("Changed")
+    page.evaluate("window.failStage=true")
+    draft.press("Enter")
+    expect(el("#statusText")).to_contain_text("Could not attach")
+    expect(draft).to_have_value("Changed")
+    assert page.evaluate("sent.length===2 && !window.staged")
+    page.evaluate("window.failStage=false")
+    draft.press("Enter")
+    page.wait_for_function("sent.length===3")
+    assert page.evaluate("visible[2]==='Changed' && sent[2].includes('Game art')")
+    expect(el("#contextBar")).to_be_hidden()
+    el("#comfy").click()
+    el("#askContext").click()
+    page.wait_for_function("sent.length===4")
+    assert page.evaluate("sent[3].includes('Start LIME ComfyUI') && !sent[3].includes('Game art')")
+    assert not errors, errors
+    browser.close()
+    print("One-shot context, queue cancellation, isolation and retry passed")

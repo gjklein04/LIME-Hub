@@ -76,6 +76,7 @@
     if(!event.isTrusted || !card()?.contains(event.target)) return;
     if(event.type==='keydown' ? event.key!=='Enter' || event.shiftKey || event.isComposing :
       !event.target.closest?.('button[aria-label="Send message"]')) return;
+    if(submitSelectedContext(event)) return;
     const active=swarmRunning() && swarm.phase!=='question';
     if(!active && !mediaBusy && !enhanceTicket && !gpuJobs.length){
       // DSH handles normal submissions, slash commands and Coordinator replies.

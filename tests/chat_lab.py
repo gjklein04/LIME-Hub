@@ -25,7 +25,7 @@ with sync_playwright() as p:
           sendBtn.addEventListener('click',()=>{
             const u=document.createElement('div');
             u.dataset.messageBubble='';
-            u.textContent=sent.at(-1);
+            u.textContent=visible.at(-1);
             document.querySelector('section').append(u);
             stopBtn.hidden=false;
           });
@@ -70,9 +70,11 @@ with sync_playwright() as p:
     draft.fill("")
     page.evaluate("receive({type:'lime-gpu-media',busy:true})")
     el("#swarm").click()
+    el("#askContext").click()
     expect(el("#gpuJobs")).to_contain_text("Swarm")
     assert page.evaluate("!sent.length")
     el("#gpuJobs button").click()
+    el("#swarm").click()
     draft.fill("Queued message")
     el('[aria-label="Send message"]').click()
     assert page.evaluate("!sent.length")
@@ -174,6 +176,7 @@ with sync_playwright() as p:
     expect(el("#fileAccess")).to_contain_text("Full access")
     el("#labClose").click()
     el("#swarm").click()
+    el("#askContext").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
     expect(el("#swarmAccess")).to_contain_text("Manual file review")
     turn("LIME TASK: Pilot | Check gauges | Cockpit | Dimensions","Pilot")
@@ -225,6 +228,7 @@ with sync_playwright() as p:
         '<button class="dsh-claude-perm-btn"><span class="dsh-claude-perm-label">Accept edits</span></button>');
     }""")
     el("#swarm").click()
+    el("#askContext").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
     expect(el("#swarmAccess")).to_contain_text("Workspace Write")
     turn("LIME TASK: Pilot | Verify runway | Airfield | Map","Pilot")
@@ -303,6 +307,7 @@ with sync_playwright() as p:
     # Only the Coordinator can release queued work after each report.
     boot()
     el("#swarm").click()
+    el("#askContext").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
     assert 'multi-part request' in page.evaluate('sent.at(-1)')
     turn("Map and landing controls.\nLIME TASK: Physics | Compute distance | Flight | Units\n"
@@ -354,7 +359,7 @@ with sync_playwright() as p:
     el("#backTools").click()
     el("#openGuides").click()
     expect(el("#guideDepth")).to_have_value("auto")
-    expect(el("#guidePick")).to_have_value("interface")
+    expect(el("#guide-interface")).to_be_focused()
     expect(el("#notePreview")).to_have_text("Flight controls use metric units")
     el("#noteMatches summary").click()
     el("#referenceFile").set_input_files({"name":"spec.md","mimeType":"text/markdown","buffer":b"Private unrelated information\nFlight navigation uses magnetic headings"})
@@ -363,13 +368,17 @@ with sync_playwright() as p:
     el("#referenceQuery").fill("headings")
     expect(el("#notePreview")).to_have_text("spec.md · line 2 Flight navigation uses magnetic headings")
     el("#noteMatches summary").click()
+    el("#guideOptions summary").click()
     el("#guideDepth").select_option("thorough")
     el("#guideStyle").select_option("precision")
-    expect(el("#guidePreview")).to_contain_text("teal accent")
+    expect(el("#preview-interface")).to_contain_text("teal accent")
     saved_guides=page.evaluate("events.filter(e=>e.type==='lime-library-save').at(-1).library")
-    el("#guideInsert").click()
-    assert "Interface design" in draft.input_value() and "Design a responsive" in draft.input_value()
-    assert "metric units" not in draft.input_value() and not page.evaluate("sent.length")
+    el("#guide-interface").check()
+    expect(draft).to_have_value("Design a responsive flight dashboard UI")
+    assert not page.evaluate("sent.length")
+    draft.press("Enter")
+    page.wait_for_function("sent.length===1")
+    assert page.evaluate("sent[0].includes('Interface design') && !sent[0].includes('metric units') && visible[0]==='Design a responsive flight dashboard UI'")
     boot()
     page.evaluate("library=>receive({type:'lime-library',library,local:true})",saved_guides)
     draft.fill("Design a responsive flight dashboard UI")
@@ -403,8 +412,8 @@ with sync_playwright() as p:
     assert "Low contrast” contrast 2.32:1" in findings and "may clip its label" in findings,findings
     assert "Gradient sample" not in findings and "Fine contrast" not in findings
     el("#labClose").click()
-    page.once("dialog",lambda d:d.accept())
     el("#swarm").click()
+    draft.press("Enter")
     expect(el("#activity")).to_have_text("Coordinator is working")
     assert page.evaluate("sent.at(-1).includes('Interface design') && !sent.at(-1).includes('metric units')")
     turn("LIME TASK: Layout | Dashboard UI | Header | Check width","Layout")
@@ -423,7 +432,8 @@ with sync_playwright() as p:
     draft.fill("Research sources on energy use")
     el("#more").click()
     el("#openGuides").click()
-    expect(el("#guidePick")).to_have_value("research")
+    expect(el("#guide-research")).to_be_focused()
+    el("#guideOptions summary").click()
     el("#guideDepth").select_option("off")
     el("#backTools").click()
     expect(el("#openGuides")).to_be_focused()
@@ -439,9 +449,10 @@ with sync_playwright() as p:
     el("#openGuides").click()
     el("#noteMatches summary").click()
     expect(el("#notePreview")).to_contain_text("spec.md · line 2")
-    el("#noteInsert").click()
-    assert "magnetic headings" in draft.input_value() and "Private unrelated" not in draft.input_value()
+    el("#noteCheck").check()
+    expect(draft).to_have_value("Check the headings")
     assert not page.evaluate("sent.length")
+    el("#close").click()
     el("#more").click()
     el("#openGuides").click()
     el("#noteMatches summary").click()
@@ -451,6 +462,7 @@ with sync_playwright() as p:
     el("#close").click()
     draft.fill("")
     el("#swarm").click()
+    el("#askContext").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
     turn("LIME TASK: Artist | Design a logo | Icon | Small sizes","Artist")
     assert "Graphic design" in page.evaluate("sent.at(-1)")

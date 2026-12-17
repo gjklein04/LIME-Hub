@@ -1097,7 +1097,7 @@ public sealed partial class MainForm
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
                     BuildLimeHarnessEmbedScript(AppleTheme.Current.IsDark));
                 SetupProjectAssets(_chatWebView.CoreWebView2);
-                var modules = new[] { "ChatLab.js", "ChatGuides.js", "PromptEnhancer.js", "SwarmMemory.js", "GpuQueue.js", "Citrus.js" };
+                var modules = new[] { "ChatLab.js", "ChatGuides.js", "PromptEnhancer.js", "SwarmMemory.js", "GpuQueue.js", "Citrus.js", "ChatContext.js" };
                 var guides = new[] { "visual", "interface", "game", "engineering", "research" }
                     .ToDictionary(id => id, id => ChatResource($"lime-{id}.md"));
                 var script = ChatResource("ChatTools.js").Replace("/* LIME_MODULES */", string.Join("\n", modules.Select(ChatResource)))
@@ -1171,6 +1171,12 @@ public sealed partial class MainForm
         }
     }
 
+    private async Task SendChatContextAsync(string ticket, string request)
+    {
+        var ok = await _dshHost.StageContextAsync(request);
+        if (!IsDisposed) SendMedia(new { type = "lime-context-ready", ticket, ok });
+    }
+
     private void ChatWebView_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         try
@@ -1187,6 +1193,12 @@ public sealed partial class MainForm
 
             string? msgType = typeProp.GetString();
             if (msgType == "lime-quick-commands") { BeginInvoke(OpenCommandPalette); return; }
+            if (msgType == "lime-context")
+            {
+                var ticket = doc.RootElement.GetProperty("ticket").GetString();
+                if (Guid.TryParse(ticket, out _)) _ = SendChatContextAsync(ticket, rawJson);
+                return;
+            }
             if (msgType == "lime-studio-ready")
             {
                 _ = LibraryAsync();

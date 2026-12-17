@@ -94,7 +94,7 @@ with sync_playwright() as p:
         stopBtn.hidden=false;
       };
       sendBtn.addEventListener('click',()=>{
-        if(sent.at(-1).startsWith('Start LIME Swarm') || sent.at(-1).startsWith('Swarm ·')) task(sent.at(-1));
+        if(sent.at(-1).startsWith('Start LIME Swarm') || sent.at(-1).startsWith('Swarm ·')) task(visible.at(-1));
       });
       window.reply=text=>{
         const answer=document.createElement('div');
@@ -109,6 +109,7 @@ with sync_playwright() as p:
       };
     }""")
     el("#swarm").click()
+    el("#askContext").click()
     page.wait_for_function("sent.length===1")
     assert "Start LIME Swarm" in page.evaluate("sent[0]")
     expect(el("#hive")).to_be_visible()
@@ -205,7 +206,6 @@ with sync_playwright() as p:
     el("#swarmMenu").click()
     # A different objective starts fresh. Only replies can introduce specialists.
     draft.fill("Build a 3D flight simulator in HTML")
-    page.once("dialog", lambda dialog: dialog.accept())
     el("#swarmKick").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
     expect(el("#swarmGraph .worker")).to_have_count(1)

@@ -1,10 +1,14 @@
 # Chat tools in LIME Harness
 
-Click **Swarm** or **ComfyUI** to send a guided prompt in embedded Chat. The assistant is asked to clarify your goal before using tools. If you already have a draft, LIME asks before including it. Use the adjacent arrow for presets or manual workflows. Standalone DSH is unchanged.
+In embedded Chat, click **Swarm** or **ComfyUI** once to select a tool for your next message. Click it again to deselect it, or switch tools with one click. The arrows open the Swarm graph and ComfyUI workflows. With an empty draft, **Ask in chat** sends a short request for guided help.
 
 ## Knowledge and design
 
-Open **Chat tools → Knowledge & design**. Settings belong to the displayed LIME project. New Swarms keep their original settings when you resume them.
+Open **Knowledge** and check one or more guides, with or without a tool. **Preview** shows a guide before you select it. The **Next message** row shows your selections. Click an item to remove it, or choose **Clear all**. Send your message as usual. For attachments, send the file separately in the same chat.
+
+LIME passes your selections to embedded DSH as separate user-level context. Expand the turn details to inspect **Injected context**. Your selections clear on send, project switch or chat switch. Sent material remains part of that chat's history and can reach the selected provider in later turns. Standalone DSH is unchanged.
+
+Under **Automatic guides & design style**, settings belong to the displayed LIME project. New Swarms keep their original settings when you resume them.
 
 - **Auto** matches up to two offline guides to the brief or current assignment using keywords. It adds short, task-specific guidance to Swarm and Enhance.
 - **Thorough** includes more guidance and asks the Reviewer to challenge the first result using another edge case or user path. A second approval is required before the Coordinator finishes. Linked HTML checks also use a 320 px viewport. Expect more model time.
@@ -12,13 +16,13 @@ Open **Chat tools → Knowledge & design**. Settings belong to the displayed LIM
 
 For visual tasks, choose **Follow the project**, **Editorial**, **Technical** or **Playful**. The palette previews a direction. Existing brand requirements and your request take priority. For example, try a technical flight dashboard and ask for a map that stays readable on a phone.
 
-The bundle includes five guides covering graphic design, interface design, game art and motion, engineering, and research. Embedded DSH can discover them as skills with its default skill settings. If you already configured a custom bundled skill directory, LIME leaves it in place. For explicit control, choose a reference in the panel and click **Add to draft**. You can edit it before sending. The guides provide working methods. They do not update model weights, download current facts or give a text-only model vision.
+The bundle includes five guides covering graphic design, interface design, game art and motion, engineering, and research. Embedded DSH can discover them as skills with its default skill settings. If you already configured a custom bundled skill directory, LIME leaves it in place. The guides provide working methods. They do not update model weights, download current facts or give a text-only model vision.
 
 ### Local references
 
 Expand **Project notes & reference files**. Import up to four UTF-8 Markdown or text files per project, up to 128 KB each. A copy is stored as plain text in the local project library. Use trusted documents and avoid secrets. Remove and reimport a file to update its copy.
 
-Type keywords or reopen the panel with a draft. LIME matches distinct words against notes and document excerpts and shows up to three results with source lines for imported files. Only **Add excerpts to draft** copies those passages to Chat. Read them before sending to your selected provider. Removing a file leaves the original, previous messages and drafts intact.
+Type keywords or reopen the panel with a draft. LIME matches distinct words against notes and document excerpts and shows up to three results with source lines for imported files. Read the preview and check **Include these excerpts** to attach just those passages. Changing the search results clears the check. Removing a file leaves the original, previous messages and drafts intact.
 
 ## Enhance a prompt
 

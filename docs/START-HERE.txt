@@ -1,4 +1,4 @@
-LIME Harness 4.7.4 | Windows x64
+LIME Harness 4.7.5 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -16,8 +16,11 @@ LIME Harness 4.7.4 | Windows x64
    Chat tools > Workspace. Projects keeps notes, pins and drafts on this PC.
    Disable draft saving in Chat tools to clear those copies.
    Open Chat. Models lets you change the active provider. Unsloth
-   options appear only when configured locally. Click Swarm to have the
-   Coordinator plan assignments. Expand Up next to see queued bees. One bee
+   options appear only when configured locally.
+   Click Swarm or ComfyUI to select a tool for the next message.
+   Use Knowledge to check guides or excerpts. Review the items above Chat,
+   then type and send. For guided help, leave Chat empty and click Ask in chat.
+   In Swarm, the Coordinator plans assignments. Expand Up next to see queued bees. One bee
    works at a time. The Reviewer checks the combined work.
    Bees share the loaded Strata model. To assign other installed models,
    click the arrow beside Swarm and select Choose models before work.
@@ -25,7 +28,7 @@ LIME Harness 4.7.4 | Windows x64
    Read Only limits Swarm to planning. Full access allows broader commands
    and continuous handoffs. Use it only with trusted work.
    In Changes, turn off Auto-approve after review for manual file review.
-   Open Chat tools > Knowledge & design for local guides and references.
+   Open Knowledge > Automatic guides & design style for project settings.
    Auto matches guides to Swarm and Enhance. Choose Thorough for an extra
    Swarm review. Set a visual direction or follow the existing project.
    Use Enhance beside ComfyUI to turn a short idea into a detailed draft.

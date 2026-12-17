@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -141,7 +142,7 @@ public sealed class DshHostService : IDisposable
             var psi = new ProcessStartInfo
             {
                 FileName = "cmd.exe",
-                Arguments = $"/c \"\"{rt.CliCmdPath}\" --profile \"{runtimeProfile}\" --no-open --host 127.0.0.1 --port {port}\"",
+                Arguments = $"/c \"\"{rt.CliCmdPath}\" --profile \"{runtimeProfile}\" --patch lime-context.yml --no-open --host 127.0.0.1 --port {port}\"",
                 WorkingDirectory = runtimeProfileDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -159,6 +160,14 @@ public sealed class DshHostService : IDisposable
             var guides = Path.Combine(AppContext.BaseDirectory, "Knowledge");
             if (Directory.Exists(guides) && !psi.Environment.ContainsKey("DSH_BUNDLED_SKILL_DIR"))
                 psi.Environment["DSH_BUNDLED_SKILL_DIR"] = guides;
+            // An overlay avoids writing the plugin into the user's own DSH settings.
+            using (var source = typeof(DshHostService).Assembly.GetManifestResourceStream("LimeContext.mjs")!)
+            using (var output = File.Create(Path.Combine(runtimeProfileDir, "lime-context.mjs")))
+                source.CopyTo(output);
+            File.WriteAllText(Path.Combine(runtimeProfileDir, "lime-context.yml"),
+                "- insert:\n    - id: lime-message-context\n      name: ./lime-context.mjs\n");
+            _contextPipe = $"lime-chat-{Guid.NewGuid():N}";
+            psi.Environment["LIME_CONTEXT_PIPE"] = _contextPipe;
             psi.Environment["LIME_CHAT_PREFERENCES"] = UserPrefsService.PrefsFilePath;
             psi.Environment["NO_COLOR"] = "1";
             psi.Environment["BROWSER"] = "none";
@@ -1113,8 +1122,32 @@ public sealed class DshHostService : IDisposable
     private static string RedactToken(string url) =>
         Regex.Replace(url, @"([?&]token=)[^&\s]+", "$1***", RegexOptions.IgnoreCase);
 
+    private string? _contextPipe;
+
+    public async Task<bool> StageContextAsync(string request)
+    {
+        var name = _contextPipe;
+        if (name is null || request.Length > 510000) return false;
+        using var timeout = new CancellationTokenSource(1800);
+        var token = timeout.Token;
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+                PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
+            await pipe.ConnectAsync(token).ConfigureAwait(false);
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(request + "\n"), token).ConfigureAwait(false);
+            using var reader = new StreamReader(pipe, Encoding.UTF8);
+            return await reader.ReadLineAsync(token).ConfigureAwait(false) == "ok" && name == _contextPipe;
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or UnauthorizedAccessException or TimeoutException)
+        {
+            return false;
+        }
+    }
+
     private void StopProcessUnlocked()
     {
+        _contextPipe = null;
         FlushRuntimePatchBackUnlocked(ActiveProfile, RuntimeProfile);
         CurrentUrl = null;
         CurrentPort = 0;
