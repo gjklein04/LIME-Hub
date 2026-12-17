@@ -691,14 +691,14 @@ public sealed partial class MainForm
         }
         else if (!string.IsNullOrWhiteSpace(loadedName) && isLoading)
         {
-            _chatModelBadge.Text = $"Strata · Loading {loadedName}…";
+            _chatModelBadge.Text = "Strata · Loading model…";
             _chatModelBadge.Tone = AppleBadgeTone.Blue;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = false;
             tooltipText = $"Loading local Strata model ({loadedName}) — Chat will use it automatically once ready.";
         }
         else if (!string.IsNullOrWhiteSpace(loadedName))
         {
-            _chatModelBadge.Text = $"Strata · {loadedName}{vramPart}";
+            _chatModelBadge.Text = "Chat · Auto (Strata)";
             _chatModelBadge.Tone = AppleBadgeTone.Green;
             if (_chatUnloadBtn is not null) _chatUnloadBtn.Visible = true;
             tooltipText = $"Auto-synced with running Strata model: {loadedName}{vramPart}. Click to switch models or use Unsloth.";

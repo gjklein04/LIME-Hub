@@ -51,16 +51,22 @@ internal static class Program
                 Invoke("SetChatSplashStatus","Open DeepSeek Harness in its own window. Keep LIME running to manage your model and plugins.",true);
                 Invoke("UpdateBottomBar");
                 Directory.CreateDirectory("hub-checks");
-                foreach (var width in new[] {900, 1120})
+                foreach (var width in new[] {900, 1000})
                 {
-                    main.ClientSize = new Size(width, width == 900 ? 680 : 800);
+                    main.Size = new Size(width, width == 900 ? 680 : 740);
                     Invoke("LayoutChrome");
                     Invoke("LayoutChatContainer");
                     var card = Get<Control>("_hubCard");
                     var button = Get<Control>("_chatSplashStartBtn");
                     if (!card.Visible || !card.ClientRectangle.Contains(button.Bounds)) throw new Exception("Hub action unavailable.");
-                    using var image = new Bitmap(main.Width,main.Height);
-                    main.DrawToBitmap(image,main.ClientRectangle);
+                    if (!main.ClientRectangle.Contains(main.RectangleToClient(card.RectangleToScreen(card.ClientRectangle))))
+                        throw new Exception("Hub card extends outside the window.");
+                    // Draw the custom chrome directly. WM_PRINT on the form paints a second
+                    // Windows caption over the controls on runners without desktop composition.
+                    using var image = new Bitmap(main.ClientSize.Width,main.ClientSize.Height);
+                    foreach (Control child in main.Controls.Cast<Control>().Reverse())
+                        if (child.Visible && child.Width > 0 && child.Height > 0)
+                            child.DrawToBitmap(image, child.Bounds);
                     image.Save($"hub-checks/hub-{width}.png",System.Drawing.Imaging.ImageFormat.Png);
                 }
                 Console.WriteLine("Hub layout, WebView2 launch, close and reuse passed.");

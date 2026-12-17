@@ -214,7 +214,7 @@ public static class VectorIcons
                 break;
 
             case VectorIconKind.Gauge:
-                g.DrawArc(pen, Px(3), Py(5), Px(21) - Px(3), Py(23) - Px(5), 180, 180);
+                g.DrawArc(pen, Px(3), Py(5), Px(21) - Px(3), Py(23) - Py(5), 180, 180);
                 g.DrawLine(pen, Pt(12, 16), Pt(16.8f, 10.5f));
                 g.FillEllipse(brush, Px(10.5f), Py(14.5f), s * 0.13f, s * 0.13f);
                 break;
