@@ -14,15 +14,24 @@ public sealed partial class MainForm
     private string? _requestedTool;
     private string? _galleryImage;
 
+    private ContextMenuStrip? _extensionsMenu;
+
     private void OpenExtensions()
+    {
+        // Closed fires within ToolStrip's click dispatch. Keep the menu alive
+        // for the lifetime of the form, including the rest of that dispatch.
+        _extensionsMenu ??= BuildExtensionsMenu();
+        _extensionsMenu.Show(Cursor.Position);
+    }
+
+    private ContextMenuStrip BuildExtensionsMenu()
     {
         var menu = new ContextMenuStrip { Renderer = new AppleMenuRenderer(), ShowImageMargin = false };
         foreach (var (label, tab) in new[] { ("Plugins",1), ("Skills",2), ("MCP servers",3) })
             menu.Items.Add(label, null, (_, _) => _mainTabs.SelectedIndex = tab);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Search installed extensions…", null, (_, _) => OpenCommandPalette());
-        menu.Closed += (_, _) => menu.Dispose();
-        menu.Show(Cursor.Position);
+        return menu;
     }
 
     private AppleButton StudioButton(Control host, string text, int x, int y, int width, Action? run = null, bool primary = false)

@@ -90,7 +90,7 @@ public sealed partial class MainForm
             _workingState = model.CurrentState.Clone();
             await CommitStrataWorkingStateAsync("Discarded");
         });
-        menu.Closed += (_,_) => menu.Dispose();
+        menu.Closed += (_,_) => { if (!IsDisposed && IsHandleCreated) BeginInvoke(menu.Dispose); };
         menu.Show(anchor,0,anchor.Height);
     }
 }

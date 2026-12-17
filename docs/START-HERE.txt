@@ -1,4 +1,4 @@
-LIME Harness 4.7.1 | Windows x64
+LIME Harness 4.7.2 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -28,10 +28,11 @@ LIME Harness 4.7.1 | Windows x64
    Use Enhance beside ComfyUI to turn a short idea into a detailed draft.
    Link your trusted DSH folder under Chat tools > Project testing & changes
    before starting Swarm. Preview HTML, test it and review completed edits.
-   Use the Swarm menu to resume a saved run. Link the same folder again
+   Each chat in a project has a separate Swarm save. Reopen the original
+   chat and choose Swarm > Resume Swarm > Resume. Relink the folder
    after restarting. File comparisons and undo copies last only in memory.
    Click the top-left panel icon to open the Chat sidebar. Move outside
-   for two seconds to close it.
+   briefly to close it. Compact icons also work without expanding.
 
 3. Open Create for media tools. In Chat, open the ComfyUI menu, choose a
    workflow and click Check & install. Complete ComfyUI Desktop's first

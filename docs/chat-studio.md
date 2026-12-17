@@ -101,7 +101,7 @@ Use **Full editor** for other models, node graphs and templates. **Back to chat*
 
 ## Sidebar
 
-Click the green panel icon at the top left to expand navigation. Hovering keeps the compact rail in place. Move away for two seconds to close it. Coming back before the timer expires keeps it open. The timer pauses during a drag or while using a menu or folder picker.
+Click the green panel icon at the top left to expand navigation. Hovering keeps the compact rail in place. Move away for 300 milliseconds to close it. Coming back before the timer expires keeps it open. The timer pauses during a drag or while using a menu or folder picker.
 
 ## Swarm
 
@@ -117,9 +117,13 @@ Outside Full access, the panel pauses before the next assignment after each grou
 
 ### Resume work
 
-Open the arrow beside **Swarm**, expand **Resume Swarm** and click **Resume**. After restarting, reopen the original DSH workspace and link the same folder again if you used project testing. The Coordinator checks the workspace against the saved goal, assignments, reports and recent checks before assigning further work. You may need to approve model switches again. After a successful run choose **View history**.
+Reopen the same project and DSH chat. Open the arrow beside **Swarm**, expand **Resume Swarm** and click **Resume**. After restarting, reopen the original DSH workspace and link the same folder again if you used project testing. The Coordinator checks the workspace against the saved goal, assignments, reports and recent checks before assigning further work. You may need to approve model switches again. After a successful run choose **View history**.
 
-LIME saves the latest run for each LIME project in plain text in `studio.json` alongside drafts and notes. Reports are limited to 24,000 characters each. The library size limit still applies. Use **Delete save** to clear one run or turn off **Save Swarm progress on this PC** in Chat tools to clear all runs. DSH messages, local files, pending approvals and live processes are separate.
+Switching chats stops automatic handoffs and keeps the previous chat’s save. Two chats in the same folder can have different bees, goals and progress. If a browser test is still running, the panel shows its activity. If a draft prevents the next handoff, save or clear it and click **Continue**.
+
+Older saves with a chat ID appear in the original chat. For an older save without an ID, open its intended chat and choose **Chat tools → Projects → Attach earlier Swarm to this chat**. Confirm the goal before attaching it.
+
+LIME saves the latest run for each chat within each LIME project in plain text in `studio.json` alongside drafts and notes. Reports are limited to 24,000 characters each. The library size limit still applies. Use **Delete save** to clear one run or turn off **Save Swarm progress on this PC** in Chat tools to clear all runs. DSH messages, local files, pending approvals and live processes are separate.
 
 ### Choose a model for a bee
 

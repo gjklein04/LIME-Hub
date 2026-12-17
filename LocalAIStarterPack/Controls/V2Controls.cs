@@ -295,6 +295,7 @@ public sealed record CommandPaletteEntry(string Title, string Subtitle, string C
 /// </summary>
 public sealed class CommandPaletteDialog : Form
 {
+    public CommandPaletteEntry? Selection { get; private set; }
     private readonly List<CommandPaletteEntry> _all;
     private List<CommandPaletteEntry> _filtered;
     private readonly TextBox _input;
@@ -353,7 +354,8 @@ public sealed class CommandPaletteDialog : Form
         Controls.Add(_list);
 
         FilterList();
-        Shown += (_, _) => _input.Focus();
+        Shown += (_, _) => { Activate(); _input.Focus(); };
+        Deactivate += (_, _) => { if (Visible && DialogResult == DialogResult.None) DialogResult = DialogResult.Cancel; };
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -414,10 +416,8 @@ public sealed class CommandPaletteDialog : Form
     private void ExecuteSelected()
     {
         if (_list.SelectedIndex < 0 || _list.SelectedIndex >= _filtered.Count) return;
-        var chosen = _filtered[_list.SelectedIndex];
+        Selection = _filtered[_list.SelectedIndex];
         DialogResult = DialogResult.OK;
-        Close();
-        chosen.Execute();
     }
 
     private void List_DrawItem(object? sender, DrawItemEventArgs e)

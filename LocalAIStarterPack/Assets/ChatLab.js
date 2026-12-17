@@ -101,20 +101,21 @@
   };
   function renderChanges(){
     showPermissions();
-    const n=lab.changes.length;
+    const changes=linked()?lab.changes:[];
+    const n=changes.length;
     get('changesTab').textContent='Changes · '+n;
     get('reviewFiles').textContent='Changes · '+n;
     get('reviewFiles').hidden=!n;
     get('labSummary').textContent=linked()?(lab.lastQA?.title||'Tracking changes in '+lab.folder.split(/[\\/]/).pop()):'Link a folder for automatic tests and file review.';
     get('fileHelp').textContent=(n?'Edits are already on disk. Auto-approved files can still be undone. Wait for Swarm to stop before approving or undoing files.':'No pending file changes.')+
       ' Includes source files and common images changed during a bee’s turn, including manual edits. '+(lab.excluded?lab.excluded+' oversized files skipped.':'');
-    get('fileList').replaceChildren(...lab.changes.map(item=>{
+    get('fileList').replaceChildren(...changes.map(item=>{
       const btn=document.createElement('button');
       btn.textContent=(item.approved?'✓ Auto-approved · ':'')+item.kind+' · '+item.file+' · '+item.bee;
       btn.onclick=()=>compareFile(item).catch(labError);
       return btn;
     }));
-    const current=lab.changes.find(c=>c.id===lab.selection);
+    const current=changes.find(c=>c.id===lab.selection);
     if(!current) get('comparison').hidden=true;
     get('keepFile').textContent=current?.approved?'Dismiss comparison':'Approve';
   }
@@ -312,12 +313,12 @@
     lab.openOwner=project();
     lab.openSession=sessionKey();
     sheet.hidden=false;
-    get('labBody').hidden=!lab.host;
-    get('labIntro').hidden=!!lab.host;
-    get('labFolder').textContent=lab.folder||'Choose the same project folder you opened in DSH.';
+    get('labBody').hidden=!linked();
+    get('labIntro').hidden=!!linked();
+    get('labFolder').textContent=linked()?lab.folder:'Choose the same project folder you opened in DSH.';
     get('labNotice').textContent=lab.host && !linked()?'Link the current workspace before using this project with Swarm.':'';
     showPermissions();
-    if(lab.host) selectLab(tab);
+    if(linked()) selectLab(tab);
   }
   get('linkProject').onclick=async()=>{
     if(lab.testing || swarmRunning()) return labError(new Error('Finish testing or stop Swarm before relinking.'));

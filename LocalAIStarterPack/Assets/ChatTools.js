@@ -22,14 +22,25 @@
     window.setTimeout(evaluatePointer, 60);
   });
   window.addEventListener('keydown', event => {
-    if(event.ctrlKey && !event.altKey && !event.shiftKey && event.code==='KeyK'){
+    if(event.ctrlKey && !event.altKey && !event.shiftKey && (event.code==='KeyK' || event.key?.toLowerCase()==='k')){
       event.preventDefault();
       event.stopImmediatePropagation();
       if(!event.repeat) bridge.postMessage({type:'lime-quick-commands'});
     }
   },true);
   // Use the native DSH toggle. Pointer movement may dismiss the panel, never open it.
-  const CLOSE_GRACE_MS = 2000;
+  const CLOSE_GRACE_MS = 300;
+  // The optional DSH skin also listens at document capture and opens its own
+  // hover drawer. Intercept only its hover triggers over the compact rail.
+  function keepRailCompact(event){
+    if(event.buttons || !document.body?.hasAttribute('data-dsh-claude-style')) return;
+    const frame=observedFrame;
+    if(!frame || !isCollapsed(frame) || isDrawer(frame)) return;
+    const rect=getSidebarCol(frame)?.getBoundingClientRect();
+    if(rect && event.clientX>=rect.left && event.clientX<rect.right && event.clientY>=rect.top && event.clientY<rect.bottom)
+      event.stopPropagation();
+  }
+  for(const event of ['pointerover','pointermove']) window.addEventListener(event,keepRailCompact,{capture:true,passive:true});
   let closeTimer, observedFrame, frameObserver, lastPointer, dragging = false;
   const getFrame = () => document.querySelector('#root [class$="_frame"]:has(> [class$="_sidebarCol"])')
     || document.querySelector('#root [class$="_frame"]');
@@ -99,6 +110,7 @@
   document.addEventListener('click',e=>{
     const frame = observedFrame;
     if(!frame || !isCollapsed(frame) || isDrawer(frame) || !e.target.closest?.('[data-sidebar-toggle]')) return;
+    lastPointer={x:e.clientX,y:e.clientY};
     // Keep the collapsed grid track while the expanded sidebar floats over the chat.
     const columns = frame.style.gridTemplateColumns || getComputedStyle(frame).gridTemplateColumns;
     if(columns && columns!=='none') frame.style.setProperty('--lime-peek-columns',columns);
@@ -611,7 +623,18 @@
       accessLabels.set((prefix+name).toLowerCase(),mode);
   }
   function dshAccess(){
-    const buttons=card()?.querySelectorAll('button[aria-label]')||[];
+    // The bundled skin places its permission control in the footer, outside
+    // the native card. Only read a visible control inside the active composer.
+    const inputCard=card();
+    const seat=inputCard?.closest('[data-composer-seat],[class*="_composerStack"]') || inputCard;
+    const skin=seat?.querySelector('.dsh-claude-perm-btn');
+    if(skin?.getClientRects().length){
+      const label=skin.querySelector('.dsh-claude-perm-label')?.textContent.trim().toLowerCase();
+      const mode=new Map([['read only','read'],['accept edits','write'],['auto mode','auto'],['auto review','auto'],
+        ['自动审查','auto'],['full access','full']]).get(label);
+      if(mode) return {mode,ready:!skin.disabled};
+    }
+    const buttons=inputCard?.querySelectorAll('button[aria-label]')||[];
     for(const button of buttons){
       if(!button.getClientRects().length) continue;
       const label=button.getAttribute('aria-label').replace(/\s+/g,' ').trim().toLowerCase();
@@ -762,7 +785,7 @@
   const choices=new Map();
   const roles=()=>[coordinator,...(swarm?.team||[])];
   const actor=run=>['work','review'].includes(run.step)?run.jobs.at(-1).name:coordinator;
-  const sameChat=run=>!run.session || sessionKey()===run.session;
+  const sameChat=run=>run.owner===project() && (!run.session || sessionKey()===run.session);
   const draftText=()=>readComposer(findComposerInput()||{}).trim();
   function displayModel(id){
     const entry=modelList.find(m=>m.id===id);
@@ -793,6 +816,8 @@
     const name=actor(run);
     run.log.push({name,job:name===coordinator?null:run.jobs.at(-1),time:new Date().toLocaleTimeString([],{hour12:false}),model:run.current});
     run.phase='reply';
+    run.observedUser=null;
+    run.turnStatus='';
     run.since=Date.now();
     run.stable='';
     run.idleSince=0;
@@ -840,15 +865,75 @@
     if(!hiveOpen || hive.hidden) notify(run.message);
     activity();
   }
+  function userKey(user){
+    const row=user?.closest('[data-chat-node-key],[data-chat-turn]');
+    return row?.dataset.chatNodeKey || row?.dataset.chatTurn || '';
+  }
+  // DSH can unmount the user bubble during long tool traces. Retain it only
+  // for a turn we observed being submitted and can still identify on screen.
+  function turnUser(run,body){
+    const visible=lastUser(body);
+    if(visible || !body || !run.observedUser) return visible;
+    const rows=body.querySelectorAll('[data-chat-turn]');
+    return rows[rows.length-1]?.dataset.chatTurn===run.observedTurn ? run.observedUser : null;
+  }
+  function sameReply(run,user){
+    if(!run.lastReplyTo) return true;
+    return run.lastTurnKey ? userKey(user)===run.lastTurnKey : user?.textContent===run.lastReplyTo;
+  }
+  // A streaming tool card can outlive DSH's stop button, for example while a
+  // browser preview opens. Only consider activity following the current user.
+  function turnActivity(body,user){
+    if(!user || !body) return '';
+    const turn=user.closest('[data-chat-turn]')?.dataset.chatTurn;
+    const nodes=body.querySelectorAll('[data-tool][data-state="running"],[data-tool][data-state="preparing"],[data-variant="think"][data-state="running"],[data-streaming="true"]');
+    for(let i=nodes.length-1;i>=0;i--){
+      const node=nodes[i];
+      if(user.isConnected && !(user.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      if(turn && node.closest('[data-chat-turn]')?.dataset.chatTurn!==turn) continue;
+      const tool=node.closest('[data-tool]');
+      if(tool){
+        const label=tool.dataset.tool.slice(0,60);
+        return /playwright|playtest|browser|puppeteer|headless|test[_ -]?(app|project)/i.test(label+' '+tool.textContent.slice(0,260))?
+          'Playtesting · '+label:'Running · '+label;
+      }
+      return node.closest('[data-variant="think"]')?'Thinking':'Writing the report';
+    }
+    return '';
+  }
   function canSendBee(run){
     return run===swarm && run.phase!=='ended' && sameChat(run) && !document.hidden &&
       !stopButton() && !cancelling && findComposerInput() && !hasFiles() &&
-      (!run.lastReplyTo || lastUser(conversation())?.textContent===run.lastReplyTo);
+      sameReply(run,turnUser(run,conversation()));
+  }
+  async function awaitComposer(run){
+    const start=Date.now();
+    while(run===swarm && run.phase!=='ended'){
+      const body=conversation(),user=turnUser(run,body),input=findComposerInput();
+      if(project()!==run.owner || (sessionKey() && !sameChat(run))) return false;
+      if(user && !sameReply(run,user)){
+        stopSwarm('A different message was sent. Resume from this chat when ready.');
+        return false;
+      }
+      const busy=run.lastReplyTo && turnActivity(body,user);
+      if(input && !busy && !submittingPrompt && canSendBee(run) && draftText()===run.draft) return true;
+      const draftConflict=input && (draftText()!==run.draft || hasFiles());
+      if(draftConflict || Date.now()-start>30000){
+        run.phase='paused';
+        run.waiting=draftConflict?'Keep or clear your draft and attachments, then click Continue.':'Check Chat, then click Continue when the composer is available.';
+        saveRun(run);setHive(true);return false;
+      }
+      const waiting=busy || (document.hidden?'Return to Chat to continue':'Waiting for the Chat editor');
+      if(run.phase!=='waiting' || run.waiting!==waiting){
+        run.phase='waiting';run.waiting=waiting;activity();
+      }
+      await new Promise(resolve=>setTimeout(resolve,250));
+    }
+    return false;
   }
   async function dispatchBee(run){
-    if(!canSendBee(run) || draftText()!==run.draft || submittingPrompt){
-      return stopSwarm('Swarm stopped. Check your current chat and draft.');
-    }
+    run.phase='preparing';
+    if(!await awaitComposer(run) || run!==swarm || run.phase==='ended') return;
     try{
       saveRun(run);
       if(run.mode!=='plan' && dshAccess().mode==='read') throw new Error('DSH is Read Only. Resume editing after changing access in Chat.');
@@ -873,13 +958,13 @@
         }
       }
       await routeBee(run);
-      if(run.folder && run.mode!=='plan' && run.step==='work' && run.phase!=='ended'){
+      if(!await awaitComposer(run)) return;
+      if(run.folder && run.mode!=='plan' && run.step==='work' && !run.tracking){
         run.tracking=true;
         await labRequest('before',{run:run.id,bee:actor(run)});
+        if(!await awaitComposer(run)) return;
       }
       if(run!==swarm || run.phase==='ended') return;
-      if(!canSendBee(run) || draftText()!==run.draft || submittingPrompt)
-        return stopSwarm('Chat changed. Your draft is untouched.');
       run.phase='sending';
       run.prompt=instruction(run)+(run.initialIssue?' User task: '+run.initialIssue:'');
       run.initialIssue='';
@@ -892,14 +977,16 @@
     }catch(err){if(run===swarm) stopSwarm(err.message);}
   }
   function beginSwarm(direct=false,issue=''){
+    syncSwarmView();
     if(swarmRunning()) return setHive(true);
     showPermissions();
-    const draft=draftText(),owner=project(),selected=get('swarmMode').value;
+    const draft=draftText(),owner=project(),session=sessionKey(),selected=get('swarmMode').value;
     if(hasFiles()) return notify('Send attachments in Chat before starting Swarm.');
     if(draft && !direct && !confirm('Include your current draft as the Swarm task?')) return;
-    if(owner.swarmSave && !owner.swarmSave.completed && owner.swarmSave.goal &&
-       !confirm('Start over and replace this project’s saved Swarm? Open the Swarm menu to resume it.')) return;
-    scheduleGpu('Swarm',()=>startSwarm(draft,issue),()=>draftText()===draft && !hasFiles() && owner===project() && get('swarmMode').value===selected);
+    const saved=currentSave();
+    if(saved && !saved.completed && saved.goal &&
+       !confirm('Start over and replace this chat’s saved Swarm? Open the Swarm menu to resume it.')) return;
+    scheduleGpu('Swarm',()=>startSwarm(draft,issue),()=>draftText()===draft && !hasFiles() && owner===project() && session===sessionKey() && get('swarmMode').value===selected);
   }
   function startSwarm(draft,issue){
     setHive(true);
@@ -925,7 +1012,7 @@
     const rows=body.querySelectorAll('[data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"]):not([data-turn-process-member="true"])');
     for(let i=rows.length-1;i>=0;i--){
       const row=rows[i];
-      if(!(user.compareDocumentPosition(row)&Node.DOCUMENT_POSITION_FOLLOWING)) break;
+      if(user.isConnected && !(user.compareDocumentPosition(row)&Node.DOCUMENT_POSITION_FOLLOWING)) break;
       if(turn && row.dataset.chatTurn!==turn) continue;
       if(row.closest('[hidden],[data-turn-process-hidden="true"]')) continue;
       const copy=row.cloneNode(true);
@@ -955,8 +1042,10 @@
     stopSwarm(message);
   }
   function advanceSwarm(){
+    syncSwarmView();
     const run=swarm;
     if(!run || run.phase==='ended') return;
+    if(!conversation() || (run.session && !sessionKey())) return;
     if(!sameChat(run)) return stopSwarm('Chat changed. Swarm stopped.');
     if(run.mode!=='plan' && dshAccess().mode==='read')
       return stopSwarm('DSH changed to Read Only. Editing stopped.',true);
@@ -966,8 +1055,10 @@
     if(!['reply','question'].includes(run.phase)) return;
     const body=conversation();
     if(!body) return;
-    const user=lastUser(body);
-    const busy=!!stopButton();
+    const user=turnUser(run,body);
+    const status=turnActivity(body,user);
+    const busy=!!stopButton() || !!status;
+    if(status!==run.turnStatus){run.turnStatus=status;activity();}
     if(run.phase==='question'){
       if(!user || user===run.question || user.textContent===run.questionText) return;
       run.goal=(run.goal+' '+user.textContent.trim()).trim();
@@ -975,15 +1066,20 @@
       run.prior=run.question;
       stamp(run);
     }
+    const matches=user && user!==run.prior && (!run.prompt || user.textContent.trim().startsWith(run.prompt.slice(0,25)));
+    if(matches && user.isConnected){
+      const turn=user.closest('[data-chat-turn]')?.dataset.chatTurn;
+      if(turn){run.observedTurn=turn;run.observedUser=user;}
+    }
     if(busy){
-      if(!run.sawBusy) activity();
+      if(!run.sawBusy || Date.now()-(run.statusAt||0)>1500){run.statusAt=Date.now();activity();}
       run.sawBusy=true;
       run.since=Date.now();
       run.idleSince=0;
       run.stable='';
       return;
     }
-    if(!user || user===run.prior || (run.prompt && !user.textContent.trim().startsWith(run.prompt.slice(0,25)))){
+    if(!matches){
       if(Date.now()-run.since>(run.sawBusy?3000:18000)) stopSwarm('Unable to match this turn. Swarm stopped.');
       return;
     }
@@ -995,6 +1091,7 @@
     if(run.stable!==text){run.stable=text;run.idleSince=Date.now();return;}
     if(Date.now()-run.idleSince<750 || submittingPrompt) return;
     run.lastReplyTo=user.textContent;
+    run.lastTurnKey=userKey(user);
     const next=nextStep(run,text);
     if(run.tracking){
       run.tracking=false;
@@ -1175,11 +1272,14 @@
     renderSaved();
     renderChanges();
     const run=swarm, phase=run?.phase;
-    const live=phase==='reply' && !!stopButton();
+    const live=phase==='reply' && (!!stopButton() || !!run.turnStatus);
     const running=run && phase!=='ended';
     const name=run?actor(run):coordinator;
     let text='Coordinator ready', hint='Describe your project. The Coordinator creates bees as needed.';
-    if(phase==='testing' || phase==='comparing'){
+    if(phase==='waiting' || phase==='paused'){
+      text=phase==='paused'?'Handoff paused':'Preparing '+name;
+      hint=run.waiting;
+    }else if(phase==='testing' || phase==='comparing'){
       text=phase==='testing'?'Launching project checks':'Comparing changed files';
       hint='Local project · '+run.folder;
     }else if(phase==='routing' || phase==='restore'){
@@ -1198,6 +1298,7 @@
       text=run.completed?'Review passed':'Swarm ended';
       hint=run.message;
     }
+    if(live && run.turnStatus) hint=run.turnStatus+' · '+displayModel(run.current);
     get('activity').style.setProperty('--bee',beeColor(roles().indexOf(name)));
     get('activity').textContent=text;
     get('activity').dataset.phase=live?'live':run?.completed?'finished':'idle';
@@ -1207,8 +1308,8 @@
     get('transition').hidden=['choose','routing','sending'].includes(phase);
     renderBeeModels();
     get('cancelSwarm').hidden=!running;
-    get('resumeSwarm').hidden=phase!=='choose';
-    get('resumeSwarm').textContent=run?.checkpoint?'Continue':'Start work';
+    get('resumeSwarm').hidden=!['choose','paused'].includes(phase);
+    get('resumeSwarm').textContent=phase==='paused' || run?.checkpoint?'Continue':'Start work';
     get('swarmKick').hidden=!!running;
     showPermissions();
     get('beeList').querySelectorAll('select').forEach((el,i)=>{
@@ -1219,7 +1320,7 @@
     if(lastTurn) get('details').textContent='Turn details · '+(lastTurn.dataset.turnProcessToolCalls||'0')+' tool calls';
   }
   get('resumeSwarm').onclick=()=>{
-    if(swarm?.phase!=='choose') return;
+    if(!['choose','paused'].includes(swarm?.phase)) return;
     get('beeModels').open=false;
     hive.scrollTop=0;
     dispatchBee(swarm);
@@ -1393,9 +1494,15 @@
   const COMFY_KICKOFF_PROMPT = 'Start LIME ComfyUI. Ask what I want to create or edit (image, video or 3D), then help me choose a local workflow. Wait for my reply before using tools or running anything.';
   const COMFY_DIRECT_PREFIX = 'LIME ComfyUI Local Studio: Use the local ComfyUI bridge tools (comfyui_text_to_3d, comfyui_generate_3d, comfyui_generate_image, comfyui_run_current, comfyui_list_models, or comfyui_status) for the request below. Do not substitute cloud services. Report the actual result and output paths. Request:';
   function findComposerInput(){
-    const scope = host.parentElement?.querySelector('[data-composer-card],[class*="_composerStack"]') || host.parentElement;
-    return [...(scope?.querySelectorAll('[contenteditable="true"],textarea') || [])]
-      .find(el => el.getClientRects().length && !el.disabled && !el.readOnly) || null;
+    const center=host.parentElement;
+    const cards=center?.querySelectorAll('[data-composer-card]');
+    const scopes=cards?.length?cards:center?.querySelectorAll('[class*="_composerStack"]');
+    for(const scope of scopes||[]){
+      const input=[...scope.querySelectorAll('[contenteditable="true"],textarea')]
+        .find(el=>el.getClientRects().length && !el.disabled && !el.readOnly && !el.closest('[hidden],[aria-hidden="true"]'));
+      if(input) return input;
+    }
+    return null;
   }
   function readComposer(input){
     return (input.value ?? input.innerText ?? '').replace(/\u200B/g, '');
@@ -1547,7 +1654,8 @@
   let loaded = false, localRoute = false, pendingSave, announced = false;
   const project = () => book.projects[book.current];
   const conversation = () => findComposerInput()?.closest('[data-conversation-content],[data-conversation-session]') ||
-    host.parentElement?.querySelector('[data-conversation-session]');
+    [...(host.parentElement?.querySelectorAll('[data-conversation-content],[data-conversation-session]')||[])]
+      .find(node=>node.getClientRects().length && !node.closest('[hidden]'));
   const sessionKey = () => conversation()?.dataset.conversationSession || '';
   const card = () => findComposerInput()?.closest('[data-composer-card],[class*="_composerStack"]') ||
     host.parentElement?.querySelector('[data-composer-card],[class*="_composerStack"]');
@@ -1602,7 +1710,7 @@
     get('memory').value = project().memory;
     get('searchPins').value = '';
     get('projectsBtn').title = 'Projects · '+project().name;
-    renderSaved();renderChanges();
+    syncSwarmView();renderSaved();renderChanges();
     renderPins();
   }
   function renderPins(){
@@ -1680,7 +1788,7 @@
     renderProject(); persist(true);
   };
   get('removeProject').onclick = () => {
-    if(book.projects.length < 2 || !confirm('Delete this project, its drafts and pins? DSH conversations will stay intact.')) return;
+    if(book.projects.length < 2 || !confirm('Delete this project, its Swarm saves, drafts and pins? DSH conversations will stay intact.')) return;
     book.projects.splice(book.current,1); book.current=0;
     renderProject(); persist(true);
   };
@@ -1801,7 +1909,7 @@
   document.addEventListener('paste',manualAction,true);
   document.addEventListener('drop',manualAction,true);
   function hasFiles(){
-    return !!card()?.querySelector('[data-attachment],[class*="_attachment"],[class*="_imageChip"],[class*="_fileChip"],button[aria-label*="Remove attachment" i]') ||
+    return !!card()?.querySelector('[data-attachment],[class*="_attachment"]:not(:empty),[class*="_imageChip"],[class*="_fileChip"],button[aria-label*="Remove attachment" i]') ||
       [...(card()?.querySelectorAll('input[type="file"]')||[])].some(i=>i.files?.length);
   }
   async function interrupt(reason,manual=false,tools=false){
@@ -1839,6 +1947,7 @@
   window.addEventListener('pagehide',()=>stopSwarm('Chat closed.'));
   function watchChat(){
     if(!host.isConnected) return;
+    mountCitrus();
     connectDshPreview();
     if(hiveOpen || !sheet.hidden) showPermissions();
     if(lab.host && !lab.session && lab.owner===project()) lab.session=sessionKey();
@@ -1874,6 +1983,7 @@
       bridge.postMessage({type:'lime-studio-ready'});
     }
     syncFrameObserver();
+    mountCitrus();
   }
   function start(){
     document.documentElement.addEventListener('pointerleave',leaveWindow);

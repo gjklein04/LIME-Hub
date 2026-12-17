@@ -4,19 +4,19 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.7.1
+## Using LIME Harness 4.7.2
 
 Swarm follows the **DSH access selector** below your Chat draft. Workspace Write is the stock setting. Read Only limits Swarm to planning. Full access allows broader actions and continuous handoffs. Use it only with trusted work. LIME automatically approves tracked files after successful review. Turn off **Auto-approve after review** under **Changes** for manual file review. [Permissions and approval](docs/chat-studio.md#permissions-and-approval)
 
 Open **Chat tools → Project testing & changes** and link the same folder you opened in DSH. Preview HTML on desktop or phone, see errors as you edit, and send an issue to Swarm. The Reviewer repeats the checks and routes failures for correction. **Changes** compares files by bee and lets you keep or undo completed edits individually.
 
-**Enhance** beside ComfyUI asks clarifying questions and builds a detailed draft. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Open the **Swarm** menu to resume the last saved run for your project. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
+**Enhance** beside ComfyUI asks clarifying questions and builds a detailed draft. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Each chat in a project has its own Swarm save. Reopen that chat and use **Swarm ▾ → Resume Swarm → Resume** to continue. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
 
 Click **Swarm** and describe the task. The Coordinator starts alone. It inspects the project and gives the first specialist a concrete assignment. After each report it decides whether to reuse a bee, create another specialist or send the combined work for review. Expand the assignment to see the context and how the bee will check its work. **Handoff history** keeps the briefs and reports for this run.
 
 One bee at a time uses your loaded Strata model. To pick a model for each new bee, open the arrow beside **Swarm**, check **Choose models before work**, then start a task. Returning bees keep their model selection. See [Swarm controls and limitations](docs/chat-studio.md#swarm).
 
-The green panel icon opens the Chat sidebar. Moving the pointer outside for two seconds closes it.
+Click the green panel icon to expand the Chat sidebar. The compact icons work directly. The sidebar closes shortly after the pointer leaves.
 
 - **Chat** follows the running Strata model. Use the model badge to switch providers. Find **Open folder** and **Projects** under **Chat tools → Workspace**. Projects stores local notes, file references, preferred models and pins. Chat tools also includes loop protection, voice and code export.
 - **Models** lets you star a model or compare memory estimates and saved speed tests. **Presets & tuning → More profiles** offers thinking budgets and a custom preset for each model.
@@ -42,7 +42,7 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
+[Swarm panel](docs/screenshots/lab/swarm.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
 
 [First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/lab/chat.png) · [Chat tools](docs/screenshots/lab/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 

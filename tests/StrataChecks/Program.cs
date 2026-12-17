@@ -5,6 +5,23 @@ using System.Text.Json.Nodes;
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    var counts=new List<int>();
+    using var stream=new StringContent("""
+        data: {"choices":[{"delta":{"reasoning_content":"ignore"}}]}
+
+        data: {"choices":[{"delta":{"content":"First "}}]}
+
+        data: {"choices":[{"delta":{"content":"question"}}]}
+
+        data: [DONE]
+        """,System.Text.Encoding.UTF8,"text/event-stream");
+    Check(await PromptStream.ReadAsync(stream,counts.Add,default)=="First question" && counts.Last()==14,"stream progress");
+    using var fallback=new StringContent("""{"choices":[{"message":{"content":"Answer"}}]}""");
+    Check(await PromptStream.ReadAsync(fallback,counts.Add,default)=="Answer","non-streaming response");
+    using var partialStream=new StringContent("""data: {"choices":[{"delta":{"content":"incomplete"}}]}""",System.Text.Encoding.UTF8,"text/event-stream");
+    try { await PromptStream.ReadAsync(partialStream,counts.Add,default); throw new Exception("accepted partial answer"); }
+    catch(InvalidDataException) {}
+    Console.WriteLine("Enhance progress and interrupted streams passed");
     var folder=Path.Combine(dir.FullName,"project");
     Directory.CreateDirectory(folder);
     var page=Path.Combine(folder,"index.html");

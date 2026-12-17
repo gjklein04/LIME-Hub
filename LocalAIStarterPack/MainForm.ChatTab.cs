@@ -1097,7 +1097,7 @@ public sealed partial class MainForm
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
                     BuildLimeHarnessEmbedScript(AppleTheme.Current.IsDark));
                 SetupProjectAssets(_chatWebView.CoreWebView2);
-                var modules = new[] { "ChatLab.js", "PromptEnhancer.js", "SwarmMemory.js", "GpuQueue.js" };
+                var modules = new[] { "ChatLab.js", "PromptEnhancer.js", "SwarmMemory.js", "GpuQueue.js", "Citrus.js" };
                 var script = ChatResource("ChatTools.js").Replace("/* LIME_MODULES */", string.Join("\n", modules.Select(ChatResource)));
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
 
@@ -1506,8 +1506,9 @@ public sealed partial class MainForm
             '  accent-color: var(--lime-accent);',
             '}',
             'html[data-lime-theme] #root :is([class$="_mainPanel"],[class$="_scrollBody"],[class$="_composerSeat"]) { background-color:var(--lime-canvas) !important; }',
-            'html[data-lime-theme] #root [class*="_composerStack"] { border-radius:18px; box-shadow:0 0 0 1px var(--lime-border); }',
-            'html[data-lime-theme] #root [class*="_composerStack"]:focus-within { box-shadow:0 0 0 2px var(--lime-border-focus); }',
+            'html[data-lime-theme] #root [class*="_composerStack"] { box-shadow:none !important; outline:none !important; }',
+            'html[data-lime-theme] #root [data-composer-card]:focus-within { box-shadow:0 0 0 1px var(--lime-border-focus) !important; }',
+            'html[data-lime-theme] #root :is([data-dsh-claude-home-panel],.dsh-claude-home-panel,.dsh-claude-crab,.dsh-claude-deepy,.dsh-claude-whalegirl) { display:none !important; }',
             'html[data-lime-theme] :is([role="dialog"],[role="menu"],[role="listbox"]) { color:var(--lime-text); background-color:var(--lime-surface) !important; border:1px solid var(--lime-border); border-radius:14px; }',
             'html[data-lime-theme] [data-menu-material] { --dsw-menu-surface-fill:var(--lime-surface) !important; --dsw-menu-backdrop-filter:none !important; }',
             'html[data-lime-theme] #root :is(aside,[class$="_sidebarCol"]) :is([aria-current="page"],[aria-selected="true"]) { background:var(--lime-accent-soft) !important; color:var(--lime-link) !important; }',

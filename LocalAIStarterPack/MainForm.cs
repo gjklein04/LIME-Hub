@@ -685,7 +685,7 @@ public sealed partial class MainForm : Form
         base.WndProc(ref m);
     }
 
-    private CommandPaletteDialog? _quickCommands;
+    private bool _paletteRequested;
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
@@ -754,8 +754,18 @@ public sealed partial class MainForm : Form
 
     private void OpenCommandPalette()
     {
-        if (_quickCommands is { IsDisposed: false }) { _quickCommands.Activate(); return; }
-        if (_isBusy) return;
+        if (_paletteRequested || !IsHandleCreated || Disposing || IsDisposed) return;
+        _paletteRequested = true;
+        // Leave the WebView accelerator or menu callback before taking focus.
+        BeginInvoke(() =>
+        {
+            try { if (!Disposing && !IsDisposed) ShowCommandPalette(); }
+            finally { _paletteRequested = false; }
+        });
+    }
+
+    private void ShowCommandPalette()
+    {
         var entries = new List<CommandPaletteEntry>
         {
             new("Open Embedded Chat (DeepSeek Harness)", "Chat with your loaded Strata model & all DSH plugins inside LIME Harness", "Navigate", VectorIconKind.MessageSquare, () => _mainTabs.SelectedIndex = 8),
@@ -806,23 +816,19 @@ public sealed partial class MainForm : Form
             entries.Add(new(mcp.Config.DisplayName, mcp.Config.ServerName, "MCP", VectorIconKind.Server,
                 () => JumpToInstalledItem(3, mcp.Config.ServerName)));
 
-        var dlg = _quickCommands = new CommandPaletteDialog(entries);
+        using var dlg = new CommandPaletteDialog(entries);
         dlg.StartPosition = FormStartPosition.Manual;
         var wa = Screen.FromControl(this).WorkingArea;
         int x = Math.Clamp(Left + (Width - dlg.Width) / 2, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - dlg.Width - 8));
         int y = Math.Clamp(Top + (Height - dlg.Height) / 2, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - dlg.Height - 8));
         dlg.Location = new Point(x, y);
-        bool closing = false;
-        dlg.FormClosing += (_, _) => closing = true;
-        dlg.Deactivate += (_, _) =>
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Selection is not {} selected) return;
+        if (_isBusy && selected.Category is not ("Navigate" or "Plugin" or "Skill" or "MCP"))
         {
-            if (closing || dlg.IsDisposed || !dlg.Visible) return;
-            closing = true;
-            dlg.Close();
-        };
-        dlg.FormClosed += (_, _) => _quickCommands = null;
-        dlg.Show(this);
-        dlg.Activate();
+            _statusBanner.ShowMessage("Wait for the current operation to finish before running this command.", AppleBadgeTone.Orange);
+            return;
+        }
+        selected.Execute();
     }
 
     private async Task PollLiveTelemetryAsync()
@@ -2689,6 +2695,7 @@ public sealed partial class MainForm : Form
         {
             LocalizationService.LanguageChanged -= OnLanguageChanged;
             SetAwake(false);
+            _extensionsMenu?.Dispose();
             _liveTimer.Dispose();
             _layoutTimer.Dispose();
             _comfyHost.Dispose();

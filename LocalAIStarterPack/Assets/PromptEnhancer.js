@@ -6,11 +6,13 @@
     #promptEditor label{display:block;font-size:12.5px;color:var(--fg);margin-top:9px}
     #promptEditor .actions-row{gap:9px;margin-top:9px}
     #interview{border-block:1px solid var(--line);margin-top:8px}
+    #enhanceProgress{width:100%;height:5px;margin-top:10px;accent-color:var(--accent)}
     #enhanceStatus{font-size:12px;color:var(--fg-2);margin-top:10px}
   </style><label>What do you want to accomplish?<textarea rows="4" maxlength="8000" id="idea" placeholder="Describe your idea or start with your Chat draft…"></textarea></label>
   <div class="actions-row"><button id="interviewStart" class="go">Ask me questions</button><button id="offlineBrief">Offline template</button></div>
   <div id="interview" hidden></div>
   <div class="actions-row"><button id="composeBrief" hidden class="go">Build detailed prompt</button><button id="cancelEnhance" hidden>Cancel</button></div>
+  <progress id="enhanceProgress" hidden aria-label="Prompt enhancement in progress"></progress>
   <div id="enhanceStatus" role="status">Uses your loaded Strata model. No files or chat history are sent.</div>
   <section id="enhanced" hidden><label>Review and edit<textarea id="improved" rows="10"></textarea></label>
   <div class="actions-row"><button class="go" id="useBrief">Use in Chat</button><button id="copyBrief">Copy</button></div></section>`;
@@ -48,6 +50,22 @@
     if(mode==='enhance') get('useBrief').scrollIntoView({block:'nearest'});
     get('enhanceStatus').textContent='Edit the result before using it. Nothing has been sent to Chat.';
   }
+  let enhanceStart,enhanceTimer,enhanceStage,enhanceCount;
+  function showProgress(){
+    const place=gpuJobs.findIndex(j=>j.label==='Enhance');
+    const owner=gpuOwner();
+    const elapsed=Math.floor((Date.now()-enhanceStart)/1000);
+    const active=enhancer.dataset.step==='ask'?'Preparing questions':'Writing your prompt';
+    const step=place>=0?'Queued · '+(place+1)+' in line'+(owner?' · '+owner+' active':''):
+      enhanceStage==='model'?'Checking the loaded model':enhanceStage==='reading'?'Reading your brief':active;
+    get('enhanceStatus').textContent=step+' · '+elapsed+'s'+(enhanceCount?' · '+enhanceCount.toLocaleString()+' characters':'');
+  }
+  function endProgress(){
+    clearInterval(enhanceTimer);
+    get('enhanceProgress').hidden=get('cancelEnhance').hidden=true;
+    for(const id of ['idea','composeBrief','interviewStart','offlineBrief']) get(id).disabled=false;
+    for(const el of get('interview').querySelectorAll('textarea')) el.disabled=false;
+  }
   function buildBrief(ask){
     const goal=get('idea').value.trim();
     if(!goal) return get('idea').focus();
@@ -58,25 +76,31 @@
       'Verification','Check each requirement, show evidence, and explain any remaining limitations.'].join('\n\n'));
     if(enhanceTicket) return;
     const context=editContext;
-    get('enhanceStatus').textContent='Waiting for local Strata…';
     if(gpuJobs.some(j=>j.label==='Enhance')) return;
+    if(gpuJobs.length>=12) return notify('The GPU queue is full.');
+    enhanceStart=Date.now();enhanceStage='model';enhanceCount=0;
+    enhancer.dataset.step=ask?'ask':'write';
+    enhancer.context=context;
+    get('enhanceProgress').hidden=get('cancelEnhance').hidden=false;
+    for(const id of ['idea','composeBrief','interviewStart','offlineBrief']) get(id).disabled=true;
+    for(const el of get('interview').querySelectorAll('textarea')) el.disabled=true;
+    enhanceTimer=setInterval(showProgress,1000);
     scheduleGpu('Enhance',()=>{
       enhanceTicket=++serial;
-      get('cancelEnhance').hidden=false;
-      get('enhanceStatus').textContent=ask?'Preparing questions…':'Writing your prompt…';
-      for(const id of ['idea','composeBrief','interviewStart','offlineBrief']) get(id).disabled=true;
+      showProgress();
       bridge.postMessage({type:'lime-activity',busy:false});
       bridge.postMessage({type:'lime-enhance',ticket:enhanceTicket,ask,input:JSON.stringify({goal,answers:ask?[]:answers})});
-      enhancer.dataset.step=ask?'ask':'write';
-      enhancer.context=context;
     },()=>context===editContext && get('idea').value.trim()===goal && (ask || JSON.stringify(readAnswers())===JSON.stringify(answers)),
-      ()=>{if(editContext===context) get('enhanceStatus').textContent='Cancelled.';});
+      ()=>{endProgress();if(editContext===context) get('enhanceStatus').textContent='Cancelled.';});
+    if(!get('enhanceProgress').hidden) showProgress();
   }
   bridge.addEventListener('message',({data})=>{
+    if(data?.type==='lime-enhance-progress' && enhanceTicket && data.ticket===enhanceTicket){
+      enhanceStage=data.stage;enhanceCount=data.count;showProgress();return;
+    }
     if(data?.type!=='lime-enhanced' || data.ticket!==enhanceTicket) return;
     enhanceTicket=null;
-    get('cancelEnhance').hidden=true;
-    for(const id of ['idea','composeBrief','interviewStart','offlineBrief']) get(id).disabled=false;
+    endProgress();
     if(editContext!==enhancer.context || editContext.session!==sessionKey()) return;
     if(data.error) {get('enhanceStatus').textContent=data.error;return;}
     if(enhancer.dataset.step==='write') return presentBrief(data.answer);
@@ -91,7 +115,11 @@
   get('interviewStart').onclick=()=>buildBrief(true);
   get('composeBrief').onclick=()=>buildBrief(false);
   get('offlineBrief').onclick=()=>presentQuestions(commonQuestions,true);
-  get('cancelEnhance').onclick=()=>bridge.postMessage({type:'lime-enhance-cancel'});
+  get('cancelEnhance').onclick=()=>{
+    const queued=gpuJobs.findIndex(j=>j.label==='Enhance');
+    if(queued>=0){gpuJobs.splice(queued,1)[0].cancel();paintQueue();}
+    else if(enhanceTicket) bridge.postMessage({type:'lime-enhance-cancel'});
+  };
   get('copyBrief').onclick=()=>navigator.clipboard.writeText(get('improved').value).then(()=>get('enhanceStatus').textContent='Copied.').catch(()=>get('improved').select());
   get('useBrief').onclick=()=>{
     const editor=findComposerInput(), text=get('improved').value.trim();

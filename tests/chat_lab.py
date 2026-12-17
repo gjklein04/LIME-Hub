@@ -55,6 +55,12 @@ with sync_playwright() as p:
     draft=el("textarea").first
     draft.fill("Make a simulator")
     el("#enhance").click()
+    page.evaluate("receive({type:'lime-gpu-media',busy:true})")
+    el("#interviewStart").click()
+    expect(el("#enhanceStatus")).to_contain_text("Queued")
+    el("#cancelEnhance").click()
+    expect(el("#enhanceStatus")).to_contain_text("Cancelled")
+    page.evaluate("receive({type:'lime-gpu-media',busy:false})")
     el("#interviewStart").click()
     el("#interview textarea").fill("Keyboard")
     el("#composeBrief").click()
@@ -192,7 +198,7 @@ with sync_playwright() as p:
     # On a resumed run with eight assignments, Full access skips the
     # checkpoint. A live downgrade must immediately stop the new specialist.
     boot()
-    record=saved["projects"][0]["swarmSave"]
+    record=saved["projects"][0]["swarmSaves"][0]
     record["jobs"]=(record["jobs"]*8)[:8]
     page.evaluate("library=>receive({type:'lime-library',library,local:true})",saved)
     access("Access mode, current: Full access")
@@ -210,6 +216,89 @@ with sync_playwright() as p:
     expect(el("#activity")).to_have_text("Swarm ended")
     expect(el("#swarmHint")).to_contain_text("Read Only")
     assert page.evaluate("stopBtn.hidden && !events.some(e=>e.op==='approve-reviewed')")
+    # Two independent conversations share the project. A running browser tool
+    # and a remounted editor must not end the current assignment.
+    boot()
+    page.evaluate("""()=>{
+      access.hidden=true;
+      document.querySelector('[data-composer-card]').insertAdjacentHTML('beforeend',
+        '<button class="dsh-claude-perm-btn"><span class="dsh-claude-perm-label">Accept edits</span></button>');
+    }""")
+    el("#swarm").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    expect(el("#swarmAccess")).to_contain_text("Workspace Write")
+    turn("LIME TASK: Pilot | Verify runway | Airfield | Map","Pilot")
+    page.evaluate("""()=>{
+      const s=document.querySelector('section');
+      const u=[...s.querySelectorAll('[data-message-bubble]')].at(-1);
+      u.dataset.chatTurn='3';
+      const t=document.createElement('div');
+      t.id='play';t.dataset.tool='playwright';t.dataset.state='running';t.dataset.chatTurn='3';
+      s.append(t);
+      answer('Tested runway.\\nLIME REPORT');
+      s.lastChild.dataset.chatTurn='3';
+    }""")
+    expect(el("#swarmHint")).to_contain_text("Playtesting")
+    page.wait_for_timeout(1200)
+    assert page.evaluate("sent.length===2")
+    page.evaluate("""()=>{
+      document.querySelectorAll('[data-message-bubble]').forEach(n=>n.remove());
+      play.dataset.state='ok';
+      document.querySelector('textarea').disabled=true;
+    }""")
+    expect(el("#activity")).to_have_text("Preparing Coordinator")
+    page.evaluate("document.querySelector('textarea').disabled=false")
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    def switch_chat(session):
+        page.evaluate("""id=>{
+          document.querySelector('section').dataset.conversationSession=id;
+          stopBtn.hidden=true;
+        }""",session)
+        expect(el("#activity")).to_have_text("Coordinator ready")
+    switch_chat("two")
+    expect(el("#savedSwarm")).to_be_hidden()
+    expect(el("#swarmGraph .worker")).to_have_count(1)
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    turn("LIME TASK: Artist | Paint aircraft | Plane | Colors","Artist")
+    switch_chat("one")
+    expect(el("#savedSwarm")).to_be_visible()
+    saves=page.evaluate("events.filter(e=>e.type==='lime-library-save').at(-1).library")
+    assert {s['session']:s['jobs'][0]['name'] for s in saves['projects'][0]['swarmSaves']}=={'one':'Pilot','two':'Artist'}
+    boot()
+    page.evaluate("library=>receive({type:'lime-library',library,local:true})",saves)
+    el("#swarmMenu").click()
+    el("#savedSwarm summary").click()
+    expect(el("#savedGoal")).to_contain_text("Verify runway")
+    el("#continueRun").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    assert page.evaluate("sent.at(-1).includes('Tested runway') && !sent.at(-1).includes('Artist')")
+    switch_chat("two")
+    el("#savedSwarm summary").click()
+    expect(el("#savedGoal")).to_contain_text("Paint aircraft")
+    page.once("dialog",lambda d:d.accept())
+    el("#forgetRun").click()
+    expect(el("#savedSwarm")).to_be_hidden()
+    switch_chat("one")
+    expect(el("#savedSwarm")).to_be_visible()
+    # Switching LIME projects must also isolate the same DSH session.
+    el("#more").click()
+    el("#projectsBtn").click()
+    page.once("dialog",lambda d:d.accept("Separate project"))
+    el("#addProject").click()
+    expect(el("#project")).to_have_value("1")
+    expect(el("#savedSwarm")).to_be_hidden()
+    el("#project").select_option("0")
+    expect(el("#savedSwarm")).not_to_have_attribute("hidden","")
+    # Migrate the previous single-save format without offering it to a new chat.
+    old=saves["projects"][0]
+    old["swarmSave"]=next(x for x in old.pop("swarmSaves") if x["session"]=="one")
+    boot()
+    page.evaluate("library=>receive({type:'lime-library',library,local:true})",saves)
+    el("#swarmMenu").click()
+    expect(el("#savedSwarm")).to_be_visible()
+    switch_chat("two")
+    expect(el("#savedSwarm")).to_be_hidden()
     assert not errors,errors
     browser.close()
     print("Enhance, GPU scheduling, previews, file review, automatic correction, restart and DSH permission checks passed")

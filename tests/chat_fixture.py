@@ -45,5 +45,5 @@ window.run=text=>{document.querySelector('.thinkBody').textContent=text;stopBtn.
 </script>
 """
 
-modules=["ChatLab","PromptEnhancer","SwarmMemory","GpuQueue"]
+modules=["ChatLab","PromptEnhancer","SwarmMemory","GpuQueue","Citrus"]
 source=toolbar.read_text().replace("/* LIME_MODULES */","\n".join((toolbar.parent/(m+".js")).read_text() for m in modules))

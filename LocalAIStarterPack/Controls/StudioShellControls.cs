@@ -234,6 +234,17 @@ public sealed class StudioSidebarControl : Control
         base.OnMouseLeave(e);
     }
 
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (e.Button != MouseButtons.Left) return;
+        switch (HitZone(e.Location))
+        {
+            case 10: ExtensionsClicked?.Invoke(this, EventArgs.Empty); break;
+            case 100: CommandPaletteClicked?.Invoke(this, EventArgs.Empty); break;
+        }
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         if (e.Button == MouseButtons.Left)
@@ -252,12 +263,7 @@ public sealed class StudioSidebarControl : Control
             }
             else if (z >= 10 && z < 10 + _advancedItems.Length)
             {
-                if (z == 10) ExtensionsClicked?.Invoke(this, EventArgs.Empty);
-                else SelectedIndex = _advancedItems[z - 10].TabIndex;
-            }
-            else if (z == 100)
-            {
-                CommandPaletteClicked?.Invoke(this, EventArgs.Empty);
+                if (z != 10) SelectedIndex = _advancedItems[z - 10].TabIndex;
             }
             else if (z == 101)
             {

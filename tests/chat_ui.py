@@ -16,18 +16,28 @@ with sync_playwright() as p:
     el = page.locator
     sidebar = el("[data-sidebar-toggle]")
     frame = el(".test_frame")
+    page.keyboard.press("Control+k")
+    assert page.evaluate("events.filter(e=>e.type==='lime-quick-commands').length===1")
+    page.evaluate("""()=>{
+      document.body.setAttribute('data-dsh-claude-style','');
+      document.addEventListener('pointerover',e=>{
+        if(e.target.closest('.test_sidebarCol') && document.body.hasAttribute('data-dsh-claude-style'))
+          frame.removeAttribute('data-sidebar-collapsed');
+      },true);
+    }""")
     sidebar.hover()
     page.wait_for_timeout(700)
     expect(frame).to_have_attribute("data-sidebar-collapsed","true")
+    page.evaluate("document.body.removeAttribute('data-dsh-claude-style')")
     sidebar.click()
     page.wait_for_timeout(500)
     page.mouse.move(700,380)
-    page.wait_for_timeout(1100)
+    page.wait_for_timeout(130)
     sidebar.hover()
     page.wait_for_timeout(1200)
     assert frame.get_attribute("data-sidebar-collapsed") is None, "returning cancels collapse"
     page.mouse.move(700,380)
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(110)
     assert frame.get_attribute("data-sidebar-collapsed") is None
     page.mouse.move(750,390)
     expect(frame).to_have_attribute("data-sidebar-collapsed","true",timeout=1200)
@@ -225,7 +235,7 @@ with sync_playwright() as p:
     expect(el("#activity")).to_have_text("Swarm ended")
     # Confirm replacing the interrupted runs in the following independent test cases.
     def replace_run(dialog):
-        assert 'replace this project' in dialog.message
+        assert 'replace this chat' in dialog.message
         dialog.accept()
     page.on("dialog",replace_run)
     # A specialist cannot schedule more work. Replaying a brief cannot spin.
@@ -246,9 +256,13 @@ with sync_playwright() as p:
     expect(el("#activity")).to_have_text("Coordinator is working")
     draft.fill('Private draft')
     page.evaluate("reply('LIME TASK: UI Editor | Task | Context | Verify')")
-    expect(el("#activity")).to_have_text("Swarm ended")
+    expect(el("#activity")).to_have_text("Handoff paused")
     expect(draft).to_have_value("Private draft")
     draft.fill("")
+    el("#resumeSwarm").click()
+    expect(el("#activity")).to_have_text("UI Editor is working")
+    page.evaluate("reply('No result')")
+    expect(el("#activity")).to_have_text("Swarm ended")
     el("#swarmKick").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
     page.evaluate("""()=>{
@@ -270,7 +284,8 @@ with sync_playwright() as p:
     el("#swarmKick").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
     page.evaluate("document.querySelector('section').dataset.conversationSession='other';reply('LIME TASK: Extra | Task | Context | Verify')")
-    expect(el("#swarmHint")).to_contain_text("Chat changed")
+    expect(el("#activity")).to_have_text("Coordinator ready")
+    expect(el("#savedSwarm")).to_be_hidden()
     page.evaluate("document.querySelector('section').dataset.conversationSession='one'")
     page.wait_for_timeout(400)
     el("#closeHive").click()
