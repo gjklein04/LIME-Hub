@@ -1180,6 +1180,7 @@ public sealed partial class MainForm
         string request = cancel ? JsonSerializer.Serialize(new { ticket, cancel }) : JsonSerializer.Serialize(new
         {
             ticket, topic,
+            enhance = message.TryGetProperty("enhance", out var enhance) && enhance.ValueKind == JsonValueKind.True,
             session = message.GetProperty("session").GetString(),
             text = message.GetProperty("text").GetString(),
             context = message.GetProperty("context").GetString()

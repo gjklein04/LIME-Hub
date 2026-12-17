@@ -8,7 +8,8 @@
     #interview{border-block:1px solid var(--line);margin-top:8px}
     #enhanceProgress{width:100%;height:5px;margin-top:10px;accent-color:var(--accent)}
     #enhanceStatus{font-size:12px;color:var(--fg-2);margin-top:10px}
-  </style><label>What do you want to accomplish?<textarea rows="4" maxlength="8000" id="idea" placeholder="Describe your idea or start with your Chat draft…"></textarea></label>
+  </style><p>Your chat model refines each request when you send it. Your original message stays visible.</p>
+  <label>Optional prompt editor<textarea rows="4" maxlength="8000" id="idea" placeholder="Describe your idea or start with your Chat draft…"></textarea></label>
   <div class="actions-row"><button id="interviewStart" class="go">Ask me questions</button><button id="offlineBrief">Offline template</button></div>
   <div id="interview" hidden></div>
   <div class="actions-row"><button id="composeBrief" hidden class="go">Build detailed prompt</button><button id="cancelEnhance" hidden>Cancel</button></div>
@@ -20,7 +21,6 @@
   let editContext,enhanceTicket,offline=false;
   const commonQuestions=['Who will use this and what should they achieve?','Which features and constraints are essential?','What style, examples or technical preferences matter?','What output do you want and how should it be tested?'];
   function openEnhance(){
-    if(mode==='enhance') return show('');
     const draft=draftText(),session=sessionKey();
     if(!editContext || editContext.session!==session || editContext.draft!==draft || editContext.owner!==project()){
       editContext={draft,session,owner:project()};
@@ -30,7 +30,6 @@
       get('enhanceStatus').textContent='Uses local Strata. Uses your brief, answers and matching built-in guides.';
     }
     show('enhance');
-    get('idea').focus();
   }
   function presentQuestions(questions,local){
     offline=local;
@@ -113,7 +112,6 @@
       presentQuestions(valid,false);
     }catch{presentQuestions(commonQuestions,false);}
   });
-  get('enhance').onclick=openEnhance;
   get('interviewStart').onclick=()=>buildBrief(true);
   get('composeBrief').onclick=()=>buildBrief(false);
   get('offlineBrief').onclick=()=>presentQuestions(commonQuestions,true);

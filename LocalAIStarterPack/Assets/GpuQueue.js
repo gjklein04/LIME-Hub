@@ -109,7 +109,18 @@
     try{document.execCommand('delete',false);}finally{submittingPrompt=false;}
     if(draftText()) return notify('Finish Swarm before sending this draft.');
     const empty=()=>session===sessionKey() && project()===owner && !draftText() && !hasFiles();
-    scheduleGpu('Chat',()=>submitChatPrompt(draft),()=>empty() && run.completed,()=>{
+    const choice=currentSelection();
+    scheduleGpu('Chat',()=>{
+      if(choice.tools.includes('swarm')){
+        if(insert(draft) && draftText()===draft) beginSwarm();
+        return;
+      }
+      submitChatPrompt(draft,{
+        context:[choice.tools.includes('comfy')?COMFY_DIRECT_PREFIX:'',selectedKnowledge(choice)].filter(Boolean).join('\n\n'),
+        topic:searchTopic(choice,draft),enhance:choice.tools.includes('enhance'),
+        guard:()=>choice===currentSelection()
+      });
+    },()=>empty() && run.completed && choice===currentSelection(),()=>{
       if(empty()) insert(draft);
     });
   }

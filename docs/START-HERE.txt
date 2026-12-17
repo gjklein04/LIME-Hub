@@ -1,4 +1,4 @@
-LIME Harness 4.7.6 | Windows x64
+LIME Harness 4.7.7 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -20,16 +20,18 @@ LIME Harness 4.7.6 | Windows x64
    Disable draft saving in Chat tools to clear those copies.
    The Hub model picker lets you change the active provider. Unsloth
    options appear only when configured locally.
-   Choose Swarm or ComfyUI for this chat. Choices stay on across restarts.
+   Click Swarm, ComfyUI or Enhance to enable it and open settings.
+   Green means active. Click again for settings and choose Remove from chat
+   to disable the tool. Choices stay on across restarts.
    Research and evidence uses your model to plan up to four public searches.
-   Review the topic and keep private details out. Enable DSH Free Web Search
+   Keep private details out of the first line. Enable DSH Free Web Search
    in Extensions to use this feature. Offline Mode pauses research.
-   Use Knowledge to check guides or excerpts. Review the items above Chat,
-   then type and send. For guided help, leave Chat empty and click Ask in chat.
+   Use Knowledge to check or uncheck guides and excerpts.
+   Send your message normally. Active tools work together on your request.
    In Swarm, the Coordinator plans assignments. Expand Up next to see queued bees. One bee
    works at a time. The Reviewer checks the combined work.
    Bees share the loaded Strata model. To assign other installed models,
-   click the arrow beside Swarm and select Choose models before work.
+   click Swarm and select Choose models before work.
    Change access below your Chat draft. Swarm follows DSH permissions.
    Read Only limits Swarm to planning. Full access allows broader commands
    and continuous handoffs. Use it only with trusted work.
@@ -46,7 +48,7 @@ LIME Harness 4.7.6 | Windows x64
    Click the top-left panel icon to open the Chat sidebar. Move outside
    briefly to close it. Compact icons also work without expanding.
 
-3. Open Create for media tools. In Chat, open the ComfyUI menu, choose a
+3. Open Create for media tools. In Chat, click ComfyUI, choose a
    workflow and click Check & install. Complete ComfyUI Desktop's first
    launch, including Python and GPU setup. Return and click Check & install
    again for that workflow's models. Repeat for other presets as needed.

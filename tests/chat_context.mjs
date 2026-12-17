@@ -26,9 +26,15 @@ test('only an approved, matching DSH turn receives pending context, once', async
       } } }] }
     }
   }
+  const enhanced = []
   const llm = {
     async *stream(options) {
       assert.equal(options.model, 'local-model')
+      if (options.purpose === 'lime-enhance') {
+        enhanced.push(options.messages[0].content[0].text)
+        yield { type:'text-delta', text:'Check keyboard and touch controls.' }
+        return
+      }
       assert.equal(options.messages[0].content[0].text, 'Public question')
       assert.ok(!JSON.stringify(options).includes('Private project notes'))
       yield { type:'reasoning-delta', text:'ignore this' }
@@ -71,6 +77,17 @@ test('only an approved, matching DSH turn receives pending context, once', async
   await stage({ ticket, cancel: true })
   assert.equal((await turn('one')).messages.length, 1)
 
+  assert.deepEqual(enhanced, [])
+  await stage({ ...message, context:'', enhance:true })
+  await turn('one', undefined, 'reject')
+  assert.deepEqual(enhanced, [])
+  await stage({ ...message, context:'', enhance:true })
+  const refined = await turn('one')
+  assert.match(refined.messages[1].content[0].text, /keyboard and touch/)
+  assert.deepEqual(enhanced, ['Hello 🌍\nworld'])
+  await turn('one')
+  assert.equal(enhanced.length, 1)
+
   const request = { ...message, topic: 'Public question', context: 'Private project notes' }
   assert.equal(await stage({probe:true}), 'invalid')
   await stage(request)
@@ -81,7 +98,7 @@ test('only an approved, matching DSH turn receives pending context, once', async
   await stage(request)
   await turn('one', undefined, 'reject')
   assert.equal(calls.length, 0)
-  await stage(request)
+  await stage({ ...request, enhance:true })
   const researched = await turn('one')
   assert.equal(calls.length, 3)
   assert.equal(calls[0].agent.session.header.id,'one')
@@ -92,6 +109,8 @@ test('only an approved, matching DSH turn receives pending context, once', async
     { question:'Common training aircraft types', depth:5 }
   ])
   assert.match(researched.messages[1].content[0].text,/Retrieved evidence/)
+  assert.match(researched.messages[1].content[0].text,/keyboard and touch/)
+  assert.match(researched.messages[1].content[0].text,/Private project notes/)
   await turn('one')
   assert.equal(calls.length, 3)
   denied = true

@@ -50,6 +50,7 @@
       }
     }
     viewOwner=owner;viewSession=id;
+    currentSelection();
     renderSaved();activity();
   }
   // Legacy saves without a DSH id require explicit assignment. Never guess

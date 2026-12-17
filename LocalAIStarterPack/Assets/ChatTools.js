@@ -198,18 +198,9 @@
       @container(max-width:640px){
         nav.row{gap:4px;padding-right:6px}
         nav.row button{padding-inline:7px;font-size:12px}
-        nav.row button.chev{padding-inline:3px}
         nav.row #session{font-size:0;gap:0}
       }
       #more svg{display:none}
-      nav button[aria-pressed=true],nav #knowledge.selected{color:var(--fg);background:var(--bg-active);box-shadow:inset 0 0 0 1px var(--accent)}
-      #contextBar{padding:7px 14px;border-bottom:1px solid var(--line);color:var(--fg-2);font-size:12px}
-      #contextBar button{font:inherit;color:var(--fg);background:var(--bg-active);border:none;border-radius:7px;padding:5px 9px;cursor:pointer}
-      #contextBar #clearContext{margin-left:auto;background:transparent;color:var(--fg-2)}
-      #contextBar #askContext{background:var(--accent);color:var(--accent-fg)}
-      #searchRow{padding:5px 14px 7px;color:var(--fg-2);font-size:12px;border-bottom:1px solid var(--line)}
-      #searchTopic{flex:1;min-width:110px;background:var(--bg-layer);border:1px solid var(--line);border-radius:7px;color:var(--fg);font:inherit;padding:6px 9px}
-      #contextBar button:hover{text-decoration:underline}
       @container(max-width:595px){
         nav.row #more,nav.row #enhance{font-size:0;gap:0}
         nav.row #more svg{display:block}
@@ -253,27 +244,14 @@
         stroke-linecap:round;
         stroke-linejoin:round;
       }
-      .split{
-        display:inline-flex;
-        align-items:center;
-        border-radius:var(--r-md);
+      nav button[aria-pressed=true],nav #knowledge.selected{
+        background:#12492e;color:#bbffd6;box-shadow:inset 0 0 0 1px #2caa65
       }
-      .split>button:first-child{
-        border-top-right-radius:0;
-        border-bottom-right-radius:0;
-        padding-right:7px;
+      :host-context([data-lime-theme="light"]) nav button[aria-pressed=true],
+      :host-context([data-lime-theme="light"]) nav #knowledge.selected{
+        background:#d1f8dd;color:#09572c;box-shadow:inset 0 0 0 1px #29a763
       }
-      .split>.chev{
-        width:22px;
-        padding:0;
-        justify-content:center;
-        border-top-left-radius:0;
-        border-bottom-left-radius:0;
-      }
-      .split:hover>.chev:not([aria-expanded=true]){
-        box-shadow:inset 1px 0 0 var(--line);
-      }
-      .split>.chev svg{width:12px;height:12px;stroke-width:1.8}
+      nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       aside{
         position:absolute;
         top:calc(100% + 6px);
@@ -355,7 +333,11 @@
       :host{--honey:#f9c65b;--cell:#20252c;--hive-line:#39434f;--warm:#352e1d;--pass:#123526}
       :host-context([data-lime-theme="light"]){--honey:#915609;--cell:#f5f7fa;--hive-line:#c9d0d7;--warm:#fff1c9;--pass:#e3f8ea}
       nav #swarm svg{width:19px;height:19px;stroke:none}
-      #swarm[aria-expanded=true],#swarmMenu[aria-expanded=true]{background:var(--warm);color:var(--honey);box-shadow:none}
+      #hive header .remove-tool,#drawer header .remove-tool{
+        width:auto;height:28px;padding:0 8px;font-size:12px;white-space:nowrap;
+        background:transparent;color:var(--fg-2);border:1px solid var(--line-strong)
+      }
+      #hive header .remove-tool:hover,#drawer header .remove-tool:hover{background:var(--bg-hover);color:var(--fg)}
       #hive{
         top:0;right:auto;left:100%;width:var(--hive-width);height:var(--hive-height);
         max-height:none;border:0;border-left:1px solid var(--line);border-radius:0;
@@ -439,26 +421,18 @@
     </style>
     <nav class="row" aria-label="LIME tools">
       <button id="session" title="New session" aria-label="New session in DSH"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>New</button>
-      <span class="split">
-        <button id="swarm" aria-pressed="false" title="Use Swarm for this chat">${beeIcon}Swarm</button>
-        <button id="swarmMenu" class="chev" aria-expanded="false" aria-label="Swarm pipeline and presets" title="Swarm pipeline &amp; presets"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
-      </span>
-      <span class="split">
-        <button id="comfy" aria-pressed="false" title="Use ComfyUI for this chat"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
-        <button id="comfyMenu" class="chev" aria-expanded="false" aria-label="ComfyUI workflows and queue" title="ComfyUI workflows, queue &amp; editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg></button>
-      </span>
-      <button id="enhance" aria-label="Enhance prompt" title="Enhance your draft with clarifying questions" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6.5 2 1.3 4.4L12 8l-4.2 1.6L6.5 14 5 9.6.9 8 5 6.4zM13 1v4m-2-2h4"/></svg>Enhance</button>
+      <button id="swarm" aria-pressed="false" aria-expanded="false" aria-controls="hive" title="Use Swarm for this chat">${beeIcon}Swarm</button>
+      <button id="comfy" aria-pressed="false" aria-expanded="false" aria-controls="drawer" title="Use ComfyUI for this chat"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="2.2"/><circle cx="5.7" cy="6.2" r="1.1"/><path d="M2.6 11.7l3.1-3.1 2.2 2.1 2.9-3.5 2.6 3.5"/></svg>ComfyUI</button>
+      <button id="enhance" aria-pressed="false" aria-controls="drawer" aria-label="Enhance prompt" title="Enhance your draft with clarifying questions" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6.5 2 1.3 4.4L12 8l-4.2 1.6L6.5 14 5 9.6.9 8 5 6.4zM13 1v4m-2-2h4"/></svg>Enhance</button>
       <button id="knowledge" aria-label="Knowledge" title="Add guides or project excerpts" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4Q5 2 1.5 3v10Q5 12 8 14q3-2 6.5-1V3Q11 2 8 4v10"/></svg>Knowledge</button>
       <button id="answer" hidden title="Stop generating and ask for a short final answer">Answer now</button>
       <button id="more" aria-label="Chat tools" aria-expanded="false" aria-controls="drawer" title="Chat tools · Projects, folders, loop protection, voice and code"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3m3 0h6M2 11h6m3 0h3"/><circle cx="6.5" cy="5" r="1.5"/><circle cx="9.5" cy="11" r="1.5"/></svg>Chat tools</button>
     </nav>
-    <div id="contextBar" hidden class="row"><span>This chat</span><span class="row" id="contextChips" aria-live="polite"></span>
-      <button id="askContext" hidden>Ask in chat</button><button id="clearContext">Clear all</button></div>
-    <label id="searchRow" class="row" hidden>Research topic<input id="searchTopic" maxlength="220" placeholder="Enter a public topic or leave blank to skip" autocomplete="off"></label>
     <div id="status" hidden role="status"><span id="statusText"></span><button id="dismiss" aria-label="Dismiss">×</button></div>
     <button id="hiveRibbon" hidden>${beeIcon}<span></span>View graph ↗</button>
     <aside id="hive" aria-label="Swarm activity" hidden>
       <header>${beeIcon}<strong>Swarm</strong>
+        <button id="remove-swarm" class="remove-tool" hidden>Remove from chat</button>
         <button id="minHive" aria-label="Minimize Swarm">−</button>
         <button id="closeHive" aria-label="Close Swarm panel" title="Close panel and keep Chat running">×</button>
       </header>
@@ -483,7 +457,6 @@
       <label id="chooseLabel"><input type="checkbox" id="pickModels">Choose models before work</label>
       <div class="actions-row">
         <button id="resumeSwarm" class="go" hidden>Start work</button>
-        <button id="swarmKick" class="go">Ask in chat</button>
         <button id="cancelSwarm" hidden>Stop Swarm</button>
       </div>
       <details id="beeModels">
@@ -499,7 +472,7 @@
       <small>One bee at a time · Local Strata</small>
     </aside>
     <aside id="drawer" hidden aria-label="Chat tools">
-      <header><button id="backTools" hidden aria-label="Back to Chat tools" title="Back to Chat tools">←</button><span id="title"></span><button id="close" aria-label="Close">×</button></header>
+      <header><button id="backTools" hidden aria-label="Back to Chat tools" title="Back to Chat tools">←</button><span id="title"></span><button id="remove-tool" class="remove-tool" hidden>Remove from chat</button><button id="close" aria-label="Close">×</button></header>
       <section id="projects" hidden>
         <div class="label">Local project</div>
         <select id="project" aria-label="Current project"></select>
@@ -571,7 +544,7 @@
         <textarea rows="2" id="mediaPrompt" aria-label="Media prompt" maxlength="4000"></textarea>
         <div class="actions-row"><button class="go" id="run">Run workflow</button>
         <button id="setup">Check & install</button>
-        <button id="editor">Full editor ↗</button></div>
+        <button id="editor">Full editor</button></div>
         <div id="job" role="status"></div>
         <div class="info">
           <label class="label" for="action" style="display:block;margin-top:0">Ask the ComfyUI bridge</label>
@@ -728,7 +701,10 @@
     if(run.repair) return repairPrompt(run);
     const {step,policy,team,jobs}=run;
     if(step==='recover') return recoveryPrompt(run);
-    const rules=' '+policy+scope+swarmGuidance(run)+(run.folder?' Linked review folder: '+JSON.stringify(run.folder)+'. Work only if it matches the current workspace. ':'');
+    const media=sameChat(run) && currentSelection().tools.includes('comfy');
+    const mediaRule=media && step==='plan'?' ComfyUI Local Studio is enabled. For requested media, assign a specialist to use the local ComfyUI bridge within DSH permissions. Keep planning read-only. ':
+      media && step==='work' && run.mode!=='plan'?' For media generation or editing assigned to you, use the local ComfyUI bridge. Do not substitute a cloud service. ':'';
+    const rules=' '+policy+scope+mediaRule+swarmGuidance(run)+(run.folder?' Linked review folder: '+JSON.stringify(run.folder)+'. Work only if it matches the current workspace. ':'');
     if(step==='plan'){
       return 'Start LIME Swarm. You are the Coordinator.'+rules+
         ' If the objective is missing, ask the user for it and end with a question mark. Once you have it, inspect relevant project files read-only. State the goal and acceptance criteria. Ignore previous teams. Split a multi-part request into distinct, testable assignments in dependency order. Create specialists based on the expertise each part needs. Do not give one bee an entire multi-feature project. Use a single brief for a simple task. Include interfaces later work needs. End with one to six consecutive plain lines, one per assignment. Use short job titles (up to 30 characters). No bullets, markup or extra pipes. Only the first task will start now. Format: '+taskFormat+
@@ -1060,9 +1036,9 @@
       run.prior=lastUser(conversation());
       submitChatPrompt(run.draft?'':run.prompt,{
         context,topic:searchTopic(run.choice,run.draft),
+        enhance:!!run.draft && !!run.choice?.tools.includes('enhance'),
         guard:()=>canSendBee(run) && run.phase==='sending' && (!run.choice || run.choice===currentSelection()),
         sent:()=>{
-          if(run.choice) resetTopic();
           delete run.choice;
           run.draft=''; stamp(run);
         }
@@ -1256,13 +1232,13 @@
     host.style.setProperty('--hive-height',center.clientHeight+'px');
     hive.classList.toggle('floating',!docked);
     if(docked && hiveOpen){hive.hidden=false;ribbon.hidden=true;}
+    get('swarm').setAttribute('aria-expanded',String(hiveOpen && !hive.hidden));
   }
   function setHive(open){
     hiveOpen=open;
     hiveLayout?.disconnect();
     hive.hidden=!open;
     ribbon.hidden=true;
-    get('swarmMenu').setAttribute('aria-expanded',String(open));
     resizeHive();
     if(!open) return;
     show('');
@@ -1274,6 +1250,7 @@
   function minimizeHive(){
     if(!hiveOpen || !hive.classList.contains('floating')) return;
     hive.hidden=true;
+    get('swarm').setAttribute('aria-expanded','false');
     ribbon.hidden=false;
   }
   document.addEventListener('visibilitychange',activity);
@@ -1425,10 +1402,10 @@
     renderSwarmGraph(roles(),live);
     get('transition').hidden=['choose','routing','sending'].includes(phase);
     renderBeeModels();
+    get('cancelSwarm').parentElement.hidden=!running;
     get('cancelSwarm').hidden=!running;
     get('resumeSwarm').hidden=!['choose','paused'].includes(phase);
     get('resumeSwarm').textContent=phase==='paused' || run?.checkpoint?'Continue':'Start work';
-    get('swarmKick').hidden=!!running;
     showPermissions();
     get('beeList').querySelectorAll('select').forEach((el,i)=>{
       el.disabled=running ? !['choose','question'].includes(phase) : i>=1;
@@ -1476,13 +1453,10 @@
     if(next==='options'){get('title').textContent='Chat tools'; renderOptions();}
     if(next) minimizeHive();
     get('studio').hidden = next !== 'comfy';
-    get('comfyMenu').setAttribute('aria-expanded', String(next==='comfy'));
+    get('comfy').setAttribute('aria-expanded', String(next==='comfy'));
+    updateRemoveButton();
     if(next==='comfy'){ update(); timer = setInterval(update,5000); }
   }
-  get('swarmMenu').onclick = () => setHive(!hiveOpen || hive.hidden);
-  get('comfyMenu').onclick = () => show(mode==='comfy'?'':'comfy');
-  get('swarm').oncontextmenu = e => { e.preventDefault(); get('swarmMenu').click(); };
-  get('comfy').oncontextmenu = e => { e.preventDefault(); show(mode==='comfy'?'':'comfy'); };
   get('close').onclick = () => show('');
   document.addEventListener('pointerdown', e => {
     if(e.composedPath().includes(host)) return;
@@ -1670,7 +1644,7 @@
     return null;
   }
   let submittingPrompt = false;
-  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null, sent = null, context = '', topic = '' } = {}){
+  function submitChatPrompt(prefix, { fallbackDrawer = '', guard = null, sent = null, context = '', topic = '', enhance = false } = {}){
     if(submittingPrompt) return;
     const before = findComposerInput();
     const originalSession = sessionKey();
@@ -1690,8 +1664,8 @@
       if(unchanged && send?.getClientRects().length && !send.disabled &&
          send.getAttribute('aria-disabled') !== 'true' && send.getAttribute('aria-busy') !== 'true' &&
          !send.hasAttribute('data-sending') && !send.querySelector('rect')){
-        if(context || topic){
-          const ticket=await stageContext(originalSession,submittedText,context,topic);
+        if(context || topic || enhance){
+          const ticket=await stageContext(originalSession,submittedText,context,topic,enhance);
           if(!ticket || originalSession!==sessionKey() || (guard && !guard()) || document.hidden ||
              !send.isConnected || send.disabled || stopButton() || draftText()!==submittedText){
             if(ticket) cancelContext(ticket);
@@ -2076,8 +2050,6 @@
     if(!host.isConnected) return;
     mountCitrus();
     currentSelection();
-    updateAsk();
-    if(!editedTopic && selection.keys.includes('research') && searchBox.value!==suggestedTopic(draftText())) updateResearch();
     if(guideContext && (guideContext.owner!==project() || guideContext.session!==sessionKey())) show('');
     connectDshPreview();
     if(hiveOpen || !sheet.hidden) showPermissions();

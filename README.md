@@ -4,13 +4,13 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.7.6
+## Using LIME Harness 4.7.7
 
 **Hub** shows the active Strata model, enabled plugins, DeepSeek Harness status and live CPU, memory, GPU and VRAM readings when available. Click **Choose model** to switch. DeepSeek Harness opens in its own window when startup finishes. Close that window to return to the Hub. Keep LIME running to keep your session open.
 
-In DeepSeek Harness, select **Swarm** or **ComfyUI** and check guides in **Knowledge**. Those choices stay with this chat in this project, including after a restart. Remove individual items or select **Clear all**.
+In DeepSeek Harness, click **Swarm**, **ComfyUI** or **Enhance** to enable it and open settings. Check guides under **Knowledge**. Green means active. Send your message normally and LIME applies the enabled tools together. Click an active tool to reopen settings and choose **Remove from chat** to turn it off. Your choices stay with this chat after a restart.
 
-**Research and evidence** uses the selected model to plan up to four searches for missing facts. Review the research topic before sending. DSH Free Web Search must be enabled and online. [How AI research works](docs/chat-studio.md#ai-research)
+**Research and evidence** uses the selected model to plan up to four searches for missing facts. It uses the first line of your prompt. Keep private details out. DSH Free Web Search must be enabled and online. [How AI research works](docs/chat-studio.md#ai-research)
 
 Under **Knowledge → Automatic guides & design style**, **Auto** matches offline guides to Swarm tasks and Enhance briefs. Choose **Thorough** for a second review and an extra small-phone check on linked HTML. [How it works](docs/chat-studio.md#knowledge-and-design)
 
@@ -18,11 +18,11 @@ Swarm follows the **DSH access selector** below your Chat draft. Workspace Write
 
 Open **Chat tools → Project testing & changes** and link the same folder you opened in DSH. Preview HTML on desktop or phone, see errors as you edit, and send an issue to Swarm. The Reviewer repeats the checks and routes failures for correction. **Changes** compares files by bee and lets you keep or undo completed edits individually.
 
-**Enhance** beside ComfyUI asks clarifying questions and builds a detailed draft. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Each chat in a project has its own Swarm save. Reopen that chat and use **Swarm ▾ → Resume Swarm → Resume** to continue. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
+**Enhance** asks your chat model for a task brief when you send a message. Open its optional editor to refine a draft interactively. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Each chat in a project has its own Swarm save. Reopen that chat and use **Swarm → Resume Swarm → Resume** to continue. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
 
 Click **Swarm** and describe the task. For multi-part work, the Coordinator can plan several specialist bees together. Expand **Up next** to see their assignments. The Coordinator checks each report before handing off to the next bee, then requests independent review.
 
-One bee at a time uses your loaded Strata model. To pick a model for each new bee, open the arrow beside **Swarm**, check **Choose models before work**, then start a task. Returning bees keep their model selection. See [Swarm controls and limitations](docs/chat-studio.md#swarm).
+One bee at a time uses your loaded Strata model. To pick a model for each new bee, click **Swarm**, check **Choose models before work**, then start a task. Returning bees keep their model selection. See [Swarm controls and limitations](docs/chat-studio.md#swarm).
 
 Click the green panel icon to expand the Chat sidebar. The compact icons work directly. The sidebar closes shortly after the pointer leaves.
 
@@ -50,7 +50,7 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[LIME Hub](docs/screenshots/lab/hub.png) · [Compact Hub](docs/screenshots/lab/hub-compact.png) · [DeepSeek Harness](docs/screenshots/lab/chat.png) · [Knowledge & design](docs/screenshots/lab/knowledge.png) · [Swarm queue](docs/screenshots/hive/queue.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
+[LIME Hub](docs/screenshots/lab/hub.png) · [Compact Hub](docs/screenshots/lab/hub-compact.png) · [DeepSeek Harness](docs/screenshots/lab/chat.png) · [Knowledge & design](docs/screenshots/lab/knowledge.png) · [Swarm queue](docs/screenshots/hive/queue.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [ComfyUI panel](docs/screenshots/lab/comfy-context.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
 
 [First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat tools](docs/screenshots/lab/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 

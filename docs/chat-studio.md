@@ -6,9 +6,11 @@ DeepSeek Harness runs in a separate WebView2 window using the LIME-managed DSH r
 
 ## Knowledge and design
 
-Click **Swarm** or **ComfyUI** to select a tool. Click again to deselect, or switch with one click. The arrows open advanced options. With an empty draft, **Ask in chat** sends a short request for guided help.
+Click **Swarm**, **ComfyUI** or **Enhance** to enable the tool and open its settings. Its button turns green and stays green when you close the panel. Click the button again to reopen settings. Opening settings leaves your draft intact. Press Enter or click Send in chat. LIME applies your active tools to the message together. With nothing selected, your message follows the normal DSH path.
 
-Open **Knowledge** and check one or more guides. **Preview** displays a guide. The **This chat** row shows your selections. Remove individual items or choose **Clear all**. Send attachments separately in the same conversation.
+Use **Remove from chat** in the panel header to turn the tool off. If Swarm is working, LIME asks before stopping it. Removing a tool leaves the other tools and saved Swarm history intact. When Swarm and ComfyUI are both on, the Coordinator can assign requested media work to a specialist using the local bridge.
+
+Open **Knowledge** and check one or more guides. **Preview** displays a guide. The Knowledge button turns green while guides or excerpts are active. Uncheck individual selections in the same panel or choose **Remove from chat** there to clear all checked guides and excerpts. Send attachments separately in the same conversation.
 
 Choices are stored locally in the project library under the DSH chat ID. They survive a restart. Other chats in the same folder have independent selections. The research topic is temporary. Project excerpts refer to local source locations, and removing a source clears affected selections. Clearing a selection leaves past messages and their context in the conversation.
 
@@ -24,9 +26,9 @@ The bundle includes five guides covering graphic design, interface design, game 
 
 ## AI research
 
-Check **Research and evidence** to have your chat model plan up to four distinct factual questions from the displayed **Research topic**. For a flight simulator it might check lift equations and units, which aircraft to model, and that aircraft’s landing gear limits. Questions depend on the task and model. A simple acknowledgment may need no searches.
+Check **Research and evidence** to have your chat model plan up to four distinct factual questions from the first line of your prompt. For a flight simulator it might check lift equations and units, which aircraft to model, and that aircraft’s landing gear limits. Questions depend on the task and model. A simple acknowledgment may need no searches.
 
-LIME suggests up to 220 characters from your first line and skips short acknowledgments and some sensitive patterns. Review or edit the topic before sending. Clear it to skip research on this turn. The model receives the topic through your active DSH provider. The Free Search plugin sends generated questions to the search engines configured in that plugin. Keep sensitive information out. LIME does not attach project excerpts, Swarm instructions or chat history to the planning request.
+LIME uses up to 220 characters and skips short acknowledgments and some sensitive patterns. Uncheck **Research and evidence** before sending to turn it off for this chat. The model receives the topic through your active DSH provider. The Free Search plugin sends generated questions to the search engines configured in that plugin. Keep sensitive information out. LIME does not attach project excerpts, Swarm instructions or chat history to the planning request.
 
 DSH runs the plugin’s built-in research tool at depth 5, one question at a time. LIME deduplicates source URLs and gives the model up to two excerpts per question, with instructions to cross-check details, cite sources and flag uncertainty. Expand the turn's injected context to inspect the evidence. Check consequential facts against the original sources.
 
@@ -40,7 +42,9 @@ Type keywords or reopen the panel with a draft. LIME matches distinct words agai
 
 ## Enhance a prompt
 
-Type your idea and click **Enhance** beside ComfyUI. **Ask me questions** uses the running Strata model to clarify your goal. Answer the questions that matter and choose **Build detailed prompt**. Review the result, then choose **Use in Chat** to replace your draft or **Copy** to keep both versions. You decide when to send. **Offline template** works without a loaded model. Enhance sends the brief, answers and any matching built-in guidance to local Strata. It cannot inspect project files.
+Enable **Enhance** to have the current DSH model refine your request into a short task brief when you send it. LIME keeps the original message visible. The extra model call can add latency. A failed enhancement leaves the original message in place. The brief is separate from web research and automatic Swarm handoffs do not trigger new enhancement calls.
+
+For an optional interactive draft, open **Enhance** and use the prompt editor. **Ask me questions** uses the running Strata model to clarify your goal. Answer the questions that matter and choose **Build detailed prompt**. Review the result, then choose **Use in Chat** to replace your draft or **Copy** to keep both versions. You decide when to send. **Offline template** works without a loaded model. The manual editor sends the brief, answers and any matching built-in guidance to local Strata. It cannot inspect project files.
 
 ## Permissions and approval
 
@@ -108,7 +112,7 @@ In **Settings → Performance & recovery**, Auto can temporarily unload a single
 
 ## Edit an existing image
 
-1. Open the **ComfyUI** dropdown and select **Edit an image**.
+1. Click **ComfyUI** and select **Edit an image**.
 2. Select **Choose image or previous output** or click **Use** beside a recent local image. Check the filename and preview.
 3. Describe the desired result. Start near 20–35% change strength for a subtle edit.
 4. Choose **Run workflow** and confirm the source and operation. The job goes directly to the local ComfyUI queue.
@@ -141,7 +145,7 @@ Click the green panel icon at the top left to expand navigation. Hovering keeps 
 
 ## Swarm
 
-Load one Strata model, select the running model in DeepSeek Harness and click **Swarm**. Describe your task when asked. You can also type `/swarm <task>`. Use the arrow beside **Swarm** to open the panel without sending anything. Choose automatic editing, read-only planning or debugging. These modes give the model instructions. DSH still controls workspace permissions and tool approvals.
+Load one Strata model, select the running model in DeepSeek Harness and click **Swarm**. Send your task in chat. You can also type `/swarm <task>`. Choose automatic editing, read-only planning or debugging. These modes give the model instructions. DSH still controls workspace permissions and tool approvals.
 
 1. The Coordinator starts alone. It inspects the project and can plan up to six assignments at once, in dependency order. For a small task it may choose a single specialist. Expand **Up next** to see the queue. Later decisions can add more specialists or reuse a bee.
 2. After each report, the Coordinator checks the result and decides what to do next. For an HTML flight simulator, it might create a Flight Physics bee to calculate altitude and roll. Once the flight data is available, a WebGL Renderer could use it to draw the horizon. These are example choices. Each project starts with an empty team.
@@ -155,7 +159,7 @@ Outside Full access, the panel pauses before the next assignment after each grou
 
 ### Resume work
 
-Reopen the same project and DSH chat. Open the arrow beside **Swarm**, expand **Resume Swarm** and click **Resume**. After restarting, reopen the original DSH workspace and link the same folder again if you used project testing. The Coordinator checks the workspace against the saved goal, assignments, queued tasks, reports and recent checks before assigning further work. You may need to approve model switches again. After a successful run choose **View history**.
+Reopen the same project and DSH chat. Click **Swarm**, expand **Resume Swarm** and click **Resume**. After restarting, reopen the original DSH workspace and link the same folder again if you used project testing. The Coordinator checks the workspace against the saved goal, assignments, queued tasks, reports and recent checks before assigning further work. You may need to approve model switches again. After a successful run choose **View history**.
 
 Switching chats stops automatic handoffs and keeps the previous chat’s save. Two chats in the same folder can have different bees, goals and progress. If a browser test is still running, the panel shows its activity. If a draft prevents the next handoff, save or clear it and click **Continue**.
 
@@ -165,7 +169,7 @@ LIME saves the latest run for each chat within each LIME project in plain text i
 
 ### Choose a model for a bee
 
-By default everyone uses the Strata model loaded when the run began. Open the arrow beside **Swarm** and expand **Bee models** to set the Coordinator model. Check **Choose models before work** and click **Ask in chat** to pause as each new bee appears, including the Reviewer. Select an installed model or keep the default, then click **Start work**. Returning bees keep their selection. The team, its reports and its specialist model choices belong to one run. Starting a new Swarm clears them from the panel.
+By default everyone uses the Strata model loaded when the run began. Click **Swarm** and expand **Bee models** to set the Coordinator model. Check **Choose models before work** before sending your task to pause as each new bee appears, including the Reviewer. Select an installed model or keep the default, then click **Start work**. Returning bees keep their selection. The team, its reports and its specialist model choices belong to one run. Starting a new Swarm clears them from the panel.
 
 LIME asks before switching to a new alternate model. It unloads the current model and waits for the next one to be ready. This can take time. Unassigned bees use the starting model. LIME restores it after a normal finish. If you stop during a switch or a load fails, check **Models** before continuing. The starting model may need to be loaded again.
 
