@@ -155,6 +155,10 @@ public sealed class DshHostService : IDisposable
             {
                 psi.Environment["DSH_PRIMARY_RUNTIME"] = rt.PrimaryRuntimeDir;
             }
+            // Use the embedded child process only. Preserve custom skill roots.
+            var guides = Path.Combine(AppContext.BaseDirectory, "Knowledge");
+            if (Directory.Exists(guides) && !psi.Environment.ContainsKey("DSH_BUNDLED_SKILL_DIR"))
+                psi.Environment["DSH_BUNDLED_SKILL_DIR"] = guides;
             psi.Environment["LIME_CHAT_PREFERENCES"] = UserPrefsService.PrefsFilePath;
             psi.Environment["NO_COLOR"] = "1";
             psi.Environment["BROWSER"] = "none";

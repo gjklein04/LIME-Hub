@@ -4,7 +4,9 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.7.3
+## Using LIME Harness 4.7.4
+
+Open **Chat tools → Knowledge & design** to choose how LIME helps with a project. **Auto** matches offline guides to Swarm tasks and Enhance briefs. Choose **Thorough** for a second review and an extra small-phone check on linked HTML. Set a visual direction or follow the existing design. Search local notes and reference files to add relevant passages to a draft. [How it works](docs/chat-studio.md#knowledge-and-design)
 
 Swarm follows the **DSH access selector** below your Chat draft. Workspace Write is the stock setting. Read Only limits Swarm to planning. Full access allows broader actions and continuous handoffs. Use it only with trusted work. LIME automatically approves tracked files after successful review. Turn off **Auto-approve after review** under **Changes** for manual file review. [Permissions and approval](docs/chat-studio.md#permissions-and-approval)
 
@@ -42,7 +44,7 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[Swarm queue](docs/screenshots/hive/queue.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
+[Knowledge & design](docs/screenshots/lab/knowledge.png) · [Swarm queue](docs/screenshots/hive/queue.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
 
 [First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat](docs/screenshots/lab/chat.png) · [Chat tools](docs/screenshots/lab/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 

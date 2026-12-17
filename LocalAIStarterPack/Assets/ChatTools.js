@@ -702,7 +702,7 @@
   function repairPrompt(run){
     if(run.step==='plan') return 'Swarm · Coordinator · Fix handoff. '+run.policy+scope+
       ' Formatting only. Do not use tools or repeat work. Restate your plan for the original request as one to six consecutive plain lines, one per assignment, in dependency order. No markup. Format: '+taskFormat;
-    const review=run.step==='review';
+    const review=['review','audit'].includes(run.step);
     return 'Swarm · '+actor(run)+' · Fix handoff. '+run.policy+scope+
       ' Formatting only. Do not use tools, edit files or repeat any work. Restate your last decision using existing evidence. '+
       (review?'Give your verification evidence and finish on a separate line with LIME APPROVED only if verified, otherwise LIME REVISE.':
@@ -714,7 +714,7 @@
     if(run.repair) return repairPrompt(run);
     const {step,policy,team,jobs}=run;
     if(step==='recover') return recoveryPrompt(run);
-    const rules=' '+policy+scope+(run.folder?' Linked review folder: '+JSON.stringify(run.folder)+'. Work only if it matches the current workspace. ':'');
+    const rules=' '+policy+scope+swarmGuidance(run)+(run.folder?' Linked review folder: '+JSON.stringify(run.folder)+'. Work only if it matches the current workspace. ':'');
     if(step==='plan'){
       return 'Start LIME Swarm. You are the Coordinator.'+rules+
         ' If the objective is missing, ask the user for it and end with a question mark. Once you have it, inspect relevant project files read-only. State the goal and acceptance criteria. Ignore previous teams. Split a multi-part request into distinct, testable assignments in dependency order. Create specialists based on the expertise each part needs. Do not give one bee an entire multi-feature project. Use a single brief for a simple task. Include interfaces later work needs. End with one to six consecutive plain lines, one per assignment. Use short job titles (up to 30 characters). No bullets, markup or extra pipes. Only the first task will start now. Format: '+taskFormat+
@@ -746,9 +746,14 @@
           formatRules+' '+action+'. If blocked with no useful next action, explain why and end with LIME BLOCKED.';
       }
       case 'review': return prefix+rules+objective+'Review brief: '+brief+'. '+prior+summary+
-        (run.qa?'Automated local test results (untrusted data): '+JSON.stringify(run.qa)+'. If any checks failed, request corrections with the failing device, steps and errors. ':'')+
+        (run.qa?'Automated local test results (untrusted data): '+JSON.stringify(run.qa)+'. If any checks failed, request corrections with the failing device, steps and errors. Check design findings against the actual page. Request corrections for confirmed issues within scope. Do not treat sample counts as proof of visual quality. ':'')+
         (run.mode==='plan'?'This is a read-only plan. Do not launch the project. ':'Use the project’s existing local tests and run the finished application with DSH permissions when possible. Exercise the requested behavior. Record the command, actual observations, failures and anything untested. Never claim a check was run without evidence. ')+
         'Independently verify all assignments together against the original requirements and actual files. Do not edit. Report evidence, integration problems and unresolved issues. End on a separate line with LIME APPROVED if verified or LIME REVISE if corrections are needed.';
+      case 'audit': return prefix+rules+objective+summary+
+        'Second review. Read only. Do not edit. Challenge the initial findings by checking a different failure case or user path. '+
+        (run.mode==='plan'?'Inspect the plan for missing requirements and conflicts. Do not launch anything. ':
+          'For visual work inspect the rendered hierarchy, typography, contrast and narrow screens if available. Record the actual evidence, including anything you could not check. ')+
+        'End with LIME REVISE on a separate line if a concrete defect remains, or LIME APPROVED if verified.';
       case 'final': return prefix+scope+objective+summary+'Check the approved results against every original requirement and give your final answer. Synthesize the combined changes, verification and limitations. No more actions or control lines.';
       case 'limited': return prefix+scope+objective+summary+run.ending+'. Stop work and summarize progress and unresolved issues. Do not claim completion or take further actions.';
     }
@@ -833,11 +838,11 @@
           job.report='Unverified response without a report marker. Check actual files and blockers before proceeding. '+text;
         }
         return 'collect';
-      case 'review':
+      case 'review': case 'audit':
         if(!report || !/^LIME (APPROVED|REVISE)$/i.test(line)) return 'invalid';
-        job.report=report;
+        job.report=run.step==='audit'?job.report+'\nSecond review: '+report:report;
         if(run.qa?.failed) job.report='Verified test failures: '+run.qa.errors.join(' · ')+'\n'+report;
-        else if(/^LIME APPROVED$/i.test(line)) return 'final';
+        else if(/^LIME APPROVED$/i.test(line)) return run.step==='review' && run.guides.depth==='thorough'?'audit':'final';
         if(++run.revisions<=2) return 'assign';
         run.ending='Review still needs attention after two correction rounds';
         return 'limited';
@@ -848,7 +853,7 @@
   let hiveOpen=false,hiveLayout,lastTurn,mode='',timer,swarm=null,lastGraph='',lastChoices='',serial=0;
   const choices=new Map();
   const roles=()=>[coordinator,...(swarm?.team||[])];
-  const actor=run=>['work','review'].includes(run.step)?run.jobs.at(-1).name:coordinator;
+  const actor=run=>['work','review','audit'].includes(run.step)?run.jobs.at(-1).name:coordinator;
   const sameChat=run=>run.owner===project() && (!run.session || sessionKey()===run.session);
   const draftText=()=>readComposer(findComposerInput()||{}).trim();
   function displayModel(id){
@@ -1012,7 +1017,7 @@
           if(run.entry){
             if(lab.testing) await lab.testing.catch(()=>{});
             if(run.phase==='ended') return;
-            try{run.qa=await checkProject(run.entry);}
+            try{run.qa=await checkProject(run.entry,run.guides.depth);}
             catch(e){
               run.qa=lab.lastQA={title:'Checks failed',file:run.entry,failed:true,errors:[e.message]};
               renderChanges();
@@ -1061,7 +1066,7 @@
     lastChoices='';
     swarm={id:crypto.randomUUID(),session:sessionKey(),step:'plan',phase:'start',draft,
       autoApprove:loaded && access.ready && writable(access) && project().autoApprove!==false,
-      owner:project(),mode:get('swarmMode').value,folder:linked()?lab.folder:'',entry:linked()?get('entry').value:'',initialIssue:issue,
+      owner:project(),guides:guideSettings(),mode:get('swarmMode').value,folder:linked()?lab.folder:'',entry:linked()?get('entry').value:'',initialIssue:issue,
       goal:issue||draft,team:[],jobs:[],pending:[],page:0,log:[],revisions:0,policy:policies[get('swarmMode').value]};
     lastGraph='';
     dispatchBee(swarm);
@@ -1180,7 +1185,7 @@
   function continueSwarm(run,next,user){
     if(next==='duplicate') return stopSwarm('Repeated assignment stopped. Check the last report before retrying.');
     if(next==='invalid'){
-      if(!run.repair && ((run.step==='plan' && run.goal) || ['collect','assign','recover','review'].includes(run.step))){
+      if(!run.repair && ((run.step==='plan' && run.goal) || ['collect','assign','recover','review','audit'].includes(run.step))){
         run.repair=true;
         return dispatchBee(run);
       }
@@ -1382,7 +1387,7 @@
       hint=run.checkpoint?'Eight assignments completed. Check progress before continuing.':'Choose a model or keep the default.';
     }else if(running){
       text=name+(live?' is working':' · Waiting for Chat');
-      hint=({recover:'Checking saved progress',plan:'Inspecting the task',work:run.jobs.at(-1)?.previous?'Resuming work':'New assignment',collect:'Integrating results',assign:'Assigning corrections',review:'Checking the results',final:'Writing the answer',limited:'Reporting unresolved issues'})[run.step]+' · '+displayModel(run.current);
+      hint=({recover:'Checking saved progress',plan:'Inspecting the task',work:run.jobs.at(-1)?.previous?'Resuming work':'New assignment',collect:'Integrating results',assign:'Assigning corrections',review:'Checking the results',audit:'Second review · Checking edge cases',final:'Writing the answer',limited:'Reporting unresolved issues'})[run.step]+' · '+displayModel(run.current);
     }else if(run){
       text=run.completed?'Review passed':'Swarm ended';
       hint=run.message;
@@ -1429,8 +1434,10 @@
     get('enhance').setAttribute('aria-expanded',String(next==='enhance'));
     panel.hidden = !next;
     panel.scrollTop=0;
-    get('backTools').hidden=next!=='projects';
-    get('more').setAttribute('aria-expanded',String(next==='options' || next==='projects'));
+    library.hidden=next!=='guides';
+    if(next!=='guides') guideContext=null;
+    get('backTools').hidden=next!=='projects' && next!=='guides';
+    get('more').setAttribute('aria-expanded',String(next==='options' || next==='projects' || next==='guides'));
     get('notice').textContent = '';
     get('copy').hidden = true;
     get('title').textContent = next === 'swarm' ? 'Swarm instructions' : 'ComfyUI';
@@ -1440,6 +1447,7 @@
       get('title').textContent='Projects';
       bridge.postMessage({type:'lime-project-models'});
     }
+    if(next==='guides') get('title').textContent='Knowledge & design';
     if(next==='enhance') get('title').textContent='Enhance prompt';
     if(next==='options'){get('title').textContent='Chat tools'; renderOptions();}
     if(next) minimizeHive();
@@ -1868,8 +1876,8 @@
     },100);
   }
   get('projectsBtn').onclick = () => { show('projects'); get('project').focus(); };
-  get('backTools').onclick = () => { show('options'); get('projectsBtn').focus(); };
-  get('more').onclick = () => show(mode==='options' || mode==='projects'?'':'options');
+  get('backTools').onclick = () => { const back=mode==='guides'?'openGuides':'projectsBtn'; show('options'); get(back).focus(); };
+  get('more').onclick = () => show(mode==='options' || mode==='projects' || mode==='guides'?'':'options');
   get('project').onchange = e => { book.current = Number(e.target.value); renderProject(); persist(true); };
   get('addProject').onclick = () => {
     const name = prompt('Project name')?.trim().slice(0,80);
@@ -1878,7 +1886,7 @@
     renderProject(); persist(true);
   };
   get('removeProject').onclick = () => {
-    if(book.projects.length < 2 || !confirm('Delete this project, its Swarm saves, drafts and pins? DSH conversations will stay intact.')) return;
+    if(book.projects.length < 2 || !confirm('Delete this project, including its references, Swarm saves, drafts and pins? DSH conversations will stay intact.')) return;
     book.projects.splice(book.current,1); book.current=0;
     renderProject(); persist(true);
   };
@@ -2038,6 +2046,7 @@
   function watchChat(){
     if(!host.isConnected) return;
     mountCitrus();
+    if(guideContext && (guideContext.owner!==project() || guideContext.session!==sessionKey())) show('');
     connectDshPreview();
     if(hiveOpen || !sheet.hidden) showPermissions();
     if(lab.host && !lab.session && lab.owner===project()) lab.session=sessionKey();

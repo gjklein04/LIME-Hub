@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 toolbar = Path(__file__).resolve().parents[1] / "LocalAIStarterPack/Assets/ChatTools.js"
@@ -45,5 +46,7 @@ window.run=text=>{document.querySelector('.thinkBody').textContent=text;stopBtn.
 </script>
 """
 
-modules=["ChatLab","PromptEnhancer","SwarmMemory","GpuQueue","Citrus"]
+modules=["ChatLab","ChatGuides","PromptEnhancer","SwarmMemory","GpuQueue","Citrus"]
 source=toolbar.read_text().replace("/* LIME_MODULES */","\n".join((toolbar.parent/(m+".js")).read_text() for m in modules))
+guides={file.stem.removeprefix("lime-"):file.read_text() for file in (toolbar.parent/"Knowledge").glob("lime-*.md")}
+source=source.replace("/* LIME_GUIDES */ {}",json.dumps(guides))

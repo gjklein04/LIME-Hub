@@ -39,7 +39,7 @@
         <div id="stage"></div><div id="labOutput" role="log"></div>
         <div class="actions-row"><input id="issue" type="text" maxlength="1800" placeholder="What happened? Include steps to reproduce." aria-label="Describe an issue"><button class="go" id="issueSwarm">Send issue to Swarm</button></div>
       </section>
-      <section id="checksPane" hidden><p>Launch the selected page at desktop and phone widths. Check startup, layout, broken assets and any project-provided window.limeTest() checks. The Reviewer repeats these checks before approval.</p>
+      <section id="checksPane" hidden><p>Launch the selected page at desktop and phone widths. Check startup, layout, broken assets and any window.limeTest() checks. Contrast and clipped labels are suggestions for review. Images and canvas art need visual inspection. The Reviewer repeats these checks before approval.</p>
         <div class="actions-row"><button id="checkNow" class="go">Run checks</button><label><input type="checkbox" id="autoQA" checked> Run during review</label></div>
         <div id="qaOutput">No checks yet.</div>
       </section>
@@ -188,6 +188,57 @@
   function probe(key,test){
     const send=(kind,text)=>parent.postMessage({key,kind,text:String(text).slice(0,500)},'*');
     const error=message=>send('error',message);
+    // Report measurable concerns as review evidence. A DOM sample cannot
+    // judge an illustration, a canvas or text over a photograph.
+    function inspectDesign(){
+      const rgb=value=>{
+        const m=/^rgb\((\d+), (\d+), (\d+)\)$/.exec(value);
+        if(!m) return null;
+        const [r,g,b]=m.slice(1).map(channel=>{
+          const v=Number(channel)/255;
+          return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
+        });
+        return .2126*r+.7152*g+.0722*b;
+      };
+      function surface(node){
+        let background=null;
+        for(let el=node;el;el=el.parentElement){
+          const css=getComputedStyle(el);
+          if(css.opacity!=='1' || css.mixBlendMode!=='normal' || css.filter!=='none') return null;
+          if(background!==null) continue;
+          if(css.backgroundImage!=='none') return null;
+          if(css.backgroundColor==='rgba(0, 0, 0, 0)') continue;
+          background=rgb(css.backgroundColor);
+          if(background===null) return null;
+        }
+        return background;
+      }
+      const warnings=new Set();
+      let tested=0;
+      for(const el of Array.from(document.querySelectorAll('h1,h2,h3,h4,p,label,button,a[href],[role="button"],li,span,small')).slice(0,240)){
+        const box=el.getBoundingClientRect(),css=getComputedStyle(el);
+        if(!box.width || !box.height || box.right<=0 || box.left>=innerWidth || css.visibility!=='visible' ||
+          el.closest('[hidden],[aria-hidden="true"],[inert]') || el.matches(':disabled')) continue;
+        const label=(el.innerText||'').trim().replace(/\s+/g,' ').slice(0,42);
+        if(!label) continue;
+        const target=el.localName+' “'+label+'”';
+        if(el.matches('button,[role="button"],a[href],label') && el.clientWidth && css.textOverflow!=='ellipsis' &&
+          (el.scrollWidth>el.clientWidth+2 && ['hidden','clip'].includes(css.overflowX) ||
+           el.scrollHeight>el.clientHeight+2 && ['hidden','clip'].includes(css.overflowY)))
+          warnings.add(target+' may clip its label');
+        if(css.textShadow!=='none' || ![...el.childNodes].some(n=>n.nodeType===3 && n.nodeValue.trim())) continue;
+        const fg=rgb(css.color),bg=surface(el);
+        if(fg===null || bg===null) continue;
+        tested++;
+        const size=parseFloat(css.fontSize);
+        const required=size>=24 || (size>=18.667 && Number(css.fontWeight)>=700)?3:4.5;
+        const ratio=(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+        if(ratio<required) warnings.add(target+' contrast '+ratio.toFixed(2)+':1 (target '+required+':1)');
+      }
+      if(tested) send('sample','Contrast sampled on '+tested+' text elements');
+      for(const warning of [...warnings].slice(0,6)) send('design',warning);
+    }
+
     addEventListener('error',e=>error(e.message?e.message+' (line '+e.lineno+')':'Failed to load '+(e.target.src||e.target.href||'resource')),true);
     addEventListener('unhandledrejection',e=>error(e.reason));
     const log=console.error;
@@ -204,6 +255,7 @@
           if(/^[a-zA-Z][\w.-]*$/.test(target) && !document.getElementById(target) && !document.getElementsByName(target).length)
             error('Missing link target #'+target);
         }
+        try{inspectDesign();}catch{send('sample','Visual sampling unavailable');}
         if(typeof window.limeTest==='function'){
           try{
             const r=await window.limeTest();
@@ -224,18 +276,21 @@
     const origin='https://'+lab.host;
     const base=origin+'/'+file.split('/').map(encodeURIComponent).join('/');
     const policy="default-src 'none'; script-src 'unsafe-inline' blob: "+origin+"; style-src 'unsafe-inline' "+origin+"; img-src data: blob: "+origin+"; font-src data: "+origin+"; media-src blob: "+origin+"; connect-src "+origin+"; form-action 'none'";
-    const errors=[],checks=[];
+    const errors=[],checks=[],design=[];
+    let sample='';
     const done=new Promise(resolve=>{
       const timeout=setTimeout(()=>{errors.push('Page or test timed out');finish();},9000);
       function finish(){
         clearTimeout(timeout);
         if(test) { frame.remove();window.removeEventListener('message',receive); }
-        resolve({width,errors,checks});
+        resolve({width,errors,checks,design,sample});
       }
       function receive(e){
         if(e.source!==frame.contentWindow || e.data?.key!==key || typeof e.data.text!=='string') return;
         const text=e.data.text.slice(0,500);
         if(e.data.kind==='error' && errors.length<16) errors.push(text);
+        if(e.data.kind==='sample') sample=text;
+        if(e.data.kind==='design' && design.length<6) design.push(text.slice(0,150));
         if(e.data.kind==='check' && checks.length<10) checks.push(text);
         if(!test){
           if(e.data.kind==='step') lab.steps=[...lab.steps.slice(-4),text];
@@ -279,21 +334,24 @@
       if(version===previewVersion && !sheet.hidden) launchFrame(html,file,get('device').value.split(',').map(Number),false);
     }catch(e){labError(e);}
   }
-  async function checkProject(file=get('entry').value){
+  async function checkProject(file=get('entry').value,depth=guideSettings().depth){
     if(lab.testing) return lab.testing;
     lab.testing=(async()=>{
       get('qaOutput').textContent='Launching project…';
       if(!file) throw new Error('Select a local HTML entry first.');
       if(!lab.entries.includes(file)) throw new Error('Missing HTML entry: '+file);
       const html=await labRequest('html',{file});
-      const lines=[],errors=[];
-      for(const size of [[1280,800],[390,844]]){
+      const lines=[],errors=[],design=[];
+      const sizes=[[1280,800],[390,844]];
+      if(depth==='thorough') sizes.push([320,640]);
+      for(const size of sizes){
         const check=await launchFrame(html,file,size,true);
-        lines.push(check.width+'px · '+(check.errors.length?'Failed':'Startup and layout passed')+' · '+(check.checks.join(', ')||'No functional hook'));
+        lines.push(check.width+'px · '+(check.errors.length?'Failed':'Startup and layout passed')+' · '+(check.checks.join(', ')||'No functional hook')+(check.sample?' · '+check.sample:''));
         errors.push(...check.errors.map(e=>size[0]+'px · '+e));
-        get('qaOutput').textContent=[...lines,...errors].join('\n');
+        design.push(...check.design.map(d=>size[0]+'px · '+d));
+        get('qaOutput').textContent=[...lines,...errors,...(design.length?['Design · Review these findings',...design]:[])].join('\n');
       }
-      lab.lastQA={title:errors.length?'Checks failed · '+errors.length+' issues':'Desktop and phone checks passed',file,failed:!!errors.length,lines,errors};
+      lab.lastQA={title:errors.length?'Checks failed · '+errors.length+' issues':design.length?'Design review · '+design.length+' findings':'Desktop and phone checks passed',file,failed:!!errors.length,lines,errors,design};
       renderChanges();
       return lab.lastQA;
     })();

@@ -5,6 +5,14 @@ using System.Text.Json.Nodes;
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    var assembly=typeof(PromptStream).Assembly;
+    foreach (var id in new[]{"visual","interface","game","research","engineering"})
+    {
+        using var guide = new StreamReader(assembly.GetManifestResourceStream($"lime-{id}.md")!);
+        var text=guide.ReadToEnd();
+        Check(text.Contains($"name: lime-{id}") && text.Contains("## ") && text.Length>800, $"guide {id}");
+    }
+    Console.WriteLine("Five embedded knowledge guides passed");
     var counts=new List<int>();
     using var stream=new StringContent("""
         data: {"choices":[{"delta":{"reasoning_content":"ignore"}}]}

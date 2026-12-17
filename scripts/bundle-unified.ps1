@@ -15,7 +15,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputDir = "dist\LIME-Harness-Unified-win-x64",
-    [string]$ZipPath = "dist\LIME-Harness-v4.7.3-Unified-win-x64.zip",
+    [string]$ZipPath = "dist\LIME-Harness-v4.7.4-Unified-win-x64.zip",
     [switch]$PreferLocalInstalls,
     [switch]$SkipZip
 )
@@ -47,6 +47,12 @@ try {
         -p:PublishSingleFile=true `
         -o $FullOut
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+
+    foreach ($guide in @("visual","interface","game","research","engineering")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $FullOut "Knowledge\lime-$guide.md") -PathType Leaf)) {
+            throw "Missing bundled LIME guide: $guide"
+        }
+    }
 
     $StrataDest = Join-Path $FullOut "runtimes\strata"
     $DshDest = Join-Path $FullOut "runtimes\dsh"

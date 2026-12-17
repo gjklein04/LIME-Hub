@@ -1097,8 +1097,11 @@ public sealed partial class MainForm
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
                     BuildLimeHarnessEmbedScript(AppleTheme.Current.IsDark));
                 SetupProjectAssets(_chatWebView.CoreWebView2);
-                var modules = new[] { "ChatLab.js", "PromptEnhancer.js", "SwarmMemory.js", "GpuQueue.js", "Citrus.js" };
-                var script = ChatResource("ChatTools.js").Replace("/* LIME_MODULES */", string.Join("\n", modules.Select(ChatResource)));
+                var modules = new[] { "ChatLab.js", "ChatGuides.js", "PromptEnhancer.js", "SwarmMemory.js", "GpuQueue.js", "Citrus.js" };
+                var guides = new[] { "visual", "interface", "game", "engineering", "research" }
+                    .ToDictionary(id => id, id => ChatResource($"lime-{id}.md"));
+                var script = ChatResource("ChatTools.js").Replace("/* LIME_MODULES */", string.Join("\n", modules.Select(ChatResource)))
+                    .Replace("/* LIME_GUIDES */ {}", JsonSerializer.Serialize(guides));
                 await _chatWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
 
                 _chatWebView.KeyDown += (_, ke) =>

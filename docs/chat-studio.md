@@ -2,9 +2,27 @@
 
 Click **Swarm** or **ComfyUI** to send a guided prompt in embedded Chat. The assistant is asked to clarify your goal before using tools. If you already have a draft, LIME asks before including it. Use the adjacent arrow for presets or manual workflows. Standalone DSH is unchanged.
 
+## Knowledge and design
+
+Open **Chat tools → Knowledge & design**. Settings belong to the displayed LIME project. New Swarms keep their original settings when you resume them.
+
+- **Auto** matches up to two offline guides to the brief or current assignment using keywords. It adds short, task-specific guidance to Swarm and Enhance.
+- **Thorough** includes more guidance and asks the Reviewer to challenge the first result using another edge case or user path. A second approval is required before the Coordinator finishes. Linked HTML checks also use a 320 px viewport. Expect more model time.
+- **Off** disables automatic guide text in Swarm and Enhance. Existing tests and normal review still run.
+
+For visual tasks, choose **Follow the project**, **Editorial**, **Technical** or **Playful**. The palette previews a direction. Existing brand requirements and your request take priority. For example, try a technical flight dashboard and ask for a map that stays readable on a phone.
+
+The bundle includes five guides covering graphic design, interface design, game art and motion, engineering, and research. Embedded DSH can discover them as skills with its default skill settings. If you already configured a custom bundled skill directory, LIME leaves it in place. For explicit control, choose a reference in the panel and click **Add to draft**. You can edit it before sending. The guides provide working methods. They do not update model weights, download current facts or give a text-only model vision.
+
+### Local references
+
+Expand **Project notes & reference files**. Import up to four UTF-8 Markdown or text files per project, up to 128 KB each. A copy is stored as plain text in the local project library. Use trusted documents and avoid secrets. Remove and reimport a file to update its copy.
+
+Type keywords or reopen the panel with a draft. LIME matches distinct words against notes and document excerpts and shows up to three results with source lines for imported files. Only **Add excerpts to draft** copies those passages to Chat. Read them before sending to your selected provider. Removing a file leaves the original, previous messages and drafts intact.
+
 ## Enhance a prompt
 
-Type your idea and click **Enhance** beside ComfyUI. **Ask me questions** uses the running Strata model to clarify your goal. Answer the questions that matter and choose **Build detailed prompt**. Review the result, then choose **Use in Chat** to replace your draft or **Copy** to keep both versions. You decide when to send. **Offline template** works without a loaded model. The embedded plugin sends the brief and answers to local Strata and has no project tools.
+Type your idea and click **Enhance** beside ComfyUI. **Ask me questions** uses the running Strata model to clarify your goal. Answer the questions that matter and choose **Build detailed prompt**. Review the result, then choose **Use in Chat** to replace your draft or **Copy** to keep both versions. You decide when to send. **Offline template** works without a loaded model. Enhance sends the brief, answers and any matching built-in guidance to local Strata. It cannot inspect project files.
 
 ## Permissions and approval
 
@@ -26,7 +44,7 @@ For linked projects with a recognized writable mode, LIME marks the current run�
 1. Open your project in DSH. Under **Chat tools → Project testing & changes**, use **Link folder** to select the same trusted project directory. This grants access to local files for the current Chat page. It does not switch DSH workspaces. Link before starting Swarm.
 2. Select an HTML page and device size. The preview scales to fit and refreshes after local saves. Turn off **Live reload** to keep the current view. The frame runs local scripts. It limits network access, forms, storage and navigation. Use trusted projects with local dependencies. A build or development server may still be needed for source projects.
 3. **Send issue to Swarm** includes your description, the page and viewport, up to five recent click targets and five errors. Check for private data before sending. The Coordinator starts a new task.
-4. **Test results → Run checks** runs desktop and phone previews. LIME checks for startup errors, missing resources, blank content, missing link targets and horizontal overflow. Each size has a nine-second timeout. Keep **Run during review** on to repeat these checks before Swarm approves the selected page. Failures go back to the Coordinator for up to two correction rounds, even if the Reviewer says the page passed. Read-only plans skip automatic launches.
+4. **Test results → Run checks** runs desktop and phone previews. LIME checks for startup errors, missing resources, blank content, missing link targets and horizontal overflow. For visible text with a solid background it samples contrast and flags potentially clipped controls. These are findings for the Reviewer to confirm. Text over photographs, gradients and canvas art needs visual inspection. Each size has a nine-second timeout. Keep **Run during review** on to repeat these checks before Swarm approves the selected page. Failures go back to the Coordinator for up to two correction rounds, even if the Reviewer says the page passed. Read-only plans skip automatic launches.
 5. **Changes** shows supported files added, changed or deleted during specialist turns. Click a filename to compare versions. After Swarm stops, **Approve** keeps a pending file and **Undo file** restores the earlier copy or removes a new file after confirmation. Edits have already been written to disk. Newer edits block undo. Manual edits during a turn can appear under the bee’s name. Keep a separate backup.
 
 For a functional test, expose a function in the page. It may return a promise. Throw an error or return false on failure. For example, a counter with a reset button could use this check.

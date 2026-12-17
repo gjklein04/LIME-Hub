@@ -1,4 +1,4 @@
-LIME Harness 4.7.3 | Windows x64
+LIME Harness 4.7.4 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -25,6 +25,9 @@ LIME Harness 4.7.3 | Windows x64
    Read Only limits Swarm to planning. Full access allows broader commands
    and continuous handoffs. Use it only with trusted work.
    In Changes, turn off Auto-approve after review for manual file review.
+   Open Chat tools > Knowledge & design for local guides and references.
+   Auto matches guides to Swarm and Enhance. Choose Thorough for an extra
+   Swarm review. Set a visual direction or follow the existing project.
    Use Enhance beside ComfyUI to turn a short idea into a detailed draft.
    Link your trusted DSH folder under Chat tools > Project testing & changes
    before starting Swarm. Preview HTML, test it and review completed edits.

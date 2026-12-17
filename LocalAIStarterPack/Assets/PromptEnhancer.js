@@ -22,12 +22,12 @@
   function openEnhance(){
     if(mode==='enhance') return show('');
     const draft=draftText(),session=sessionKey();
-    if(!editContext || editContext.session!==session || editContext.draft!==draft){
-      editContext={draft,session};
+    if(!editContext || editContext.session!==session || editContext.draft!==draft || editContext.owner!==project()){
+      editContext={draft,session,owner:project()};
       get('idea').value=draft;
       get('enhanced').hidden=get('interview').hidden=get('composeBrief').hidden=true;
       get('interview').replaceChildren();
-      get('enhanceStatus').textContent='Uses local Strata. Only this brief and your answers go to the model.';
+      get('enhanceStatus').textContent='Uses local Strata. Uses your brief, answers and matching built-in guides.';
     }
     show('enhance');
     get('idea').focus();
@@ -71,7 +71,9 @@
     if(!goal) return get('idea').focus();
     const readAnswers=()=>[...get('interview').querySelectorAll('textarea')].map(el=>[el.dataset.question,el.value.trim()]).filter(a=>a[1]);
     const answers=readAnswers();
+    const reference=guidance([goal,...answers.map(a=>a[1])].join(' '),guideSettings(),'enhance');
     if(!ask && offline) return presentBrief(['Objective',goal,'Requirements',...answers.map(([q,a])=>q+' '+a),
+      ...(reference?['Relevant guidance',reference]:[]),
       'Approach','State assumptions and clarify any blocking decisions. Outline the steps, deliver the requested result and handle relevant edge cases.',
       'Verification','Check each requirement, show evidence, and explain any remaining limitations.'].join('\n\n'));
     if(enhanceTicket) return;
@@ -89,8 +91,8 @@
       enhanceTicket=++serial;
       showProgress();
       bridge.postMessage({type:'lime-activity',busy:false});
-      bridge.postMessage({type:'lime-enhance',ticket:enhanceTicket,ask,input:JSON.stringify({goal,answers:ask?[]:answers})});
-    },()=>context===editContext && get('idea').value.trim()===goal && (ask || JSON.stringify(readAnswers())===JSON.stringify(answers)),
+      bridge.postMessage({type:'lime-enhance',ticket:enhanceTicket,ask,input:JSON.stringify({goal,answers:ask?[]:answers,reference})});
+    },()=>context===editContext && context.owner===project() && get('idea').value.trim()===goal && (ask || JSON.stringify(readAnswers())===JSON.stringify(answers)),
       ()=>{endProgress();if(editContext===context) get('enhanceStatus').textContent='Cancelled.';});
     if(!get('enhanceProgress').hidden) showProgress();
   }
@@ -101,7 +103,7 @@
     if(data?.type!=='lime-enhanced' || data.ticket!==enhanceTicket) return;
     enhanceTicket=null;
     endProgress();
-    if(editContext!==enhancer.context || editContext.session!==sessionKey()) return;
+    if(editContext!==enhancer.context || editContext.owner!==project() || editContext.session!==sessionKey()) return;
     if(data.error) {get('enhanceStatus').textContent=data.error;return;}
     if(enhancer.dataset.step==='write') return presentBrief(data.answer);
     try{
@@ -123,7 +125,7 @@
   get('copyBrief').onclick=()=>navigator.clipboard.writeText(get('improved').value).then(()=>get('enhanceStatus').textContent='Copied.').catch(()=>get('improved').select());
   get('useBrief').onclick=()=>{
     const editor=findComposerInput(), text=get('improved').value.trim();
-    if(!text || !editor || sessionKey()!==editContext.session || draftText()!==editContext.draft || hasFiles() || swarmRunning()){
+    if(!text || !editor || project()!==editContext.owner || sessionKey()!==editContext.session || draftText()!==editContext.draft || hasFiles() || swarmRunning()){
       get('enhanceStatus').textContent='Chat or draft changed. Copy the result to keep both versions.';return;
     }
     editor.focus();

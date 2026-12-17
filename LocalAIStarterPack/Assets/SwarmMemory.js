@@ -80,7 +80,7 @@
     const entry={runId:run.id,date:Date.now(),goal:run.goal,mode:run.mode,progress:run.progress,folder:run.folder,entry:run.entry,session:run.session,
       step:run.step,phase:run.phase,completed:!!run.completed,choices:[...choices],revisions:run.revisions,
       pick:get('pickModels').checked,qa:run.qa,
-      pending:run.pending,
+      pending:run.pending,guides:run.guides,
       jobs:run.jobs.map(({name,task,context,check,report})=>({name,task,context,check,report:clip(report,24000)})),
       log:run.log.map(({name,job,time,model})=>({name,time,model,index:job?run.jobs.indexOf(job):-1}))};
     const old=checkpoints(run.owner);
@@ -137,6 +137,7 @@
     get('pickModels').checked=saved.pick;
     const log=saved.log.map(row=>({...row,job:jobs[row.index]||null}));
     swarm={id:crypto.randomUUID(),owner:project(),mode:saved.mode,
+      guides:saved.guides?guideSettings({guideDepth:saved.guides.depth,guideStyle:saved.guides.style}):guideSettings(),
       autoApprove:loaded && access.ready && writable(access) && project().autoApprove!==false,goal:saved.goal,progress:saved.progress,
       session:sessionKey(),draft:'',team,jobs,pending,log,folder:saved.folder,entry:saved.entry,revisions:saved.revisions,page:0,
       policy:policies[saved.mode],qa:saved.qa,step:'recover',phase:saved.completed?'ended':'start',
