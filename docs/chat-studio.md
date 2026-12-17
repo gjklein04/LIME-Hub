@@ -107,9 +107,11 @@ Click the green panel icon at the top left to expand navigation. Hovering keeps 
 
 Load one Strata model, select the running model in embedded Chat and click **Swarm**. Describe your task when asked. You can also type `/swarm <task>`. Use the arrow beside **Swarm** to open the panel without sending anything. Choose automatic editing, read-only planning or debugging. These modes give the model instructions. DSH still controls workspace permissions and tool approvals.
 
-1. The Coordinator starts alone. It inspects the project, identifies dependencies and creates one bee for the first task it can tackle. Each title comes from the expertise needed for that assignment. Expand the assignment to see the context and how to check success.
+1. The Coordinator starts alone. It inspects the project and can plan up to six assignments at once, in dependency order. For a small task it may choose a single specialist. Expand **Up next** to see the queue. Later decisions can add more specialists or reuse a bee.
 2. After each report, the Coordinator checks the result and decides what to do next. For an HTML flight simulator, it might create a Flight Physics bee to calculate altitude and roll. Once the flight data is available, a WebGL Renderer could use it to draw the horizon. These are example choices. Each project starts with an empty team.
 3. The Coordinator requests a Reviewer when it has integrated the work. If the Reviewer finds the horizon tilts the wrong way, the Coordinator can bring back the WebGL Renderer. Returning bees receive a fresh brief and an excerpt of their previous report. After approval the Coordinator summarizes the combined results. After two unsuccessful correction rounds it reports unresolved issues.
+
+A specialist’s reply without the expected report marker goes back to the Coordinator as unverified information. If the Coordinator tries to skip queued work without providing evidence or a handoff from the Coordinator or Reviewer is malformed, LIME requests one corrected response. If that fails, check the last reply in Chat before resuming. LIME never treats ordinary prose as approval.
 
 Each bee has its own color. The working bee bobs and the resting bees show a small Z. The arrows follow handoffs. There is no fixed team size. Browse six bees at a time around the Coordinator with the arrow buttons. The graph follows the next handoff automatically. Expand **Handoff history** to inspect the tasks and reports. Hover over an entry for the model.
 
@@ -117,7 +119,7 @@ Outside Full access, the panel pauses before the next assignment after each grou
 
 ### Resume work
 
-Reopen the same project and DSH chat. Open the arrow beside **Swarm**, expand **Resume Swarm** and click **Resume**. After restarting, reopen the original DSH workspace and link the same folder again if you used project testing. The Coordinator checks the workspace against the saved goal, assignments, reports and recent checks before assigning further work. You may need to approve model switches again. After a successful run choose **View history**.
+Reopen the same project and DSH chat. Open the arrow beside **Swarm**, expand **Resume Swarm** and click **Resume**. After restarting, reopen the original DSH workspace and link the same folder again if you used project testing. The Coordinator checks the workspace against the saved goal, assignments, queued tasks, reports and recent checks before assigning further work. You may need to approve model switches again. After a successful run choose **View history**.
 
 Switching chats stops automatic handoffs and keeps the previous chat’s save. Two chats in the same folder can have different bees, goals and progress. If a browser test is still running, the panel shows its activity. If a draft prevents the next handoff, save or clear it and click **Continue**.
 

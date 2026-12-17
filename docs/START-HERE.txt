@@ -1,4 +1,4 @@
-LIME Harness 4.7.2 | Windows x64
+LIME Harness 4.7.3 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -17,8 +17,8 @@ LIME Harness 4.7.2 | Windows x64
    Disable draft saving in Chat tools to clear those copies.
    Open Chat. Models lets you change the active provider. Unsloth
    options appear only when configured locally. Click Swarm to have the
-   Coordinator create or reuse one bee at a time. Expand an assignment to
-   see its context and success check. The Reviewer checks the combined work.
+   Coordinator plan assignments. Expand Up next to see queued bees. One bee
+   works at a time. The Reviewer checks the combined work.
    Bees share the loaded Strata model. To assign other installed models,
    click the arrow beside Swarm and select Choose models before work.
    Change access below your Chat draft. Swarm follows DSH permissions.

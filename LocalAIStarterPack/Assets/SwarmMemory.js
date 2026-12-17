@@ -80,6 +80,7 @@
     const entry={runId:run.id,date:Date.now(),goal:run.goal,mode:run.mode,progress:run.progress,folder:run.folder,entry:run.entry,session:run.session,
       step:run.step,phase:run.phase,completed:!!run.completed,choices:[...choices],revisions:run.revisions,
       pick:get('pickModels').checked,qa:run.qa,
+      pending:run.pending,
       jobs:run.jobs.map(({name,task,context,check,report})=>({name,task,context,check,report:clip(report,24000)})),
       log:run.log.map(({name,job,time,model})=>({name,time,model,index:job?run.jobs.indexOf(job):-1}))};
     const old=checkpoints(run.owner);
@@ -116,12 +117,18 @@
     const access=dshAccess();
     if(!saved.completed && saved.mode!=='plan' && access.mode==='read')
       return notify('DSH is Read Only. Change access in Chat before resuming edits.');
-    const jobs=[],team=[];
+    const jobs=[],team=[],pending=saved.pending??[];
+    if(!Array.isArray(pending) || pending.length>5) return notify('Invalid saved queue.');
     if(!Object.hasOwn(policies,saved.mode) || !Array.isArray(saved.jobs) || !Array.isArray(saved.log)) return notify('Invalid saved Swarm.');
     for(const item of saved.jobs){
       if((item.name!==reviewer && cleanRole(item.name)!==item.name) ||
          ![item.name,item.task,item.context,item.check,item.report].every(v=>typeof v==='string')) return notify('Invalid saved bee.');
       jobs.push({...item,previous:jobs.findLast(job=>job.name===item.name)});
+      if(!team.includes(item.name)) team.push(item.name);
+    }
+    for(const item of pending){
+      if(!item || ![item.name,item.task,item.context,item.check].every(v=>typeof v==='string' && v.trim() && v.length<=800) ||
+        cleanRole(item.name)!==item.name) return notify('Invalid queued assignment.');
       if(!team.includes(item.name)) team.push(item.name);
     }
     choices.clear();
@@ -131,7 +138,7 @@
     const log=saved.log.map(row=>({...row,job:jobs[row.index]||null}));
     swarm={id:crypto.randomUUID(),owner:project(),mode:saved.mode,
       autoApprove:loaded && access.ready && writable(access) && project().autoApprove!==false,goal:saved.goal,progress:saved.progress,
-      session:sessionKey(),draft:'',team,jobs,log,folder:saved.folder,entry:saved.entry,revisions:saved.revisions,page:0,
+      session:sessionKey(),draft:'',team,jobs,pending,log,folder:saved.folder,entry:saved.entry,revisions:saved.revisions,page:0,
       policy:policies[saved.mode],qa:saved.qa,step:'recover',phase:saved.completed?'ended':'start',
       completed:saved.completed,message:'Saved history'};
     lastChoices=lastGraph='';
@@ -145,5 +152,5 @@
       ' Read-only reconciliation. Compare the current project with this saved objective, summary and reports. Never repeat a completed edit. Reuse a specialist by exact name. Summarize remaining work. '+
       JSON.stringify({goal:run.goal,summary:run.progress,folder:run.folder,records:records.slice(-20),team:run.team,checks:run.qa})+
       ' '+formatRules+' Assign just the next missing task with '+taskFormat+
-      '. If integrated, end with LIME REVIEW: what to verify | integrated results | acceptance criteria. If blocked, explain and end with LIME BLOCKED.';
+      queueInstructions(run)+'. If integrated, end with LIME REVIEW: what to verify | integrated results | acceptance criteria. If blocked, explain and end with LIME BLOCKED.';
   }

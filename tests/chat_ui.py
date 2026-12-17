@@ -212,7 +212,15 @@ with sync_playwright() as p:
     expect(el("#beeList select")).to_have_count(1)
     assert "Build a 3D flight simulator in HTML" in prompt()
     assert not any(title in prompt() for title in ["UI Editor","Core Programmer","Flight Physics","WebGL Renderer"])
-    handoff("LIME TASK: Flight Physics | Model lift | Browser sim | Level flight is stable","Flight Physics")
+    handoff("I will start with flight physics.","Coordinator")
+    assert "Fix handoff" in prompt()
+    page.evaluate("""()=>{
+      reply('');
+      document.querySelector('section').lastChild.firstChild.innerHTML=
+        'Flight simulation<br>LIME TASK: Flight Physics | Model lift | <code>index.html</code> | Level flight is stable';
+    }""")
+    expect(el("#activity")).to_have_text("Flight Physics is working")
+    assert "index.html" in prompt()
     expect(el("#beeList select")).to_have_count(2)
     assert "Build a 3D flight simulator in HTML" in prompt()
     handoff("Flight state exposes altitude in meters.\nLIME REPORT","Coordinator")
@@ -238,6 +246,15 @@ with sync_playwright() as p:
         assert 'replace this chat' in dialog.message
         dialog.accept()
     page.on("dialog",replace_run)
+    # An interrupted response is never treated as an unmarked report.
+    el("#swarmKick").click()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    handoff(first,"UI Editor")
+    page.evaluate("""()=>{
+        reply("Partially changed.");
+        document.querySelector("section").lastChild.insertAdjacentHTML("beforeend",'<span class="dsh_stopped">Stopped</span>');
+    }""")
+    expect(el("#swarmHint")).to_contain_text("Chat interrupted")
     # A specialist cannot schedule more work. Replaying a brief cannot spin.
     for invalid in ["LIME REPORT","LIME TASK: Other | Do more | Files | Check"]:
         el("#swarmKick").click()
@@ -261,7 +278,11 @@ with sync_playwright() as p:
     draft.fill("")
     el("#resumeSwarm").click()
     expect(el("#activity")).to_have_text("UI Editor is working")
-    page.evaluate("reply('No result')")
+    handoff("Spacing is finished. I checked the narrow layout.","Coordinator")
+    assert "Unverified response" in prompt()
+    handoff("All done.","Coordinator")
+    assert "Fix handoff" in prompt()
+    page.evaluate("reply('Still missing the required handoff.')")
     expect(el("#activity")).to_have_text("Swarm ended")
     el("#swarmKick").click()
     expect(el("#activity")).to_have_text("Coordinator is working")
