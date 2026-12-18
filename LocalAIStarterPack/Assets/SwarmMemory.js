@@ -4,7 +4,7 @@
   savedBox.style.cssText='font-size:12px;margin:10px 0;color:var(--fg-2)';
   savedBox.innerHTML=`<summary style="cursor:pointer">Saved Swarm</summary>
     <p id="savedGoal"></p><div class="actions-row"><button id="continueRun" class="go">Resume</button><button id="forgetRun">Delete save</button></div>
-    <p>Saved for this chat. The Coordinator checks the workspace before resuming.</p>`;
+    <p>With Swarm on, send a follow-up to continue unfinished work. The Coordinator checks the workspace first.</p>`;
   get('swarmMode').after(savedBox);
   get('drafts').parentElement.insertAdjacentHTML('afterend','<label style="display:block;margin-top:8px"><input id="saveRuns" type="checkbox" checked> Save Swarm progress on this PC</label>');
   function swarmRunning(){return !!swarm && swarm.phase!=='ended';}
@@ -77,9 +77,12 @@
     get('continueRun').textContent=saved.completed?'View history':'Resume';
   }
   function saveRun(run){
+    // A failed route or cancelled send must not persist an unsent update
+    // or overwrite the checkpoint it was going to resume.
+    if(run.pendingUpdate) return;
     if(!loaded || book.saveRuns===false || !run.owner || !run.goal || !book.projects.includes(run.owner)) return;
-    const entry={runId:run.id,date:Date.now(),goal:run.goal,mode:run.mode,progress:run.progress,folder:run.folder,entry:run.entry,session:run.session,
-      step:run.step,phase:run.phase,completed:!!run.completed,choices:[...choices],revisions:run.revisions,
+    const entry={runId:run.id,date:Date.now(),goal:run.goal,followUp:run.followUp,mode:run.mode,progress:run.progress,folder:run.folder,entry:run.entry,session:run.session,
+      step:run.step,phase:run.phase,completed:!!run.completed,choices:[...choices],projectWide:run.projectWide,
       pick:get('pickModels').checked,qa:run.qa,
       pending:run.pending,guides:run.guides,
       jobs:run.jobs.map(({name,task,context,check,report})=>({name,task,context,check,report:clip(report,24000)})),
@@ -112,6 +115,10 @@
     const saved=currentSave();
     if(!saved || swarmRunning() || (!saved.completed && (gpuBusy() || draftText() || hasFiles())))
       return notify('Wait for the current job and clear your draft before resuming.');
+    restoreSwarm(saved);
+  };
+  function restoreSwarm(saved,{draft='',issue='',choice=null}={}){
+    if(swarmRunning() || saved!==currentSave()) return;
     if(!saved.completed && saved.folder && (!linked() || saved.folder!==lab.folder)){
       openLab();return labError(new Error('Relink the original folder before resuming: '+saved.folder));
     }
@@ -120,7 +127,7 @@
       return notify('DSH is Read Only. Change access in Chat before resuming edits.');
     const jobs=[],team=[],pending=saved.pending??[];
     if(!Array.isArray(pending) || pending.length>5) return notify('Invalid saved queue.');
-    if(!Object.hasOwn(policies,saved.mode) || !Array.isArray(saved.jobs) || !Array.isArray(saved.log)) return notify('Invalid saved Swarm.');
+    if(!Object.hasOwn(policies,saved.mode) || !Array.isArray(saved.jobs) || !Array.isArray(saved.log) || !Array.isArray(saved.choices)) return notify('Invalid saved Swarm.');
     for(const item of saved.jobs){
       if((item.name!==reviewer && cleanRole(item.name)!==item.name) ||
          ![item.name,item.task,item.context,item.check,item.report].every(v=>typeof v==='string')) return notify('Invalid saved bee.');
@@ -134,25 +141,30 @@
     }
     choices.clear();
     for(const [key,value] of saved.choices) if(typeof value==='string' && (team.includes(key)||key===coordinator)) choices.set(key,value);
-    get('swarmMode').value=saved.mode;
+    const mode=get('swarmMode').value==='plan'?'plan':saved.mode;
+    get('swarmMode').value=mode;
     get('pickModels').checked=saved.pick;
     const log=saved.log.map(row=>({...row,job:jobs[row.index]||null}));
-    swarm={id:crypto.randomUUID(),owner:project(),mode:saved.mode,
+    swarm={id:crypto.randomUUID(),owner:project(),mode,
+      pendingUpdate:draft||issue,followUp:saved.followUp,choice,initialIssue:issue,
       guides:saved.guides?guideSettings({guideDepth:saved.guides.depth,guideStyle:saved.guides.style}):guideSettings(),
       autoApprove:loaded && access.ready && writable(access) && project().autoApprove!==false,goal:saved.goal,progress:saved.progress,
-      session:sessionKey(),draft:'',team,jobs,pending,log,folder:saved.folder,entry:saved.entry,revisions:saved.revisions,page:0,
-      policy:policies[saved.mode],qa:saved.qa,step:'recover',phase:saved.completed?'ended':'start',
+      session:sessionKey(),draft,team,jobs,pending:[...pending],log,folder:saved.folder,entry:saved.entry,projectWide:saved.projectWide || projectRequest(saved.goal) || projectRequest(draft),page:0,
+      policy:policies[mode],qa:saved.qa,step:'recover',phase:saved.completed?'ended':'start',
       completed:saved.completed,message:'Saved history'};
     lastChoices=lastGraph='';
     savedBox.open=false;
     activity();
     if(!saved.completed) dispatchBee(swarm);
-  };
+  }
   function recoveryPrompt(run){
     const records=run.jobs.map(j=>[j.name,clip(j.task,200),clip(j.check,140),clip(j.report,400)||'Interrupted. Inspect actual files first.']);
     return 'Swarm · Coordinator · Resume. '+run.policy+scope+
       ' Read-only reconciliation. Compare the current project with this saved objective, summary and reports. Never repeat a completed edit. Reuse a specialist by exact name. Summarize remaining work. '+
-      JSON.stringify({goal:run.goal,summary:run.progress,folder:run.folder,records:records.slice(-20),team:run.team,checks:run.qa})+
+      (run.pendingUpdate?' The current user message updates this same task. Prioritize it while preserving the saved work and queue. If clarification is essential, ask a question ending in a question mark. ':'')+
+      (currentSelection().tools.includes('comfy')?' Delegate requested media work to a specialist using the local ComfyUI bridge. ':'')+
+      JSON.stringify({goal:run.goal,latestUpdate:run.followUp,summary:run.progress,folder:run.folder,records:records.slice(-20),team:run.team,checks:run.qa})+
       ' '+formatRules+' Assign just the next missing task with '+taskFormat+
-      queueInstructions(run)+'. If integrated, end with LIME REVIEW: what to verify | integrated results | acceptance criteria. If blocked, explain and end with LIME BLOCKED.';
+      (needsIntegration(run)?integrationRule:run.pending.length?queueInstructions(run):'. If integrated, end with LIME REVIEW: what to verify | integrated results | acceptance criteria.')+
+      ' If blocked, explain and end with LIME BLOCKED.';
   }

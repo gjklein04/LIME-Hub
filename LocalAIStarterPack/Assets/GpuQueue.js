@@ -121,6 +121,8 @@
     },()=>empty() && run.completed && choice===currentSelection(),()=>{
       if(empty()) insert(draft);
     });
+    // A sent draft no longer blocks the handoff holding the GPU queue.
+    if(run.phase==='paused' && empty() && canSendBee(run)) dispatchBee(run);
   }
   window.addEventListener('click',queueManual,true);
   window.addEventListener('keydown',queueManual,true);

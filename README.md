@@ -4,7 +4,7 @@
 
 <h1 align="center">LIME Harness — Local AI Model Environment</h1>
 
-## Using LIME Harness 4.7.8
+## Using LIME Harness 4.7.9
 
 **Hub** shows the active Strata model, enabled plugins, DeepSeek Harness status and live CPU, memory, GPU and VRAM readings when available. Click **Choose model** to switch. DeepSeek Harness opens in its own window when startup finishes. Close that window to return to the Hub. Keep LIME running to keep your session open.
 
@@ -16,13 +16,13 @@ Click **ComfyUI** or **Enhance** to turn it on for the current chat. Click again
 
 Under **Knowledge → Automatic guides & design style**, **Auto** matches offline guides to Swarm tasks and Enhance briefs. Choose **Thorough** for a second review and an extra small-phone check on linked HTML. [How it works](docs/chat-studio.md#knowledge-and-design)
 
-Swarm follows the **DSH access selector** below your Chat draft. Workspace Write is the stock setting. Read Only limits Swarm to planning. Full access allows broader actions and continuous handoffs. Use it only with trusted work. LIME automatically approves tracked files after successful review. Turn off **Auto-approve after review** under **Changes** for manual file review. [Permissions and approval](docs/chat-studio.md#permissions-and-approval)
+Swarm follows the **DSH access selector** below your Chat draft. Workspace Write is the stock setting. Read Only limits Swarm to planning. Swarm continues automatically in writable modes. Full access allows broader actions. Use it only with trusted work. LIME automatically approves tracked files after successful review. Turn off **Auto-approve after review** under **Changes** for manual file review. [Permissions and approval](docs/chat-studio.md#permissions-and-approval)
 
 Open **Chat tools → Project testing & changes** and link the same folder you opened in DSH. Preview HTML on desktop or phone, see errors as you edit, and send an issue to Swarm. The Reviewer repeats the checks and routes failures for correction. **Changes** compares files by bee and lets you keep or undo completed edits individually.
 
-**Enhance** asks your chat model for a task brief when you send a message. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Each chat in a project has its own Swarm save. Reopen that chat and use **Swarm → Resume Swarm → Resume** to continue. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
+**Enhance** asks your chat model for a task brief when you send a message. The GPU queue coordinates Chat, Swarm, Enhance and direct ComfyUI workflows. Each chat in a project has its own Swarm save. With Swarm enabled, send a follow-up in that chat to continue unfinished work. To resume without adding a message, use **Swarm → Resume Swarm → Resume**. [Testing, queue and save details](docs/chat-studio.md#project-testing-and-changes).
 
-Click **Swarm** and describe the task. For multi-part work, the Coordinator can plan several specialist bees together. Expand **Up next** to see their assignments. The Coordinator checks each report before handing off to the next bee, then requests independent review.
+Click **Swarm** and describe the task. For multi-part work, the Coordinator can plan several specialist bees together. Expand **Up next** to see their assignments. The Coordinator checks each report and keeps assigning work until the queue is empty. The Reviewer must give evidence for the full request and every assignment. Unresolved failures go back for corrections. Repeated failures leave a resumable **Swarm incomplete** status.
 
 One bee at a time uses your loaded Strata model. To pick a model for each new bee, click **Swarm**, check **Choose models before work**, then start a task. Returning bees keep their model selection. See [Swarm controls and limitations](docs/chat-studio.md#swarm).
 
@@ -52,7 +52,7 @@ Use **Ctrl+K** to find actions, **Ctrl+M** for Models, **Ctrl+,** for Settings a
 
 ### Screenshots
 
-[LIME Hub](docs/screenshots/lab/hub.png) · [Compact Hub](docs/screenshots/lab/hub-compact.png) · [DeepSeek Harness](docs/screenshots/lab/chat.png) · [Knowledge & design](docs/screenshots/lab/knowledge.png) · [Swarm queue](docs/screenshots/hive/queue.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [ComfyUI enabled](docs/screenshots/lab/comfy-context.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
+[LIME Hub](docs/screenshots/lab/hub.png) · [Compact Hub](docs/screenshots/lab/hub-compact.png) · [DeepSeek Harness](docs/screenshots/lab/chat.png) · [Knowledge & design](docs/screenshots/lab/knowledge.png) · [Swarm queue](docs/screenshots/hive/continuation.png) · [Swarm panel](docs/screenshots/lab/swarm.png) · [ComfyUI enabled](docs/screenshots/lab/comfy-context.png) · [Quick Command](docs/screenshots/lab/quick-command.png) · [DSH permissions](docs/screenshots/lab/permissions.png) · [Desktop preview](docs/screenshots/lab/preview.png) · [Phone preview](docs/screenshots/lab/phone.png) · [Test results](docs/screenshots/lab/tests.png) · [Change review](docs/screenshots/lab/diff.png) · [Enhance](docs/screenshots/lab/enhance.png)
 
 [First assignment](docs/screenshots/hive/first.png) · [Returning bee](docs/screenshots/hive/active.png) · [Review](docs/screenshots/hive/review.png) · [Bee models](docs/screenshots/hive/models.png) · [Coordinator](docs/screenshots/hive/coordinator.png) · [Light theme](docs/screenshots/hive/light.png) · [Chat sidebar](docs/screenshots/swarm/sidebar.png) · [Chat tools](docs/screenshots/lab/tools.png) · [Projects](docs/screenshots/studio/projects.png) · [Models](docs/screenshots/studio/models.png) · [Edit running model](docs/screenshots/studio/editor.png) · [Presets](docs/screenshots/studio/presets.png) · [Create](docs/screenshots/studio/create.png) · [Settings](docs/screenshots/studio/settings.png)
 

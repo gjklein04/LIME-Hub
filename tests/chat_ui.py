@@ -1,5 +1,5 @@
 """Exercise the embedded LIME toolbar with a local DSH DOM fixture and no network."""
-from chat_fixture import fixture, source
+from chat_fixture import fixture, source, verified
 import shutil
 from playwright.sync_api import sync_playwright, expect
 
@@ -181,10 +181,9 @@ with sync_playwright() as p:
     handoff("Save overlaps Cancel at 320px.\nLIME REVISE","Coordinator")
     assert "Save overlaps Cancel" in prompt()
     page.evaluate("reply","LIME TASK: ui editor | Wrap the toolbar | Save overlaps Cancel | Check 320px")
-    expect(el("#activity")).to_have_text("Continue with UI Editor?")
-    expect(el("#beeCount")).to_have_text("Bees 1–6 of 8")
-    el("#resumeSwarm").click()
     expect(el("#activity")).to_have_text("UI Editor is working")
+    expect(el("#beeCount")).to_have_text("Bees 1–6 of 8")
+    expect(el("#resumeSwarm")).to_be_hidden()
     assert page.evaluate("activeModel==='B'")
     assert all(v in prompt() for v in ["Wrap the toolbar","Added a 12px gap","Check 320px"])
     expect(el("#beeList select")).to_have_count(9)
@@ -192,7 +191,7 @@ with sync_playwright() as p:
     handoff("Wrapped buttons and tested at 320px.\nLIME REPORT","Coordinator")
     handoff(review,"Reviewer")
     assert "Wrapped buttons" in prompt()
-    handoff("Verified at 320px and 1280px.\nLIME APPROVED","Coordinator")
+    handoff(verified("Verified at 320px and 1280px.", "Gap measured 12px", "Click saved once", "Tab reached Save", "All controls fit on desktop", "Regression suite ran successfully", "Translated labels fit", "Docs match the buttons", "Save wraps at 320px"),"Coordinator")
     assert "final answer" in prompt() and "Verified at 320px" in prompt()
     page.evaluate("reply('Verified changes and reviewed the results.')")
     expect(el("#activity")).to_have_text("Review passed")
@@ -236,7 +235,7 @@ with sync_playwright() as p:
     assert "Use altitude in meters" in prompt()
     handoff("Terrain follows altitude and roll.\nLIME REPORT","Coordinator")
     handoff("LIME REVIEW: Verify the sim | Flight state drives the view | Test level flight","Reviewer")
-    handoff("Level flight verified.\nLIME APPROVED","Coordinator")
+    handoff(verified("Sim responds to stick movement", "Level flight verified.", "Banking tilts the horizon"),"Coordinator")
     page.evaluate("reply('Flight controls and terrain checked.')")
     expect(el("#activity")).to_have_text("Review passed")
     el("#swarmMode").select_option("plan")
@@ -250,11 +249,15 @@ with sync_playwright() as p:
     assert "Fix handoff" in prompt()
     page.evaluate("reply('LIME TASK: UI <script> | Test | Details | Verify')")
     expect(el("#activity")).to_have_text("Swarm ended")
-    # Confirm replacing the interrupted runs in the following independent test cases.
-    def replace_run(dialog):
-        assert 'replace this chat' in dialog.message
-        dialog.accept()
-    page.on("dialog",replace_run)
+    # Independent failure cases use an explicit reset. Ordinary messages never
+    # confirm replacement or erase an unfinished checkpoint.
+    def reset_save():
+        if not el("#forgetRun").is_visible():
+            el("#savedSwarm summary").click()
+        page.once("dialog",lambda d:d.accept())
+        el("#forgetRun").click()
+        expect(el("#savedSwarm")).to_be_hidden()
+    reset_save()
     # An interrupted response is never treated as an unmarked report.
     send_swarm()
     expect(el("#activity")).to_have_text("Coordinator is working")
@@ -265,19 +268,23 @@ with sync_playwright() as p:
     }""")
     expect(el("#swarmHint")).to_contain_text("Chat interrupted")
     # A specialist cannot schedule more work. Replaying a brief cannot spin.
-    for invalid in ["LIME REPORT","LIME TASK: Other | Do more | Files | Check"]:
+    for invalid in ["LIME REPORT","LIME TASK: Other | Do more | Files | Check",
+                    "LIME REPORT: okay\nLIME APPROVED","LIME REPORT: LIME TASK: Other | Do more | Files | Check"]:
+        reset_save()
         send_swarm()
         expect(el("#activity")).to_have_text("Coordinator is working")
         handoff(first,"UI Editor")
         page.evaluate("reply",invalid)
         expect(el("#activity")).to_have_text("Swarm ended")
         expect(el("#swarmGraph .worker")).to_have_count(2)
+    reset_save()
     send_swarm()
     expect(el("#activity")).to_have_text("Coordinator is working")
     handoff(first,"UI Editor")
     handoff("Checked the layout.\nLIME REPORT","Coordinator")
     page.evaluate("reply",first)
     expect(el("#swarmHint")).to_contain_text("Repeated assignment stopped")
+    reset_save()
     send_swarm()
     expect(el("#activity")).to_have_text("Coordinator is working")
     draft.fill('Private draft')
@@ -293,6 +300,7 @@ with sync_playwright() as p:
     assert "Fix handoff" in prompt()
     page.evaluate("reply('Still missing the required handoff.')")
     expect(el("#activity")).to_have_text("Swarm ended")
+    reset_save()
     send_swarm()
     expect(el("#activity")).to_have_text("Coordinator is working")
     handoff("Planning was interrupted","Coordinator")
@@ -306,6 +314,7 @@ with sync_playwright() as p:
     }""")
     expect(el("#activity")).to_have_text("Swarm ended")
     expect(el("#swarmGraph .worker")).to_have_count(1)
+    reset_save()
     send_swarm()
     expect(el("#activity")).to_have_text("Coordinator is working")
     el("#cancelSwarm").click()
@@ -313,6 +322,7 @@ with sync_playwright() as p:
     assert page.evaluate("stops===1 && stopBtn.hidden")
     page.evaluate("stops=0")
     page.wait_for_timeout(400)
+    reset_save()
     send_swarm()
     expect(el("#activity")).to_have_text("Coordinator is working")
     page.evaluate("document.querySelector('section').dataset.conversationSession='other';reply('LIME TASK: Extra | Task | Context | Verify')")

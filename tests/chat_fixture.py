@@ -57,3 +57,7 @@ modules=["ChatLab","ChatGuides","PromptEnhancer","SwarmMemory","GpuQueue","Citru
 source=toolbar.read_text().replace("/* LIME_MODULES */","\n".join((toolbar.parent/(m+".js")).read_text() for m in modules))
 guides={file.stem.removeprefix("lime-"):file.read_text() for file in (toolbar.parent/"Knowledge").glob("lime-*.md")}
 source=source.replace("/* LIME_GUIDES */ {}",json.dumps(guides))
+
+
+def verified(*results):
+    return "\n".join(f"CHECK {i}: {result}" for i,result in enumerate(results))+"\nLIME APPROVED"

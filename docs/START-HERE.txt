@@ -1,4 +1,4 @@
-LIME Harness 4.7.8 | Windows x64
+LIME Harness 4.7.9 | Windows x64
 
 1. Extract the entire Unified ZIP to a short, writable local folder.
    Keep the runtimes and Adapters directories next to LIME Harness.exe. Launch LIME Harness.exe.
@@ -34,8 +34,8 @@ LIME Harness 4.7.8 | Windows x64
    Bees share the loaded Strata model. To assign other installed models,
    click Swarm and select Choose models before work.
    Change access below your Chat draft. Swarm follows DSH permissions.
-   Read Only limits Swarm to planning. Full access allows broader commands
-   and continuous handoffs. Use it only with trusted work.
+   Swarm continues automatically in writable modes. Read Only limits it to
+   planning. Full access allows broader commands. Use it only with trusted work.
    In Changes, turn off Auto-approve after review for manual file review.
    Open Knowledge > Automatic guides & design style for project settings.
    Auto matches guides to Swarm and Enhance. Choose Thorough for an extra
@@ -43,7 +43,8 @@ LIME Harness 4.7.8 | Windows x64
    Link your trusted DSH folder under Chat tools > Project testing & changes
    before starting Swarm. Preview HTML, test it and review completed edits.
    Each chat in a project has a separate Swarm save. Reopen the original
-   chat and choose Swarm > Resume Swarm > Resume. Relink the folder
+   chat and send a follow-up with Swarm enabled. To continue without a
+   new message choose Swarm > Resume Swarm > Resume. Relink the folder
    after restarting. File comparisons and undo copies last only in memory.
    Click the top-left panel icon to open the Chat sidebar. Move outside
    briefly to close it. Compact icons also work without expanding.

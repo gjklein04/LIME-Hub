@@ -255,6 +255,10 @@
           if(/^[a-zA-Z][\w.-]*$/.test(target) && !document.getElementById(target) && !document.getElementsByName(target).length)
             error('Missing link target #'+target);
         }
+        for(const link of document.querySelectorAll('a[href]')){
+          if(link.origin===new URL(document.baseURI).origin && /\.html?$/i.test(link.pathname))
+            send('page',link.pathname);
+        }
         try{inspectDesign();}catch{send('sample','Visual sampling unavailable');}
         if(typeof window.limeTest==='function'){
           try{
@@ -289,6 +293,14 @@
         if(e.source!==frame.contentWindow || e.data?.key!==key || typeof e.data.text!=='string') return;
         const text=e.data.text.slice(0,500);
         if(e.data.kind==='error' && errors.length<16) errors.push(text);
+        // The native picker lists at most 100 entries. A truncated list
+        // cannot prove that a page is missing. Never visit the link.
+        if(test && e.data.kind==='page' && text.length<500 && lab.entries.length<100 && errors.length<16){
+          let path;
+          try{path=decodeURIComponent(text.slice(1));}catch{return;}
+          if(!lab.entries.some(f=>f.toLowerCase()===path.toLowerCase()) && !errors.includes('Missing linked page: '+path))
+            errors.push('Missing linked page: '+path);
+        }
         if(e.data.kind==='sample') sample=text;
         if(e.data.kind==='design' && design.length<6) design.push(text.slice(0,150));
         if(e.data.kind==='check' && checks.length<10) checks.push(text);
@@ -342,16 +354,18 @@
       if(!lab.entries.includes(file)) throw new Error('Missing HTML entry: '+file);
       const html=await labRequest('html',{file});
       const lines=[],errors=[],design=[];
+      let functional=true;
       const sizes=[[1280,800],[390,844]];
       if(depth==='thorough') sizes.push([320,640]);
       for(const size of sizes){
         const check=await launchFrame(html,file,size,true);
+        if(!check.checks.length) functional=false;
         lines.push(check.width+'px · '+(check.errors.length?'Failed':'Startup and layout passed')+' · '+(check.checks.join(', ')||'No functional hook')+(check.sample?' · '+check.sample:''));
         errors.push(...check.errors.map(e=>size[0]+'px · '+e));
         design.push(...check.design.map(d=>size[0]+'px · '+d));
         get('qaOutput').textContent=[...lines,...errors,...(design.length?['Design · Review these findings',...design]:[])].join('\n');
       }
-      lab.lastQA={title:errors.length?'Checks failed · '+errors.length+' issues':design.length?'Design review · '+design.length+' findings':'Desktop and phone checks passed',file,failed:!!errors.length,lines,errors,design};
+      lab.lastQA={title:errors.length?'Checks failed · '+errors.length+' issues':design.length?'Design review · '+design.length+' findings':functional?'Desktop and phone checks passed':'Layout passed · Functionality untested',file,failed:!!errors.length,lines,errors,design};
       renderChanges();
       return lab.lastQA;
     })();

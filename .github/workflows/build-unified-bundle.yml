@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag (e.g. v4.7.8) to attach assets to"
+        description: "Optional existing release tag (e.g. v4.7.9) to attach assets to"
         required: false
         default: ""
       unified_only:
@@ -51,7 +51,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.7.8" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.7.9" }
           New-Item -ItemType Directory -Force -Path "dist\out" | Out-Null
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -70,16 +70,15 @@ jobs:
           $setupSize = if ($setupLen -ge 1MB) { "{0:N1} MB" -f ($setupLen / 1MB) } else { "{0:N0} KB" -f ([Math]::Ceiling($setupLen / 1KB)) }
 
           $notes = @'
-          ## LIME Harness __TAG__ — Simpler chat controls
+          ## LIME Harness __TAG__ — Swarm continuation and project review
 
           **Install or update on Windows x64** by running `LIME-Harness-__TAG__-Setup.exe`. Close LIME before updating. Setup verifies and installs the Unified bundle, including .NET, Strata and DeepSeek Harness. Chat models download separately.
 
           ### What changed
-          - ComfyUI and Enhance are on/off switches. Green means active for this chat. Click again to disable. Neither opens a menu.
-          - Send your message normally. ComfyUI is for media requests. Enhance asks your chat model to prepare a brief while keeping your original message visible.
-          - Click Swarm to enable it and open settings. Choose **Remove from chat** to turn it off. Closing the panel keeps it enabled.
-          - The extra This chat and Research topic rows are gone. Manage guides and excerpts in Knowledge.
-          - When Research and evidence is checked and Free Web Search is available, your model plans searches from the first line of your prompt. Keep private details out.
+          - With Swarm enabled, send a follow-up in the same chat to continue an unfinished save. The Coordinator checks the workspace first. Use a new chat for a separate goal.
+          - Bees can hand back inline reports. Code-only replies trigger a workspace check. The Coordinator keeps queued work and asks for a broader plan when a whole project gets just one assignment.
+          - Automatic handoffs continue in writable DSH modes. The Reviewer must report checks for the original request and each assignment. Different defects can go through more than two rounds of fixes.
+          - Link your trusted project folder for desktop and mobile HTML checks. Missing local HTML pages are flagged. Repeated failures leave the run incomplete and resumable.
 
           ### Offline installation
           Extract all of `LIME-Harness-__TAG__-Unified-win-x64.zip` and follow `START-HERE.txt`. Keep the Knowledge, runtimes and Adapters folders with the app. The DeepSeek Harness window requires WebView2.
@@ -106,7 +105,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "${{ inputs.release_tag }}" }
           $setupExe = "dist\out\LIME-Harness-$tag-Setup.exe"
-          $title = "LIME Harness $tag — Simpler chat controls"
+          $title = "LIME Harness $tag — Swarm continuation and project review"
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
@@ -148,7 +147,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.7.8" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } elseif ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "v4.7.9" }
           $unifiedZip = "dist\LIME-Harness-$tag-Unified-win-x64.zip"
           .\scripts\bundle-unified.ps1 -ZipPath $unifiedZip
 

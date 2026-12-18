@@ -1,6 +1,6 @@
 """Exercise real preview frames, checkpoints and queues with a simulated local host."""
 import shutil
-from chat_fixture import fixture, source
+from chat_fixture import fixture, source, verified
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as p:
@@ -36,6 +36,7 @@ with sync_playwright() as p:
               reply={type:'lime-lab-result',host:'test.lime.invalid',ticket:m.ticket,folder:'demo',entries:['index.html'],changes:[]};
               if(m.op==='html')reply.data=broken?'<button>Fly</button><script>console.error("Broken engine")</script>':
                 '<button id="test">Go</button><script>const button=document.querySelector("#test");button.onclick=()=>button.textContent="Done";window.limeTest=()=>{button.click();return button.textContent==="Done"}</script>';
+              if(m.op==='html' && window.site)reply.data=window.site;
               if(m.op==='after')window.edits=[{file:'index.html',kind:'Edited',id:'1',bee:'Pilot'}];
               if(m.op==='approve')window.edits=[];
               if(m.op==='approve-reviewed'){
@@ -149,7 +150,7 @@ with sync_playwright() as p:
     turn("LIME TASK: Pilot | Polish the flight deck | Layout | Check width","Pilot")
     turn("Adjusted.\nLIME REPORT","Coordinator")
     turn("LIME REVIEW: Verify | Layout | Width","Reviewer")
-    turn("Width checked.\nLIME APPROVED","Coordinator")
+    turn(verified("Flight deck fits phone screen", "Controls move on click", "Engine starts without errors", "Width checked at 390px"),"Coordinator")
     assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
     page.evaluate("answer('All checks passed.')")
     expect(el("#activity")).to_have_text("Review passed")
@@ -182,7 +183,7 @@ with sync_playwright() as p:
     turn("LIME TASK: Pilot | Check gauges | Cockpit | Dimensions","Pilot")
     turn("Gauges ready.\nLIME REPORT","Coordinator")
     turn("LIME REVIEW: Gauge layout | Cockpit | Width","Reviewer")
-    turn("Checked.\nLIME APPROVED","Coordinator")
+    turn(verified("Cockpit renders on phone", "Gauge labels stay in frame"),"Coordinator")
     page.evaluate("answer('Finished.')")
     expect(el("#activity")).to_have_text("Review passed")
     assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
@@ -322,36 +323,118 @@ with sync_playwright() as p:
     turn("Distance is exported in meters. Measurements checked.","Coordinator")
     assert page.evaluate("sent.at(-1).includes('Unverified response') && sent.at(-1).includes('Distance is exported')")
     # Premature review is challenged once without repeating the assignment.
-    turn("LIME REVIEW: Verify | Flight | Test","Coordinator")
+    turn("LIME COVERED: Already done.\nLIME REVIEW: Verify | Flight | Test","Coordinator")
     assert page.evaluate("sent.at(-1).includes('Fix handoff') && sent.at(-1).includes('Plot runway')")
     turn("Confirmed the distance export.\nLIME NEXT","Cartographer")
     expect(el("#swarmQueue summary")).to_contain_text("Controls · 1 queued")
     assert page.evaluate("sent.at(-1).includes('Plot runway') && sent.at(-1).includes('exported in meters')")
-    turn("Runway overlay works.\nLIME REPORT","Coordinator")
+    # Real worker output may put a summary on the marker line. It must
+    # return to the Coordinator automatically with the remaining queue.
+    turn("Build passed.\nLIME REPORT: Cartographer — Runway overlay works. No blockers.","Coordinator")
+    assert "Runway overlay works" in page.evaluate("sent.at(-1)")
     snap=page.evaluate("events.filter(e=>e.type==='lime-library-save').at(-1).library")
     assert len(snap['projects'][0]['swarmSaves'][0]['pending'])==1
     turn("LIME NEXT","Controls")
     expect(el("#swarmQueue")).to_be_hidden()
     turn("Brakes work.\nLIME REPORT","Coordinator")
     turn("LIME REVIEW: Verify aircraft | Flight | All three features","Reviewer")
-    turn("The checks passed.","Reviewer")
+    turn("The checks passed.\nLIME APPROVED","Reviewer")
     assert "Fix handoff" in page.evaluate('sent.at(-1)')
     assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
-    turn("All three verified.\nLIME APPROVED","Coordinator")
+    turn(verified("Test flight landed on runway", "Distance decreases in meters", "Runway visible on map", "Brake key stops the aircraft"),"Coordinator")
     page.evaluate("answer('Map and brakes integrated.')")
     expect(el("#activity")).to_have_text("Review passed")
     assert page.evaluate("sent.filter(s=>s.startsWith('Swarm · Physics')).length===1")
-    # Restart with the final specialist still queued.
+    # A follow-up after restart should resume the same checkpoint via Send.
     boot()
     page.evaluate("library=>receive({type:'lime-library',library,local:true})",snap)
-    el("#swarm").click()
-    el("#savedSwarm summary").click()
-    el("#continueRun").click()
+    dialogs=[]
+    def dismiss_dialog(dialog):
+        dialogs.append(dialog.message)
+        dialog.dismiss()
+    page.on("dialog",dismiss_dialog)
+    expect(el("#swarm")).to_have_attribute("aria-pressed","true")
+    draft.fill("run it")
+    el('[aria-label="Send message"]').click()
     expect(el("#activity")).to_have_text("Coordinator is working")
+    assert not dialogs and page.evaluate("visible.join()==='run it'")
     expect(el("#swarmQueue summary")).to_contain_text("Controls · 1 queued")
-    assert "Add brakes" in page.evaluate("sent.at(-1)")
+    resumed=page.evaluate("sent.at(-1)")
+    assert all(part in resumed for part in ["Resume.", "Runway overlay works", "Add brakes", "run it"])
     turn("Reviewed the existing map.\nLIME NEXT","Controls")
-    assert "Add brakes" in page.evaluate("sent.at(-1)")
+    assert "Add brakes" in page.evaluate("sent.at(-1)") and "run it" in page.evaluate("sent.at(-1)")
+    turn("LIME REPORT: Controls — brakes work.","Coordinator")
+    assert "brakes work" in page.evaluate("sent.at(-1)")
+    turn("LIME REVIEW: Verify | Flight | All three features","Reviewer")
+    turn(verified("Test flight landed on runway", "Distance decreases in meters", "Runway visible on map", "Brake key stops the aircraft"),"Coordinator")
+    page.evaluate("answer('Flight test complete.')")
+    expect(el("#activity")).to_have_text("Review passed")
+    assert not dialogs
+    page.remove_listener("dialog",dismiss_dialog)
+    # A half-built website must not pass after a build or an unsupported
+    # approval. A missing page is caught without visiting external links.
+    boot()
+    page.evaluate("""window.site='<a href="pricing.html?trial#offer">Plans</a><a href="https://example.org/help.html">Help</a>'""")
+    el("#more").click()
+    el("#openLab").click()
+    el("#linkProject").click()
+    expect(el("#labBody")).to_be_visible()
+    el("#labClose").click()
+    draft.fill("Build a site with pricing and checkout")
+    send_swarm()
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    single="Single brief. Later tasks handle checkout.\nLIME TASK: Developer | Build site | index.html | Pricing and checkout"
+    turn(single,"Coordinator")
+    assert "Expand the plan" in page.evaluate("sent.at(-1)")
+    # Even a model that insists on one assignment has to hand off again.
+    turn(single,"Developer")
+    draft.fill("Verify the cart")
+    page.evaluate("""()=>{
+        answer('');
+        document.querySelector('section').lastChild.innerHTML='<pre><code>LIME APPROVED</code></pre>';
+    }""")
+    expect(el("#activity")).to_have_text("Handoff paused")
+    draft.press("Enter")
+    expect(el("#activity")).to_have_text("Coordinator is working")
+    assert "Only a code block" in page.evaluate("sent.at(-1)")
+    el("#gpuJobs button").click()
+    expect(draft).to_have_value("Verify the cart")
+    draft.fill("")
+    turn("LIME REVIEW: Site | Build passed | Test purchases","Coordinator")
+    assert "first assignment alone" in page.evaluate("sent.at(-1)")
+    turn("LIME TASK: Integrator | Wire pricing | index.html | Open plans","Integrator")
+    turn("Plans link added.\nLIME REPORT","Coordinator")
+    turn("LIME REVIEW: Site | Build passed | Test purchases","Reviewer")
+    request=page.evaluate("sent.at(-1)")
+    assert "Missing linked page: pricing.html" in request and "help.html" not in request
+    turn(verified("Website looks complete","All links seem fine"),"Coordinator")
+    assert "Missing linked page: pricing.html" in page.evaluate("sent.at(-1)")
+    turn("LIME TASK: Developer | Add pricing | Missing page | Check navigation","Developer")
+    page.evaluate("""window.site='<a href="#price">Plans</a><div id="price">$5</div>'""")
+    turn("Pricing view added.\nLIME REPORT","Coordinator")
+    turn("LIME REVIEW: Website | Pricing added | Try checkout","Reviewer")
+    assert "No functional hook" in page.evaluate("sent.at(-1)")
+    turn("Good to go.\nLIME APPROVED","Reviewer")
+    assert "Fix handoff" in page.evaluate("sent.at(-1)")
+    turn("CHECK 0: The price is visible.\nCHECK 2: Clicked the pricing link.\nLIME APPROVED","Coordinator")
+    assert "Missing verification for checks 1" in page.evaluate("sent.at(-1)")
+    assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
+    turn("LIME TASK: Developer | Wire checkout | Missing cart | Complete test order","Developer")
+    turn("Added cart.\nLIME REPORT","Coordinator")
+    turn("LIME REVIEW: Website | Check all flows | Order","Reviewer")
+    turn("Checkout still fails.\nLIME REVISE","Coordinator")
+    # The old two-round cap would stop here. Different defects keep going.
+    for attempt in ["Validate cart totals", "Handle rejected order"]:
+        assert "Assign the next correction" in page.evaluate("sent.at(-1)")
+        turn(f"LIME TASK: Developer | {attempt} | Checkout | Try order","Developer")
+        turn("Updated checkout.\nLIME REPORT","Coordinator")
+        turn("LIME REVIEW: Retry | Checkout | Order","Reviewer")
+        turn("Checkout still fails.\nLIME REVISE","Coordinator")
+    assert "Do not claim completion" in page.evaluate("sent.at(-1)")
+    page.evaluate("answer('Checkout remains incomplete.')")
+    expect(el("#activity")).to_have_text("Swarm incomplete")
+    assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
+    assert not page.evaluate("events.filter(e=>e.type==='lime-library-save').at(-1).library.projects[0].swarmSaves[0].completed")
     # Built-in references are local. Notes are previewed but never automatically
     # passed to Enhance or Swarm. Direction and depth belong to the project.
     boot()
@@ -432,7 +515,7 @@ with sync_playwright() as p:
     turn("Responsive layout.\nLIME REPORT","Coordinator")
     turn("LIME REVIEW: Dashboard | Header | Phone width","Reviewer")
     assert "may clip its label" in page.evaluate("sent.at(-1)")
-    turn("Verified layout.\nLIME APPROVED","Reviewer")
+    turn(verified("Header opens the dashboard", "Responsive at desktop width"),"Reviewer")
     assert "Second review" in page.evaluate("sent.at(-1)")
     assert not page.evaluate("events.some(e=>e.op==='approve-reviewed')")
     turn("Header clips on phone.\nLIME REVISE","Coordinator")
@@ -479,8 +562,8 @@ with sync_playwright() as p:
     assert "Graphic design" in page.evaluate("sent.at(-1)")
     turn("Logo complete.\nLIME REPORT","Coordinator")
     turn("LIME REVIEW: Logo | Icon | Legible","Reviewer")
-    turn("Checked sizing.\nLIME APPROVED","Reviewer")
-    turn("Verified at 24 px.\nLIME APPROVED","Coordinator")
+    turn(verified("Logo matches requested design", "Readable at icon size"),"Reviewer")
+    turn(verified("Logo remains legible on dark background", "Verified at 24 px."),"Coordinator")
     assert "final answer" in page.evaluate("sent.at(-1)")
     page.evaluate("answer('Logo ready.')")
     expect(el("#activity")).to_have_text("Review passed")
